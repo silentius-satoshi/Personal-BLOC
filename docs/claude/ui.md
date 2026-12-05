@@ -395,6 +395,83 @@ view; (13) the chart box doesn't jump when the history loads.
 
 ---
 
+## LIVE on the price chart (BL65 — the Dashboard's chart opens on the Engine's tape; NO store change)
+
+The price chart (`SimpleMode/PriceChart.tsx` — atop the Safety card on THIS MONTH and Daily, and on a viewer's home and
+the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens on LIVE, everywhere, every time.
+
+- **What LIVE shows**: the market's price second by second, as the Engine's tape draws it — an orange line price to
+  price, the pen resting at the live price with its glow and the ring a fresh price sends out, how much the last price
+  moved floating off it ("+$21"), sparks thrown up or down with the move, two faint price levels and the times along
+  the bottom, a dashed line at today's level, and the window named in the corner ("Live · last 5 min"). No loan figure,
+  no plan figure: it reads no store, so a viewer sees what the owner sees.
+- **The headline is unchanged on LIVE**: the price (counting to each new one, to the cent on THIS MONTH and Daily) and
+  the DAY's change, "+0.52% (1D)" — `LIVE_HEADLINE_RANGE`; the history behind it is the 1D one, so "as of 2:05 PM" and
+  the muted old state (5e, F12) work as before. The strip itself needs no history: it draws from this device's copy of
+  the last hour (`useBtcHistory('1H')`) and from the live prices alone if that is all there is.
+- **The window**: the last 5 minutes, or the last 30 after a tap on the chart (a tap again goes back; Enter and Space
+  do the same — the canvas is a button, "Bitcoin's live price, the last 5 minutes. Press to show the last 30
+  minutes."). It opens on 5, eases between the two, and is never remembered: a reload, or a range and back, is 5 again.
+- **The readout** — the chart's tooltip, on the tape: under a mouse, or a finger sliding along it, the nearest price
+  the tape holds — a line down the chart, a dot on the price line, and a box with its moment to the second and
+  "BTC : $100,011.40" in the chart's own dollars. A finger reads only when it goes clearly sideways (more than 8 px and
+  more than 1.2× as far across as down), so an up-and-down stroke scrolls the page (`touch-action: pan-y`). A finger's
+  readout stays on its moment where it let go, riding the tape, until the next touch — which only takes it away (it
+  changes nothing else); a mouse's goes with the mouse.
+- **One drawing with the Engine** — `Engine/tapeDraw.ts`: `drawTape`, `drawPen`, `hearTick`, the sparks, `readPoint`,
+  `readBoxX`. The Engine's `drawLiveTape` and the strip's `drawStrip` (`liveStripDraw.ts`) each hand it their place,
+  pads, window, words and type; the Engine adds its liquidation foot and its title, the strip its corner and the
+  sparks at its pen. Change the tape's look in `tapeDraw.ts`, once. The strip's own numbers and words are
+  `liveStripView.ts`'s: 120 px tall (the chart's height), 30 px over the plot and 24 under, 20 px right of the pen.
+- **The per-second channel** (the live price's rule, `.claude/rules/store.md`) is held only while the strip is on
+  screen — an IntersectionObserver's word, off until it speaks — and given back a second after it leaves: another
+  range, the page scrolled, another screen. The Engine is the channel's only other holder. "On screen" is the
+  observer's NEWEST word (`lib/onScreen.ts`'s `onScreenNow`, v1.1): one callback can bring two entries for the strip —
+  on, then off, after a fling through it — and "any entry on" would hold the channel and the frame loop with the strip
+  out of sight until it next crossed an edge. The Engine's canvas reads its observer through the same rule. It means in
+  the viewport: an observer cannot see a sheet drawn over the strip, so on a short phone (375 × 667, where the event
+  sheet covers the strip whole) the channel stays held while the sheet is open — a known limit (spec §10).
+- **Away and back**: scrolled away, no frame is drawn, but each price that lands (every 5 s there) still joins the
+  tape (`hearStrip`), unanswered — no move floated, no sparks — so coming back shows what the price did, not a straight
+  line across the time away. A tape that heard nothing for 90 s (`STRIP_GAP_MS` — the app was hidden, where the feed
+  sleeps) starts over, and the minute closes fill the gap.
+- **Motion**: the frame loop runs only while the page is visible, the strip is on screen and motion is allowed. Under
+  reduced motion the line stays and what moves for its own sake goes — the ring, the pen's breath, the floating move,
+  the sparks, the window's easing; a still frame is drawn when a price lands, and one a second otherwise so the tape
+  keeps the time.
+- **Nothing to draw**: with no live price and no close inside the window the box says "Waiting for prices" and draws
+  no pen — never an old price as today's; once its history's load has failed with nothing to draw (BL23: a request that
+  never answers ends as failed) it says "No prices right now" until a retry is under way or a price lands (a range
+  keeps the chart's own "loading…" and "price history unavailable"). With a history but no live price the line is the
+  paint's faint grey and the corner says "Last 5 min"; a last price more than 5 minutes old (`STALE_MS`) reads "Last
+  price 7 min ago". A live price older than the window (and 90 s more — the closes' own line) sets no pen either
+  (v1.1): with the feed down ten minutes and the app open, the 5-minute strip says "Last price 10 min ago" in its
+  corner and waits in its box, where v1.0 drew a pen and two levels beside "Waiting for prices"; on 30 minutes that
+  price is still inside the window and is drawn, faint.
+- **The head row wraps**: four pills and a six-figure price to the cent no longer share a line under about 290 px, so
+  there the pills go under the price, at the right (`.head { flex-wrap: wrap }`, `.readout { min-width: min-content }`).
+
+⚠ Traps. (1) The tape is drawn at 60 frames a second while it is on screen: keep `drawStrip` light, and never start
+the loop off screen or under reduced motion. (2) `canvas.dataset.read` / `.feed` / `.empty` are what the frame drew —
+the e2e reads them; they are not state. (3) The Engine's tape and this strip share `TapeMotion`; a field added there is both
+canvases'. `LiveStrip` is memoized: the headline's count re-renders the chart about 25 times a price, and the strip
+must not ride those. The Engine's tape has neither `hearStrip`'s gap rule nor its hearing off screen: after a long hide it draws a
+straight line across the gap, as it always did — a backlog line, not this piece's. (4) A second reader of `useLivePrice({ perSecond … })` holds the per-second channel — `liveStrip.test.ts`
+ON SCREEN lists the only two. (5) The strip's labels are in the app's type (read from CSS where it stands), the
+Engine's in the prototypes' system sans: `font` is handed in. (6) The pills are `<button>`s and the canvas has
+`role="button"`: an e2e that wants the pills asks for `button` elements. (7) On a page with the chart, which of the
+socket's subscribe messages lands first is a race (the strip's hold against the socket's open): an e2e asserts the
+channel the socket is left on (`subscribedChannels`, e2e/helpers.ts), never the exact messages. The helper is strict
+(v1.1): it reads one log per socket and returns `unexpected: …` for a second subscribe, a subscribe before the other
+channel is given back, an unsubscribe of a channel that is off, or any message that is not the feed's own — keep a
+fake feed's log per socket (`sent: string[][]`), or a reconnect's first subscribe reads as a second one. (8) A third
+IntersectionObserver must read its entries through `onScreenNow` — `onScreen.test.ts` ONE RULE FOR BOTH lists the only
+two observers and the one place an entry is read.
+
+Pinned by `liveStrip.test.ts` and `e2e/liveChart.spec.ts` (`docs/claude/test-suite.md`, "LIVE on the price chart").
+
+---
+
 ## Mobile Responsive
 
 - Tab bar: `overflow-x: auto`, short labels ≤640px

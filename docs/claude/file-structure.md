@@ -519,7 +519,7 @@ src/
 
   hooks/
     useBtcPrice.ts              # BL64: the live price at its OLD cadence (about every 10 s) for the screens that read it as before — the sidebars' LIVE badge, the Converter, the Mining tab (useMiningSimulation) — from lib/liveBtc.ts's slow snapshot through useSyncExternalStore; the same shape ({ livePrice, lastUpdated, isStale } — 5-min stale line, 30 s self-tick). It no longer polls and no longer writes the store: the one feed does both (lib/liveFeed.ts). Before BL64 each mounted caller ran its own 10 s Coinbase poll and pushed the store on its own clock, and AppShell's root call re-rendered the whole tree on every poll
-    useLivePrice.ts             # BL64 — useLivePrice(opts?): the live price for what you watch, lib/liveBtc.ts's fast snapshot (a price every 5 s from Coinbase's batch feed; each second while a `perSecond` holder holds the feed), re-rendering only its reader. useLiveFeedHold(): AppShell's hold on the feed for the whole session; it reads nothing, so a tick never re-renders the frame. Readers: PriceChart, PowerLawFace's TodayTiles, PowerLawChart's LiveTodayDot
+    useLivePrice.ts             # BL64 — useLivePrice(opts?): the live price for what you watch, lib/liveBtc.ts's fast snapshot (a price every 5 s from Coinbase's batch feed; each second while a `perSecond` holder holds the feed — the Engine, and the price chart's LIVE strip while it is on screen, BL65), re-rendering only its reader. useLiveFeedHold(): AppShell's hold on the feed for the whole session; it reads nothing, so a tick never re-renders the frame. Readers: PriceChart and its LiveStrip, PowerLawFace's TodayTiles, PowerLawChart's LiveTodayDot
     useClock.ts                 # BL64 v1.1 — the clocks for what reads the time as it draws (the frame's old 10 s / 30 s / on-show re-draw kept them by accident): useNow(everyMs) — now, every everyMs and at once on a show (the Emergency Console, 30 s); useLocalDay() — the local day, changed a second after local midnight (msToNextLocalDay, pure) and re-read on a show; AppShell holds it, so the open screen re-draws when the day turns, and only then. Show = usePageVisibility's signals. Tested in src/hooks/__tests__/useClock.test.ts and liveWiring.test.ts CLOCKS
     useAppUpdate.ts             # BL51 — the session's update state (lib/appUpdate) through useSyncExternalStore: the home's card and Settings → About read it. No store field
     usePageVisibility.ts        # !document.hidden, SELF-CORRECTING (iOS-PWA resume fix): updates on visibilitychange + window focus/pageshow + a 20s interval re-read (one shared sync = setIsVisible(!document.hidden); the primitive bail-out adds no re-renders). visibilitychange ALONE misfires on iOS PWA launch/resume → isVisible could stick false → consumer polls (useBtcHistory, useChainTip; lib/liveBtc.ts and hooks/useClock.ts read the same signals themselves) died forever; the extra signals recover it. Still genuinely pauses when backgrounded (NOT hardcoded true)
@@ -881,6 +881,11 @@ src/
                                 # percent) and lineRange (its lowest and highest) — ONE expression for the Dashboard
                                 # chart's "(1D)" and the Engine's price bar. Tested in src/lib/__tests__/priceMove.test.ts
                                 # (MOVE, RANGE, ONE MOVE)
+    onScreen.ts                 # BL65 v1.1 — what an IntersectionObserver's callback says now, PURE: onScreenNow(entries)
+                                # → the NEWEST entry's word. One callback can bring "on, then off" for the one target
+                                # watched; "any entry on" left it marked on screen with nothing to correct it. ONE rule
+                                # for the app's only two observers — the Engine's canvas and the chart's LIVE strip.
+                                # Tested in src/lib/__tests__/onScreen.test.ts (NEWEST WORD, ONE RULE FOR BOTH)
     liveFeed.ts                 # BL64 — the live price, PURE (no store, no DOM; liveBtc.ts wires it): createLiveFeed(deps) →
                                 # hold / holdPerSecond / subscribe / get / subscribeSlow / getSlow. ONE Coinbase Exchange
                                 # socket (FEED_URL, public, no key): `ticker_batch` (a price every 5 s) while held, `ticker`
@@ -1635,11 +1640,14 @@ src/
                                 # → onHand and EngineMotion.read; let go, pinned to its moment (from .chart) until the
                                 # next touch on the picture;
                                 # the page takes an up-and-down stroke (pointercancel → gone). Off screen, no loop (an
-                                # IntersectionObserver — v1.4)
+                                # IntersectionObserver — v1.4 — read by its newest entry: lib/onScreen.ts, BL65 v1.1)
       engineDraw.ts             # The owner's prototypes' drawing (personal-bloc-engine-prototype-v2.html's Micro view on
                                 # family-fire-engine-v3.html's machine), ported function by function: drawCylinders,
                                 # rotorBody/drawWheel, drawWorm/drawMotor, drawGauge, drawLiveTape and the wire,
-                                # drawFlows, drawCylLabels, drawTags, drawBanner, drawRings, sparks, embers, particles;
+                                # drawFlows, drawCylLabels, drawTags, drawBanner, drawRings, embers, particles;
+                                # the tape itself — its line, pen, levels, times, readout, sparks — is tapeDraw.ts's
+                                # since BL65 (drawLiveTape hands it the Engine's place, words, liquidation foot and
+                                # title; the price chart's LIVE strip draws the same);
                                 # EngineMotion (what moves between scenes, never saved). Computes no figure of the loans
                                 # or the month: draws the scene's, in the Dashboard's three levels (BL61), never the
                                 # prototypes' five zones; every dollar through engineView (v1.4). Its two choices the
@@ -1648,9 +1656,19 @@ src/
                                 # colour, LEVEL_COLOR[cbLevel]); an infinite level's charge shakes as at 120%, where
                                 # its speed stops (v1.5). The tape's readout, as the Dashboard's price chart (BL66):
                                 # readPoint (the nearest price from the tape's left edge, the pen too), readBoxX (the
-                                # box beside its line), a line, a dot and a box on --bg-card with readoutTime and
-                                # readoutPrice; EngineMotion.read (following, or pinned to a moment) and .chart (the
-                                # last frame's chart, for the hand)
+                                # box beside its line) — tapeDraw.ts's, re-exported here — a line, a dot and a box on
+                                # --bg-card with readoutTime and readoutPrice; EngineMotion (extends tapeDraw's
+                                # TapeMotion) .read (following, or pinned to a moment) and .chart (the last frame's
+                                # chart, for the hand)
+      tapeDraw.ts               # BL65 — the live tape, ONE drawing for the Engine's tape and the price chart's LIVE
+                                # strip (SimpleMode/LiveStrip): the Engine's own, moved here call for call (proven: the
+                                # Engine's canvas calls unchanged). drawTape(ctx, TapeMotion, TapeFrame) — the box,
+                                # levels (linTicks), times, the line price to price and its fill, the dashed level, the
+                                # readout (readPoint, readBoxX), `under` (the Engine's liquidation foot); drawPen (the
+                                # glow, the ring a fresh price sends out or the idle breath, the moves floating off);
+                                # hearTick (a live price kept, its move noted); sparkBurst / drawSparks. What differs
+                                # is handed in: place, pads, window, words, type, tokens. Imports the paint and a
+                                # point's type alone: it names no loan and prints no dollar (engineWiring LAYERS)
       enginePalette.ts          # The machine's own paint — steel, glass, plates, sparks, two grey label tones — and the
                                 # prototypes' font: the ONE Engine file that writes a colour, repeating no token
                                 # (engineWiring TOKENS); al/wh/bk/tri, a colour at an alpha
@@ -1668,7 +1686,8 @@ src/
                                 # but the Dashboard's own (deriveSafetyView accrues Coinbase's balance to now once it
                                 # has an as-of date)
       engineView.ts             # Every word: the canvas's labels (the prototypes'), the tape's title, foot and dollars
-                                # (tapePriceText), its readout in the Dashboard chart's words (readoutTime, to the
+                                # (tapePriceText), its clock along the bottom (tapeClock — the 12-hour clock, "1:05",
+                                # as the readout's and the price bar's: BL65), its readout in the Dashboard chart's words (readoutTime, to the
                                 # second; readoutPrice, "BTC : $…" — BL66), a tick's and a line's shift, the status (engineStatus,
                                 # statusText — BL68), the month panel's words (monthStroke, monthInLabel — the fee named
                                 # too — and monthOf, "Month 3 of 12", THIS MONTH's name for it: v1.1), the line's
@@ -2712,10 +2731,13 @@ src/
                                 # monthlyPlaybookWiring, planRunWiring (HOLD, CRASH, CENTS) and planPolicy (CONSOLE).
                                 # The plan of record's Run 4 (D3): the crash day reads the Coinbase loan alone — no
                                 # cbPaymentStrategy here (planYearWiring INPUTS, planEdgesWiring GATE)
-      PriceChart.tsx            # BTC price chart atop the Safety Dashboard — recharts AreaChart (line/area,
+      PriceChart.tsx            # BTC price chart atop the Safety Dashboard — BL65: it opens on LIVE (the LiveStrip,
+                                # below), its pill before 1H · 1D · 1W (aria-pressed), wherever the chart stands; on
+                                # LIVE the headline is unchanged — the price and the day's change "(1D)"
+                                # (LIVE_HEADLINE_RANGE). A range: recharts AreaChart (line/area,
                                 # not candlesticks) — BL64: its last point and headline follow useLivePrice (withLivePoint,
                                 # after the last candle while the history is fresh; only the chart re-renders on a tick),
-                                # 1H/1D/1W pills (default 1D), header price + range %Δ
+                                # header price + range %Δ
                                 # (green/red; lib/priceMove's lineChangePct, the Engine's bar's too — BL67), auto
                                 # padded Y-domain (intraday visible), graceful loading/
                                 # "price history unavailable" states. Owns its own range state + useBtcHistory. One prop
@@ -2726,8 +2748,41 @@ src/
                                 # one more than 5 minutes old is drawn muted (`data-old`, `.old`) with its time in place
                                 # of the %Δ ("as of 2:05 PM", asOfLabel) until a fresh one lands; the headline counts to a
                                 # new figure (useCountTo) and prints `money(shown ?? last)` — cents on THIS MONTH and
-                                # Daily. The readout wraps on a narrow phone, never past the edge.
+                                # Daily. The readout wraps on a narrow phone, never past the edge; with four pills
+                                # (BL65) the head row wraps too: where the price and the pills can't share a line (a
+                                # 280 px phone), the pills go under it, at the right — never over it.
                                 # PriceChart.module.css alongside
+      LiveStrip.tsx             # BL65 — the chart's LIVE strip (LiveStripCanvas, memoized: the headline's count
+                                # re-renders the chart ~25 times a price, the strip once): the canvas, its frame loop and its hand. The Engine's
+                                # tape (liveStripDraw → Engine/tapeDraw) from the last hour's minute closes
+                                # (useBtcHistory('1H'), tapeOf) and the live price; reads NO store — the market's price
+                                # alone, the same for a viewer. The per-second channel only while on screen
+                                # (useLivePrice({ perSecond: onScreen }), an IntersectionObserver; off screen until it
+                                # says otherwise, and by its NEWEST entry — lib/onScreen.ts, v1.1: "on, then off" in
+                                # one callback is off); a price that lands off screen is still heard (hearStrip). The
+                                # loop only while visible, on screen and in motion; reduced
+                                # motion: a still frame a price and a frame a second. A tap (Enter, Space) goes between
+                                # the last 5 and the last 30 minutes — opens on 5, not remembered; a mouse, or a finger
+                                # clearly sideways (the Engine's rule; `touch-action: pan-y`), reads the tape, a
+                                # finger's readout pinned where it lets go until the next touch, which only takes it
+                                # away. `data-live-strip`, `data-window`, and what the frame drew: `data-feed`,
+                                # `data-read`, `data-empty`. Its history failed with nothing to draw (useBtcHistory's
+                                # error, no retry under way) → the frame's `failed`. The canvas is `width: 100%`: no
+                                # width of its own to hold a slot wide. LiveStrip.module.css alongside
+      liveStripDraw.ts          # BL65 — the strip's frame, pure: drawStrip(ctx, StripMotion, StripTones, StripFrame) →
+                                # { feed, read }. tapeDraw's drawTape in the chart's place (STRIP_PAD_TOP / _BOTTOM, a
+                                # PEN_GUTTER right of the pen), the window's name in the corner, a tick's move and
+                                # sparks at the pen; nothing to draw (no live price, no close in the window) → "Waiting
+                                # for prices" — "No prices right now" once the history failed (BL23) — and no pen. A
+                                # live price older than the window (and 90 s) sets no pen either (v1.1).
+                                # Reduced motion drops the ring, the floating moves and the sparks. hearStrip(m, live,
+                                # drawing): a price heard in a frame or between frames (scrolled away — it joins the
+                                # tape unanswered); after STRIP_GAP_MS with none, the tape starts over from the closes
+      liveStripView.ts          # BL65 — the strip's words and numbers, pure: LIVE_PILL, LiveWindow (5 | 30),
+                                # LIVE_OPENS_ON, otherWindow, stripFeed (STALE_MS), stripTitle, stripAria,
+                                # stripReadPrice ("BTC : $…" in the chart's dollars), stripEmpty (STRIP_WAITING,
+                                # STRIP_NO_PRICES), STRIP_GAP_MS, STRIP_H and its pads
+      __tests__/liveStrip.test.ts   # docs/claude/test-suite.md, "LIVE on the price chart"
       SafetyDashboard.tsx       # Top-of-SimpleMode safety read (reads store directly, recomputes on price tick):
                                 # the Safe/Watch/Act .stateLine VERDICT is the FIRST child — a prominent 15px/700
                                 # headline at the very top (moved up from the buried last child; render-position +

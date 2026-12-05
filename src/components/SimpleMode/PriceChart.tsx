@@ -7,9 +7,15 @@ import { asOfLabel } from '../../lib/btcCandlesCache';
 import { withLivePoint } from '../../lib/liveFeed';
 import { lineChangePct } from '../../lib/priceMove';
 import { fmtUSD } from '../../utils/format';
+import { LiveStrip } from './LiveStrip';
+import { LIVE_PILL } from './liveStripView';
 import styles from './PriceChart.module.css';
 
-const RANGES: ChartRange[] = ['1H', '1D', '1W'];
+/** What the chart shows: the live strip (BL65), or a range of the history. */
+type ChartView = typeof LIVE_PILL | ChartRange;
+const VIEWS: ChartView[] = [LIVE_PILL, '1H', '1D', '1W'];
+/** The headline's change on LIVE stays the day's: the strip shows minutes, the figure beside the price a day. */
+const LIVE_HEADLINE_RANGE: ChartRange = '1D';
 
 function fmtTime(t: number, range: ChartRange): string {
   const d = new Date(t);
@@ -26,9 +32,14 @@ function fmtTime(t: number, range: ChartRange): string {
  *  and the headline counts to the new figure.
  *
  *  The live price (BL64): its last point, and the headline, follow the app's live feed — a price every 5 s — drawn after
- *  the history's last candle while the history is fresh. Only this chart re-renders on a tick. */
+ *  the history's last candle while the history is fresh. Only this chart re-renders on a tick.
+ *
+ *  LIVE (BL65): the chart opens on the live strip (`LiveStrip` — the Engine's tape, the market's price second by second),
+ *  its pill before 1H · 1D · 1W, wherever the chart stands. The headline is unchanged there: the price, and the day's
+ *  change "(1D)". */
 export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string } = {}) {
-  const [range, setRange] = useState<ChartRange>('1D');
+  const [view, setView] = useState<ChartView>(LIVE_PILL);
+  const range: ChartRange = view === LIVE_PILL ? LIVE_HEADLINE_RANGE : view;
   const { candles, loading, error, asOf } = useBtcHistory(range);
   const live = useLivePrice();
   const series = useMemo(() => withLivePoint(candles, live, asOf === null), [candles, live, asOf]);
@@ -62,20 +73,23 @@ export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string }
           )}
         </div>
         <div className={styles.pills}>
-          {RANGES.map((r) => (
+          {VIEWS.map((v) => (
             <button
-              key={r}
-              className={`${styles.pill} ${r === range ? styles.pillActive : ''}`}
-              onClick={() => setRange(r)}
+              key={v}
+              className={`${styles.pill} ${v === view ? styles.pillActive : ''}`}
+              aria-pressed={v === view}
+              onClick={() => setView(v)}
             >
-              {r}
+              {v}
             </button>
           ))}
         </div>
       </div>
 
       <div className={styles.chartArea}>
-        {hasData ? (
+        {view === LIVE_PILL ? (
+          <LiveStrip money={money} />
+        ) : hasData ? (
           <ResponsiveContainer width="100%" height={120}>
             <AreaChart data={series} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
               <defs>

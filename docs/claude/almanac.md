@@ -2532,7 +2532,11 @@ they carry the family's figures. Every figure in it is the app's own — none of
   hour: the minute closes, then the live prices the canvas has heard) and its wire (a spark runs down it with each new
   price), the pipes with flanges, the tags and rings. It computes no figure of the loans or the month — only the tape's
   own readouts (its levels, the readout, a tick's move, the clock), the liquidation price's shift in its tag when the
-  loans move, and motion — and every dollar it prints goes through `engineView` (v1.4). The gauge's needle rests on its
+  loans move, and motion — and every dollar it prints goes through `engineView` (v1.4). Since BL65 the tape itself — its
+  line, pen, levels, times, readout and sparks — is drawn by `tapeDraw.ts`, the ONE drawing the Dashboard chart's LIVE
+  strip shares (`docs/claude/ui.md`, "LIVE on the price chart"): `drawLiveTape` hands it the Engine's place, words,
+  liquidation foot and title, and the Engine's canvas calls are unchanged by the move. Its times along the bottom are on
+  the 12-hour clock ("1:05" — `tapeClock`), as its readout and the price bar; the prototypes print 24 hours. The gauge's needle rests on its
   dial (`needleOf`), past 100% or infinite at its end, and trembles there, never past it (`needleAt`); the gauge's figure
   wears the Dashboard's bar colour whenever the loan is on (`gaugeTone`: a debt with no coins behind it is Poor, its "∞"
   red); with no coins behind the debt and a liquidation price entered, the charge shakes as at 120%, where its speed
@@ -2546,7 +2550,8 @@ they carry the family's figures. Every figure in it is the app's own — none of
   `enginePalette.ts`, the one Engine file that writes a colour, repeating no token. The type is the prototypes' system
   sans (SF Pro on an iPhone).
 - **The canvas** (`EngineCanvas.tsx`): its frame loop runs only while the page is visible, the canvas is on screen (its
-  IntersectionObserver stops the loop itself — v1.4) and motion is allowed; under reduced motion, one still frame a
+  IntersectionObserver stops the loop itself — v1.4 — by its newest entry, `lib/onScreen.ts`: "on, then off" in one
+  callback is off, BL65 v1.1) and motion is allowed; under reduced motion, one still frame a
   scene. The drag lives on a handle over the piston
   (`touch-action: none`) — it holds where it was taken and the scale holds still under it; the rest of the picture
   scrolls the page (`pan-y`). A tap opens a part's card, a tap on an open part closes it and a tap on no part closes any

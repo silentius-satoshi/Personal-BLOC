@@ -1,0 +1,22 @@
+/* The price chart's LIVE strip (BL65): as tall as the chart it stands in for; its picture is the canvas's. */
+.strip {
+  height: 120px;
+}
+
+.canvas {
+  display: block;
+  width: 100%;                  /* its slot's width, read for its pixels: never a width of its own to hold a slot wide */
+  height: 120px;
+  touch-action: pan-y;          /* an up-and-down stroke scrolls the page; a sideways one reads the tape */
+  cursor: pointer;
+  border-radius: 12px;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.canvas:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+}

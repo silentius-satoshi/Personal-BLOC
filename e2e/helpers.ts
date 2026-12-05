@@ -383,3 +383,37 @@ export async function dragDownFrom(page: Page, startEl: Locator, dyPx: number, o
     await page.waitForTimeout(30);
   }
 }
+
+/** The only two messages the app's feed sends Coinbase (`subscribeMessage`, src/lib/liveFeed.ts), to the letter. */
+const feedSays = (type: 'subscribe' | 'unsubscribe', channel: string): string =>
+  JSON.stringify({ type, product_ids: ['BTC-USD'], channels: [channel] });
+const FEED_CHANNELS = ['ticker', 'ticker_batch'] as const;
+
+/**
+ * BL65 — the channel Coinbase's socket is left subscribed to by everything the app sent it. `sockets` is a fake feed's
+ * log, ONE LIST PER SOCKET opened, each socket's messages in the order they came. The price chart's LIVE strip holds the
+ * per-second channel while it is on screen, so on a page with the chart the socket may open on the batch feed and
+ * switch, or on the per-second channel at once: that one race is all this leaves open.
+ *
+ * Strict (v1.1, M1 — v1.0 folded the messages into a set, which a second subscribe or a stray unsubscribe left as it
+ * was, so ONE FEED and LIVE FEED had stopped holding the feed to its sequence). Each message must be, to the letter,
+ * BTC-USD's subscribe or unsubscribe of one of the feed's two channels; a subscribe while a channel is on — a second
+ * one, or the other channel's before the first is given back — and an unsubscribe of a channel that is not on come back
+ * as `unexpected: …`. So an assertion on the channel also holds the socket to the feed's own sequence (unsubscribe the
+ * old, then subscribe the new: never two at once), as the exact message lists did before BL65. A new socket starts with
+ * nothing on, so a reconnect's first subscribe is not a second one. Its own test: `liveChart.spec.ts` ⭐ SOCKET LOG.
+ */
+export function subscribedChannels(sockets: readonly (readonly string[])[]): string[] {
+  let on: string | null = null;
+  for (const sent of sockets) {
+    on = null;
+    for (const raw of sent) {
+      const channel = FEED_CHANNELS.find((c) => raw === feedSays('subscribe', c) || raw === feedSays('unsubscribe', c));
+      if (channel === undefined) return [`unexpected: ${raw}`];
+      const subscribe = raw === feedSays('subscribe', channel);
+      if (subscribe ? on !== null : on !== channel) return [`unexpected: ${raw}`];
+      on = subscribe ? channel : null;
+    }
+  }
+  return on === null ? [] : [on];
+}

@@ -77,6 +77,15 @@ export function tickDelta(by: number): string {
   return `${by > 0 ? '+' : '−'}${fmtUSD(Math.abs(by))}`;
 }
 
+/** A moment along the tape's bottom: the hour and minute on the 12-hour clock ("1:05" — the readout's and the price
+ *  bar's clock, BL68; the prototypes print 24 hours), and the second too on a short span ("1:05:30"). No AM or PM: the
+ *  tape shows the last minutes, and its readout names the moment whole. */
+export function tapeClock(ms: number, secs: boolean): string {
+  const t = new Date(ms);
+  const hm = `${t.getHours() % 12 || 12}:${String(t.getMinutes()).padStart(2, '0')}`;
+  return secs ? `${hm}:${String(t.getSeconds()).padStart(2, '0')}` : hm;
+}
+
 /** The tape's dollars — its scale's two levels: whole, the app's one format (`fmtUSD`), never the drawing's own (v1.4). */
 export function tapePriceText(price: number): string {
   return fmtUSD(price);

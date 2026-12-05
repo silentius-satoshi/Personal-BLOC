@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
-import { STORE_VERSION } from './helpers';
+import { STORE_VERSION, subscribedChannels } from './helpers';
 
 /**
  * The Engine · Micro (BL61, step 1) — an Almanac face, the owner's only: his two loans as an engine, right now. Hermetic:
@@ -220,21 +220,29 @@ test.describe('the Engine · Micro (BL61)', () => {
 
   test('⭐ LIVE FEED — open, the Engine asks the feed for each second and rides it; closed, the feed goes back to its 5 s (BL64)', async ({ page }) => {
     // mutations: the Engine on the 5 s feed (no per-second hold) → red; the picture on the saved price while live → red
+    // BL65 — the journal's chart opens on its LIVE strip, which holds the per-second channel too (`liveChart.spec.ts`), so
+    // the Engine is reached from the Almanac's grid here, and left for it: a page with no strip, where the app is on 5 s.
     // The clock runs here: the feed lets one price a second through, which a fixed clock would hold for good.
-    const sent: string[] = [];
+    const sent: string[][] = [];   // what the app sent each socket, one list per socket (`subscribedChannels`)
     let feed: WebSocketRoute | null = null;
-    await page.routeWebSocket(/ws-feed\.exchange\.coinbase\.com/, (ws) => { feed = ws; ws.onMessage((m) => { sent.push(String(m)); }); });
+    await page.routeWebSocket(/ws-feed\.exchange\.coinbase\.com/, (ws) => {
+      const log: string[] = [];
+      feed = ws;
+      sent.push(log);
+      ws.onMessage((m) => { log.push(String(m)); });
+    });
     await page.route(/api\.coinbase\.com\/v2\/prices/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { amount: '100000.00' } }) }));
     await page.route(/\/api\/btc-candles/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(candles()) }));
     await page.route(/blockchain\.info|\/api\/btc-history/, (r) => r.abort());
     await page.addInitScript(SEED.replace("btcPriceMode: 'manual'", "btcPriceMode: 'live'"));
     await page.goto('/');
     await expect(page.getByLabel('Log an event')).toBeVisible({ timeout: 15_000 });
-    const sub = (type: string, ch: string) => JSON.stringify({ type, product_ids: ['BTC-USD'], channels: [ch] });
-    await expect.poll(() => sent, { message: 'LIVE FEED the app: 5 s' }).toEqual([sub('subscribe', 'ticker_batch')]);
+    const almanac = page.locator('[data-owner-header]').getByLabel('Almanac', { exact: true });
+    await almanac.click();
+    await expect(almanac, 'LIVE FEED premise: on the Almanac').toHaveAttribute('aria-current', 'page');
+    await expect.poll(() => subscribedChannels(sent), { message: 'LIVE FEED the app: 5 s' }).toEqual(['ticker_batch']);
     await openEngine(page);
-    await expect.poll(() => sent.slice(1), { message: 'LIVE FEED the Engine: each second' })
-      .toEqual([sub('unsubscribe', 'ticker_batch'), sub('subscribe', 'ticker')]);
+    await expect.poll(() => subscribedChannels(sent), { message: 'LIVE FEED the Engine: each second' }).toEqual(['ticker']);
     await expect(status(page), 'LIVE FEED at the saved price first').toBeVisible();
     // A move under 0.1% leaves the saved price where it is: the picture rides the live price alone.
     await page.waitForTimeout(1_100);
@@ -244,9 +252,8 @@ test.describe('the Engine · Micro (BL61)', () => {
     await page.waitForTimeout(1_100);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '90000.00' }));
     await expect(status(page, '35.4% buffer to the liquidation price'), 'LIVE FEED the status rides it').toBeVisible();
-    await page.getByLabel('Journal', { exact: true }).click();   // leaving the Engine page (BL67: the header's way)
-    await expect.poll(() => sent.slice(3), { message: 'LIVE FEED closed: back to 5 s' })
-      .toEqual([sub('unsubscribe', 'ticker'), sub('subscribe', 'ticker_batch')]);
+    await almanac.click();   // leaving the Engine page (BL67: the header's way)
+    await expect.poll(() => subscribedChannels(sent), { message: 'LIVE FEED closed: back to 5 s' }).toEqual(['ticker_batch']);
   });
 
   test('⭐ PLATE — the price bar on the live price: Live, the price, the day\'s move and line (the Dashboard\'s 1D), where and when; the price flashes the way it moved, never under reduced motion, and a flash under way ends when motion is reduced (BL67)', async ({ page }) => {

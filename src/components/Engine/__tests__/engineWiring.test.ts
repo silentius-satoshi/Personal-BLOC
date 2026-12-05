@@ -21,6 +21,7 @@ const CANVAS = strip(read(`${DIR}/EngineCanvas.tsx`));
 const SCENE = read(`${DIR}/engineScene.ts`);
 const VIEW = read(`${DIR}/engineView.ts`);
 const DRAW = read(`${DIR}/engineDraw.ts`);
+const TAPE = read(`${DIR}/tapeDraw.ts`);
 const PALETTE = `${DIR}/enginePalette.ts`;
 const THEME_FILE = `${DIR}/engineTheme.ts`;
 const importsOf = (src: string): string[] => [...src.matchAll(/^import[\s\S]*?from '([^']+)';/gm)].map((m) => m[1]);
@@ -87,7 +88,7 @@ describe('⭐ it writes nothing', () => {
 describe('⭐ the frame loop', () => {
   it('⭐ FRAMES — the loop runs only while the page is visible and motion is allowed, and stops on leaving; else one still frame', () => {
     expect(CANVAS, 'FRAMES the condition: off screen, no loop at all (v1.4)').toContain('const running = visible && !reducedMotion && onScreen;');
-    expect(CANVAS, 'FRAMES on screen, as the observer says').toContain('setOnScreen(es.some((e) => e.isIntersecting))');
+    expect(CANVAS, 'FRAMES on screen, as the observer says: its newest word (BL65 v1.1 — `lib/onScreen.ts`)').toContain('setOnScreen(onScreenNow(es))');
     expect(CANVAS, 'FRAMES the loop restarts with it').toContain('}, [visible, reducedMotion, onScreen, draw, still]);');
     expect(CANVAS, 'FRAMES motion built once (v1.4)').toContain('const [firstMotion] = useState(newMotion);');
     expect(CANVAS, 'FRAMES never one a render').not.toContain('useRef(newMotion())');
@@ -298,8 +299,13 @@ describe('⭐ the walls', () => {
     }
     expect(SCENE, 'LAYERS the cycle, a type').toMatch(/^import type \{ CycleLeg \} from '\.\.\/\.\.\/simulation\/cycleModel';$/m);
     expect(VIEW, 'LAYERS the words import no belief at run time').not.toMatch(/^import \{[^}]*\} from '[^']*(cycleModel|powerLaw|cyclePath)'/m);
-    expect(importsOf(DRAW).sort(), 'LAYERS the drawing reads the scene, the words and the paint, nothing else')
-      .toEqual(['../../simulation/safetyView', './engineScene', './enginePalette', './engineView'].sort());
+    expect(importsOf(DRAW).sort(), 'LAYERS the drawing reads the scene, the words, the paint and the tape\'s drawing, nothing else')
+      .toEqual(['../../simulation/safetyView', './engineScene', './enginePalette', './engineView', './tapeDraw'].sort());
+    // the tape's drawing (BL65: the Dashboard chart's LIVE strip draws it too): the paint, and a point's shape — nothing
+    // of the Engine's scene or words at run time, so it says nothing of the loans. Mutation: the tape reading the scene → red
+    expect(importsOf(TAPE).sort(), 'LAYERS the tape\'s drawing reads the paint alone').toEqual(['./enginePalette', './engineScene'].sort());
+    expect(TAPE, 'LAYERS the tape takes a point\'s shape from the scene, as a type').toMatch(/^import type \{ TapePoint \} from '\.\/engineScene';$/m);
+    expect(strip(TAPE), 'LAYERS the tape prints no dollar and names no loan: its words are handed in').not.toMatch(/toLocaleString\(|toLocaleTimeString\(|fmtUSD|\$\$\{|'\$'|liq|Liquidation|Coinbase|Strike/);
     expect(DRAW, 'LAYERS the drawing computes no figure: no engine, no safety view').not.toMatch(/deriveSafetyView|computeViewerSafety|computeLiquidationAnalysis|cbMonthlyInterest/);
     expect(DRAW, 'LAYERS every dollar it prints, through the words (v1.4)').not.toMatch(/toLocaleString\(|\$\$\{|'\$'/);
   });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
+import { onScreenNow } from '../../lib/onScreen';
 import { regionAt, type EngineScene, type Rect } from './engineScene';
 import { drawFrame, newMotion, type Tones } from './engineDraw';
 import { MAT } from './enginePalette';
@@ -10,8 +11,8 @@ import styles from './EngineFace.module.css';
  * The Engine · Micro (BL61, step 1) — the canvas: the frame loop and the hand. It draws the scene (`engineScene`) with the
  * prototypes' drawing (`engineDraw`), and keeps only motion between scenes, never saved.
  *
- * The frame loop runs only while the page is visible, the canvas is on screen and motion is allowed; under reduced
- * motion each scene is one still frame. Colours are the app's tokens, read from CSS, and the machine's own paint
+ * The frame loop runs only while the page is visible, the canvas is on screen (the observer's newest word —
+ * `lib/onScreen.ts`) and motion is allowed; under reduced motion each scene is one still frame. Colours are the app's tokens, read from CSS, and the machine's own paint
  * (`enginePalette`): no colour is written here.
  *
  * The hand, as in the prototypes: a drag on the piston tries a price — it holds where it was taken, the scale holds still
@@ -101,7 +102,7 @@ export default function EngineCanvas({ scene, reducedMotion, label, openPart, on
     if (cv === null) return;
     let io: IntersectionObserver | null = null;
     if (typeof IntersectionObserver !== 'undefined') {
-      io = new IntersectionObserver((es) => { setOnScreen(es.some((e) => e.isIntersecting)); });
+      io = new IntersectionObserver((es) => { setOnScreen(onScreenNow(es)); });   // its newest word, never "any" (BL65 v1.1)
       io.observe(cv);
     }
     return () => io?.disconnect();

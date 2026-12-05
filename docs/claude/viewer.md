@@ -200,7 +200,8 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
   preview — one shared render path) embeds the full live `PriceChart` (`components/SimpleMode/PriceChart.tsx`,
   public Coinbase candles via `useBtcHistory`, self-fetching, no props/owner-data reads — privacy-clean for the
   viewer by construction) in a `.chartSlot` between the greeting and the pill, replacing an earlier plain-text
-  BTC ticker. The greeting sub-line was removed (the pill is the single overall-status element — it had
+  BTC ticker. Since BL65 the chart opens on LIVE there too — the market's price second by second, in whole dollars; the
+  strip reads no store, so nothing of the owner's can reach it (`docs/claude/ui.md`, "LIVE on the price chart"). The greeting sub-line was removed (the pill is the single overall-status element — it had
   duplicated the pill copy verbatim). No sync/publish/persistence/schema change; no store bump.
 - **Sharing page extracted → `components/Settings/SharingPage.tsx`** (+ `.module.css`, the FIRST delegated
   subpage; SettingsMain renders `<SharingPage/>` for `settingsPage==='sharing'`, owner-only). YOUR SHARE

@@ -3056,6 +3056,84 @@ goes red.)
     figures leave out). New: ⭐ STATUS WHOLE (320 px, a price tried), ⭐ SETTINGS LIST, ⭐ SWIPE TO THE ALMANAC (premise:
     from the journal the journal shows), ⭐ ONE WIDTH (1440 and 1100 px), ⭐ ON A PHONE, SETTINGS SAYS WHAT THE PHONE
     DRAWS, ⭐ NDP.
+- **LIVE on the price chart (BL65; 2026-12-04, v1.1 2026-12-05)** (spec `pbloc-spec-live-chart-v1`; Standard; no store
+  change; +2 unit files, +16 unit tests, +1 e2e file, +10 e2e): the Dashboard's chart opens on the Engine's tape. v1.1
+  (Claude Code's check of v1.0, spec §10) added `onScreen.test.ts`, WAITING's old live price, PER SECOND's "on, then
+  off", ⭐ SOCKET LOG, and made `subscribedChannels` strict.
+  - `src/components/SimpleMode/__tests__/liveStrip.test.ts` (14, new). The frame is pure, so it is drawn on a canvas
+    that draws nothing and notes each call (the Engine's recorder); the component's wiring is read off its source.
+    ⭐ STRIP WORDS (the pill; it opens on 5 and a tap goes to the other; the corner by the feed's state; stale past
+    `STALE_MS`; the screen reader's line; the readout's price in the chart's dollars; 120 px; pads 30 / 24, gutter 20) ·
+    ⭐ TAPE CLOCK (`tapeClock` on the 12-hour clock, midnight "12:00", to the second on a short span — the Engine's tape
+    too) · ⭐ STRIP FINITE (eight states × both motions × three widths, 90 frames each with prices arriving, the window
+    changed, a readout followed and pinned: no infinite or NaN number reaches the canvas) · ⭐ WAITING (no live price and
+    no close in the window: "Waiting for prices", no pen — "No prices right now" once the history failed, BL23, unless a
+    live price draws the tape; a 20-minute-old history waits at 5 minutes and draws, faint, at 30; a LIVE price older
+    than the window and 90 s — the feed down with the app open — sets no pen either: the corner says how old it is, the
+    box waits, or says there are none; inside 30 minutes it is drawn, faint — v1.1) · ⭐ PEN (at the tape's right end a gutter in, in `--btc`, at the live price by the strip's own pads; the line
+    ends at it and stays in the plot's room; the corner's words in the strip's type; two whole-dollar levels; 12-hour
+    times) · ⭐ WINDOW (5 minutes at once; a tap eases to 30 and back; at once under reduced motion) · ⭐ TICK (a price
+    that moved: "+$21" floating left of the pen in green, seven sparks thrown its way in the paint's colour, a ring; a
+    fall in red, thrown down; reduced motion: none of the three, the line kept) · ⭐ AWAY (three prices heard between
+    frames join the tape, unanswered, and the line runs through them on coming back; after 90 s with none the tape
+    starts over and the minute closes inside the gap are drawn; a minute apart is no gap) · ⭐ STRIP READOUT (the nearest price in
+    the chart's cents, a line at it, a box on `--bg-card`; `data-read`'s words; pinned, it rides the tape; past the left
+    edge, gone) · ⭐ ONE TAPE (both `engineDraw` and `liveStripDraw` call `drawTape` / `drawPen` / `hearTick` and keep no
+    tape of their own; the strip's frame imports the tape, the paint, the Engine's words and a point's type) ·
+    ⭐ MARKET ONLY (no store, no plan, no loan word, nothing kept, no colour in the strip's three files or its CSS; the
+    tokens it reads; the app's type) · ⭐ LIVE FIRST (the pills' order; it opens on LIVE; the headline's range on LIVE is
+    1D; the strip where the chart was, in the chart's dollars; `aria-pressed`; the chart's two users and no prop to turn
+    LIVE off; the head row wraps, the price never narrower than itself; the window is the strip's own state) ·
+    ⭐ ON SCREEN (`useLivePrice({ perSecond: onScreen })`, off until the observer speaks, and by its newest entry —
+    `setOnScreen(onScreenNow(es))`, no entry read in the strip, v1.1; the channel's only two holders;
+    the loop's condition, its still frame, its cancel; reduced motion's frame a price and frame a second; a price heard
+    off screen) ·
+    ⭐ STRIP HAND (`pan-y`; the sideways rule; let go → pinned; taken by the page → gone and no tap; the touch that takes
+    a readout away is no tap; a tap → the other window; Enter and Space; a button by name; a mouse's readout follows and
+    leaves with it).
+  - `src/lib/__tests__/onScreen.test.ts` (2, new — v1.1). ⭐ NEWEST WORD (`onScreenNow`: one entry; "on, then off" is
+    off and "off, then on" is on; three entries: the last; an empty batch is not on. Mutations: any entry on, every
+    entry on, the first entry) · ⭐ ONE RULE FOR BOTH (the Engine's canvas and the strip each hand their observer's batch
+    to it and read no entry themselves; they are the app's only two observers, and an entry is read in `lib/onScreen.ts`
+    alone). `engineWiring.test.ts` ⭐ FRAMES pins the Engine's line with it.
+  - `engineWiring.test.ts` ⭐ LAYERS now lists `./tapeDraw` among the drawing's imports and holds `tapeDraw.ts` itself
+    to the paint and a point's type — no dollar printed, no loan named. The Engine's own ⭐ READOUT and ⭐ FINITE
+    (`engineDraw.test.ts`) draw the shared tape through the Engine, unchanged.
+  - `e2e/liveChart.spec.ts` (10, new; a fake feed, the history and the REST price routed; the strip's words read off
+    `data-read`): ⭐ SOCKET LOG (v1.1 — `subscribedChannels` itself, no page: the feed's own sequences give the channel
+    left on; a second subscribe, the other channel's before the first is given back, an unsubscribe of a channel that
+    is off, and five messages that are not the feed's each come back `unexpected: …`; a new socket starts with nothing
+    on. Mutation: the helper letting them through, as v1.0's set did) · ⭐ LIVE OPENS (the pills, LIVE pressed, the strip 120 px tall and as wide as the chart, live, drawn in
+    the orange, no recharts under it; "$100,000.00" and "+1.01% (1D)"; a range brings the chart back and names its own
+    change) · ⭐ PER SECOND (the channels the socket is left subscribed to: the per-second one with the strip on screen,
+    the batch on a range and scrolled away, back each time; one socket; and — v1.1, C1 — with the strip scrolled
+    away, its own observer handed one callback of two entries, "on, then off" (an init script keeps each observer with
+    its callback: `open(page, { observers: true })`, `fling`): the batch feed still 700 ms on, and no frame asked for.
+    Mutation: the observer read by any entry → red) · ⭐ AWAY (three prices sent while the strip is
+    scrolled away: back on screen, a mouse drawn back from the pen reads all three) · ⭐ TICKS (the headline and the pen's price
+    follow each tick; the left end reads a minute's close) · ⭐ WINDOW (a tap, Enter, Space; a range and back, or a
+    reload, opens on 5; nothing kept) · ⭐ READ (real touches through CDP: a sideways slide reads, stays where it lets
+    go, pinned a second on; the next touch only takes it away; an up-and-down stroke scrolls and neither reads nor
+    taps; a mouse reads, clicks the window, leaves) · ⭐ STILL (frames asked for in half a second: many on screen, none
+    scrolled away, none under reduced motion — where a price is still drawn and the tape moves with no price) ·
+    ⭐ NARROW (280 px: the pills under the price, at the right, nothing past the screen; 390: one line) · ⭐ VIEWER (a
+    viewer's home: LIVE, the channel held, whole dollars).
+  - `e2e/livePrice.spec.ts` ⭐ ONE FEED now reads the channels the socket is left subscribed to (Daily: the strip's
+    per-second channel; the Power Law face and the grid: the batch) instead of the exact messages — which of the two
+    lands first on open is a race. `subscribedChannels` (e2e/helpers.ts) reads a fake feed's log — one list per socket
+    — and gives the channel left on. Strict since v1.1 (v1.0 folded the messages into a set, so a second subscribe or a
+    stray unsubscribe passed ONE FEED and the Engine's LIVE FEED): each message must be the feed's own, to the letter,
+    and a subscribe while a channel is on, or an unsubscribe of one that is off, comes back `unexpected: …` — the
+    sequence the exact lists held before BL65, less the one race. Three planted feed bugs (a second subscribe; an
+    unsubscribe of the off channel on open; the new channel before the old is given back) turn ONE FEED, LIVE FEED and
+    PER SECOND red; on v1.0 all three passed ONE FEED and LIVE FEED. ⭐ FRAME also counts the
+    strip (`LiveStripCanvas`: once a price — at most 10 renders over five ticks where the chart, counting its headline,
+    makes about 125) and the Safety card the chart sits in (never).
+  - `e2e/engine.spec.ts` ⭐ LIVE FEED reaches the Engine from the Almanac's grid and leaves for it (the journal's chart
+    holds the per-second channel now): the batch, the per-second channel with the Engine open, the batch again.
+  - `e2e/planOfRecord.spec.ts` STALL: the chart opens on its strip, so a history that never answers shows there —
+    `data-empty` "Waiting for prices" while the request is open, "No prices right now" past the limit — and on a range
+    in the chart's own words, "price history unavailable", as before.
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

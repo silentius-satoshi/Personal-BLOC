@@ -1,14 +1,17 @@
 import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
-import { openAlmanacFace, STORE_VERSION } from './helpers';
+import { openAlmanacFace, STORE_VERSION, subscribedChannels as subscribed } from './helpers';
 
 /**
  * The live price (BL64): one feed for the app — Coinbase's batch feed while the app is on screen, a price at most once a
  * second on screen, today's REST price when the feed is silent, and the saved price by the rule it always had. The feed
  * here is fake (page.routeWebSocket): playwright.config.ts resolves Coinbase's hosts nowhere, so no test reaches the real
  * one. Synthetic, round prices.
+ *
+ * BL65 — the Dashboard's chart opens on its LIVE strip, which holds the per-second channel while it is on screen
+ * (`liveChart.spec.ts`, PER SECOND): on Daily the one socket carries that channel; on a screen with no strip and no
+ * Engine, the batch feed.
  */
 
-const SUB_BATCH = JSON.stringify({ type: 'subscribe', product_ids: ['BTC-USD'], channels: ['ticker_batch'] });
 const HISTORY = JSON.stringify({ values: [{ x: 1230940800, y: 0.1 }, { x: 1600000000, y: 10000 }, { x: 1780000000, y: 90000 }] });
 
 /** A simple-mode owner on Daily; `live` sets the saved price's mode. */
@@ -67,7 +70,8 @@ function candleRows(granularity: number, close: number): number[][] {
   });
 }
 
-interface Feed { sockets: WebSocketRoute[]; sent: string[]; tick: (price: string) => void }
+/** `sent`: what the app sent each socket, one list per socket (as `subscribedChannels` reads it). */
+interface Feed { sockets: WebSocketRoute[]; sent: string[][]; tick: (price: string) => void }
 
 /** Full mode on the Emergency tab with a Coinbase loan (50% LTV at the saved price); the saved price written at `atMs`. */
 const seedConsole = (atMs: number): string => `
@@ -98,8 +102,10 @@ async function open(page: Page, o: {
     : r.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { amount: spot, base: 'BTC', currency: 'USD' } }) })));
   if (o.feed !== false) {
     await page.routeWebSocket(/ws-feed\.exchange\.coinbase\.com/, (ws) => {
+      const log: string[] = [];
       feed.sockets.push(ws);
-      ws.onMessage((m) => { feed.sent.push(String(m)); });
+      feed.sent.push(log);
+      ws.onMessage((m) => { log.push(String(m)); });
     });
   }
   if (o.counter) await page.addInitScript(RENDER_COUNTER);
@@ -115,18 +121,20 @@ const saved = (page: Page): Promise<number> =>
   page.evaluate(() => JSON.parse(localStorage.getItem('personal-bloc-store') ?? '{}').state.btcPrice as number);
 
 test.describe('the live price (BL64)', () => {
-  test('⭐ ONE FEED — one socket for the app, asking only for the BTC-USD batch feed, kept across screens', async ({ page }) => {
-    // mutations: a socket per screen → red; the per-second feed by default → red
+  test('⭐ ONE FEED — one socket for the app, asking only for BTC-USD\'s feed: the batch feed wherever no LIVE strip and no Engine is on screen, kept across screens', async ({ page }) => {
+    // mutations: a socket per screen → red; the per-second feed by default (kept off Daily) → red
     const feed = await open(page);
     await expect.poll(() => feed.sockets.length, { message: 'ONE FEED opened' }).toBe(1);
-    await expect.poll(() => feed.sent, { message: 'ONE FEED the batch' }).toEqual([SUB_BATCH]);
+    // Daily's chart opens on its LIVE strip (BL65): one channel, the per-second one — never both
+    await expect.poll(() => subscribed(feed.sent), { message: 'ONE FEED on Daily: the strip\'s per-second channel alone' }).toEqual(['ticker']);
     await page.getByLabel('Almanac').click();
     await openAlmanacFace(page, 'Power Law');
     await expect(page.getByText('The model', { exact: true })).toBeVisible();
+    await expect.poll(() => subscribed(feed.sent), { message: 'ONE FEED no strip, no Engine: the batch feed alone' }).toEqual(['ticker_batch']);
     await page.getByRole('button', { name: 'Almanac', exact: true }).and(page.locator('button:not([aria-label])')).click();   // ‹ Almanac (BL67)
     await page.waitForTimeout(1_500);
     expect(feed.sockets.length, 'ONE FEED across screens').toBe(1);
-    expect(feed.sent, 'ONE FEED nothing else sent').toEqual([SUB_BATCH]);
+    expect(subscribed(feed.sent), 'ONE FEED the batch feed still, and nothing else sent').toEqual(['ticker_batch']);
   });
 
   test('⭐ CHART — the Dashboard\'s price chart follows the feed: its headline and last point', async ({ page }) => {
@@ -143,13 +151,15 @@ test.describe('the live price (BL64)', () => {
 
   test('⭐ FRAME — a tick re-renders the chart, never the app\'s frame or the screen under it', async ({ page }) => {
     // mutation: AppShell reading the live price → red (it re-renders on every tick)
+    // BL65 — the chart is on its LIVE strip here: the strip (`LiveStripCanvas`, memoized) renders on each tick too, and
+    // the card the chart sits in never does.
     const feed = await open(page, { counter: true });
     await expect(chart(page).getByText('$100,000.00', { exact: true })).toBeVisible();
     await expect.poll(() => feed.sockets.length).toBe(1);
     await page.waitForTimeout(1_500);
     // The counter sees them (it isn't vacuous): each rendered at the start.
     const atStart = await page.evaluate(() => (window as unknown as { __renders: Record<string, number> }).__renders);
-    for (const n of ['AppShell', 'DailyModeView', 'PriceChart']) expect(atStart[n] ?? 0, `FRAME the counter sees ${n}`).toBeGreaterThan(0);
+    for (const n of ['AppShell', 'DailyModeView', 'SafetyDashboard', 'PriceChart', 'LiveStripCanvas']) expect(atStart[n] ?? 0, `FRAME the counter sees ${n}`).toBeGreaterThan(0);
     await page.evaluate(() => { (window as unknown as { __renders: Record<string, number> }).__renders = {}; });
     for (let i = 1; i <= 5; i++) {
       feed.tick(String(100_000 + i * 10));
@@ -158,8 +168,13 @@ test.describe('the live price (BL64)', () => {
     await expect(chart(page).getByText('$100,050.00', { exact: true })).toBeVisible();
     const renders = await page.evaluate(() => (window as unknown as { __renders: Record<string, number> }).__renders);
     expect(renders.PriceChart ?? 0, 'FRAME the chart, on each tick').toBeGreaterThanOrEqual(5);
+    expect(renders.LiveStripCanvas ?? 0, 'FRAME its strip with it').toBeGreaterThanOrEqual(5);
+    // …once a price, never once a frame of the headline's count (measured: the chart 125 renders over these five ticks,
+    // the strip 5). Mutation: the strip not memoized → red
+    expect(renders.LiveStripCanvas ?? 0, 'FRAME the strip, once a price').toBeLessThanOrEqual(10);
     expect(renders.AppShell ?? 0, 'FRAME never the frame').toBe(0);
     expect(renders.DailyModeView ?? 0, 'FRAME never the screen').toBe(0);
+    expect(renders.SafetyDashboard ?? 0, 'FRAME never the card the chart sits in').toBe(0);
   });
 
   test('⭐ SAVED PRICE — live mode: the saved price moves on a 0.1% move, weighed on the slow snapshot, never on every tick', async ({ page }) => {

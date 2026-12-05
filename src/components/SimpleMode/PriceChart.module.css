@@ -6,9 +6,10 @@
 
 .head {
   display: flex;
+  flex-wrap: wrap;   /* BL65: four pills now — where the price and the pills can't share a line, the pills go under it */
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .readout {
@@ -16,7 +17,8 @@
   flex-wrap: wrap;   /* 5e: a long "as of Oct 18, 2:05 PM" goes under the price on a narrow phone, never past the edge */
   align-items: baseline;
   column-gap: 8px;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: min-content;   /* never narrower than its widest word (the price): the pills wrap before they cover it */
 }
 
 .price {
@@ -50,6 +52,7 @@
   display: flex;
   gap: 4px;
   flex-shrink: 0;
+  margin-left: auto;   /* at the right, on the price's line or under it */
 }
 
 .pill {

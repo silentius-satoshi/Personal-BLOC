@@ -347,12 +347,17 @@ test.describe('the plan of record — Run 4', () => {
     await page.goto('/');
     const line = page.getByText(/^Price history hasn't loaded — the breaker as of .+, this device's last reading\.$/);
     await expect(page.getByText("Your plan on other price paths — the Almanac's Decision face →"), 'STALL on THIS MONTH').toBeVisible({ timeout: 15_000 });
-    // While the request is open the cache runs the month with no line (v1.7's Δ12), and the chart is loading …
+    // While the request is open the cache runs the month with no line (v1.7's Δ12), and the chart is waiting — it opens
+    // on its LIVE strip (BL65), which with no price to draw says so on its canvas (`data-empty`: the words it drew) …
+    const strip = page.locator('canvas[data-live-strip]');
     await expect(line, 'STALL no line while the request is open').toHaveCount(0);
-    await expect(page.getByText('loading…', { exact: true }), 'STALL the chart loading').toBeVisible();
-    // … and once the 15 s limit has passed, both requests have failed: the line shows, and the chart says so.
+    await expect(strip, 'STALL the chart waiting').toHaveAttribute('data-empty', 'Waiting for prices');
+    // … and once the 15 s limit has passed, both requests have failed: the line shows, and the chart says so —
     await expect(line, 'STALL the line past the limit').toBeVisible({ timeout: 25_000 });
-    await expect(page.getByText('price history unavailable', { exact: true }), 'STALL the chart past the limit').toBeVisible();
+    await expect(strip, 'STALL the chart past the limit').toHaveAttribute('data-empty', 'No prices right now');
+    // — on a range too, in its own words, as before BL65.
+    await page.locator('[data-old]').getByRole('button', { name: '1D', exact: true }).click();
+    await expect(page.getByText('price history unavailable', { exact: true }), 'STALL a range past the limit').toBeVisible();
     await expect(page.getByText('Something crashed')).toHaveCount(0);
   });
 

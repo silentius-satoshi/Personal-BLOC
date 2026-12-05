@@ -62,7 +62,7 @@ Each line points at the full rule: the doc named, under the words quoted.
 | The tabs, the Smart BLOC sidebar, the month-by-month table, the Mining tab | `screens.md` | `ui.md` |
 | The engines — the CB loan, the Advisor, the power law, the cold-storage sweep and the real cold balance | `engines.md` | `engine.md` |
 | The journal's money — Coinbase borrow and paydown, the paydown badge, Strike's minimum and the NDP, thresholds, the savings line, one ledger and one sign-off, readings, the strategy-month calendar | `journal.md` | `journal.md`, `engine.md` |
-| Formatting (dollars, dates), `NumberInput`, design tokens, gestures and motion, chart zoom, mobile | `ui.md` | `ui.md`, `charts.md` |
+| Formatting (dollars, dates), `NumberInput`, design tokens, gestures and motion, chart zoom, the price chart's LIVE strip, mobile | `ui.md` | `ui.md`, `charts.md` |
 | Every test file — its tags, mutations and red-first | `test-suite.md` | `general.md` |
 | The gate, lint, the store-version bump discipline, e2e, CI and deploy | `build-deploy.md` | `store.md` |
 | Recovery — no plan found, payload kinds, the backup gate and its ladder, remanence | `recovery.md` | `identity.md` |
