@@ -29,7 +29,7 @@ describe('⭐ a page opens at its top', () => {
     expect([doc.body.scrollTop, doc.documentElement.scrollTop], 'PAGE TOP both scrollers at the top').toEqual([0, 0]);
     const shell = read('src/components/Layout/AppShell.tsx');
     expect(shell, 'PAGE TOP the page drawn: the mode, the tab, the journal\'s view, the preview')
-      .toContain("const pageDrawn = `${simpleMode || viewerMode ? 'simple' : 'full'}|${activeTab}|${simpleView}|${viewerPreview}`;");
+      .toContain("const pageDrawn = `${simpleHere || viewerMode ? 'simple' : 'full'}|${activeTab}|${simpleView}|${viewerPreview}`;");   // BL67: the mode as drawn
     expect(shell, 'PAGE TOP before paint, on every change of it').toContain('useLayoutEffect(() => { toPageTop(); }, [pageDrawn]);');
     // The preview's buttons change the page; the reset follows — no call of their own (PREVIEW AT TOP, BL51, still holds).
     expect(read('src/components/Settings/SharingPage.tsx'), 'PAGE TOP the way in')

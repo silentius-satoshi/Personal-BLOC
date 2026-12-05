@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { seedLoanAndGoto, openAlmanacSimple, openAlmanacFace, mouseDragX, headerBack, STORE_VERSION } from './helpers';
+import { seedLoanAndGoto, openAlmanacSimple, openAlmanacFace, mouseDragX, STORE_VERSION } from './helpers';
 
 /**
  * The Almanac's grid (BL40, BL45 — the owner's pick B), on screen: the groups and their order, the gates, a tile
@@ -30,14 +30,16 @@ const grid = (page: Page) => page.getByRole('navigation', { name: 'Faces' });
 /** A group's or the grid's tiles — its face buttons, not the live-height badge at Bitcoin's heading (a button too). */
 const tilesIn = (scope: Locator): Locator => scope.locator('button[class*="tile"]');
 const tilesOf = (page: Page, group: string): Promise<string[]> => tilesIn(page.getByRole('region', { name: group })).allTextContents();
-/** The way to the grid from a face: the header's "Almanac" — in full mode, the eyebrow's. */
-const toGrid = (page: Page) => page.getByRole('button', { name: 'Almanac', exact: true });
+/** The way to the grid from a face: v2's "‹ Almanac" (BL67) — in full mode, the eyebrow's. Neither carries an aria-label;
+ *  the owner's header's own "Almanac" does. */
+const toGrid = (page: Page) => page.getByRole('button', { name: 'Almanac', exact: true }).and(page.locator('button:not([aria-label])'));
 /** The live-height badge — named for what it switches. */
 const badge = (page: Page) => page.getByRole('button', { name: /^Live block height/ });
 /** An element's top, and the simple-mode header's bottom (the parent of its "←"). */
 const topOf = (l: Locator): Promise<number> => l.evaluate((x) => x.getBoundingClientRect().top);
+/** The owner's header's foot (BL67: OwnerHeader on the Almanac page, in place of the "←" row). */
 const headerBottom = (page: Page): Promise<number> =>
-  headerBack(page).evaluate((x) => x.parentElement!.getBoundingClientRect().bottom);
+  page.locator('[data-owner-header]').evaluate((x) => x.getBoundingClientRect().bottom);
 const MOVE_TITLE = "The support policy's move this month";
 /** THIS MONTH's link to the Decision face (planMonthView's PLAN_PATHS_LINK — Playwright can't import src/). */
 const LINK = "Your plan on other price paths — the Almanac's Decision face →";
@@ -58,7 +60,7 @@ test.describe('the Almanac grid (BL45)', () => {
     await page.getByLabel('Almanac').click();
     await expect(grid(page), 'GRID').toBeVisible();
     expect(await grid(page).getByRole('heading').allTextContents(), 'GRID the groups').toEqual(['Your plan', 'Bitcoin']);
-    expect(await tilesOf(page, 'Your plan'), 'GRID your plan').toEqual(['Engine', 'Decision', 'Strategy', 'Ownership', 'Cycling', 'Scenario', 'Emergency', 'FIRE']);
+    expect(await tilesOf(page, 'Your plan'), 'GRID your plan — the Engine a page of the header since BL67').toEqual(['Decision', 'Strategy', 'Ownership', 'Cycling', 'Scenario', 'Emergency', 'FIRE']);
     expect(await tilesOf(page, 'Bitcoin'), 'GRID bitcoin').toEqual(BITCOIN);
     // Three to a row on a 390px phone: the first three share a top, the fourth starts the next row under the first.
     const b = await boxes(page);
@@ -80,12 +82,12 @@ test.describe('the Almanac grid (BL45)', () => {
     await page.getByLabel('Almanac').click();
     await expect(grid(page)).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
-    // The grid: the title names the page and is no link; the first heading sits 16px under the header, where the
-    // eyebrow's "Almanac" was.
+    // The grid: no way to itself; the first heading right under the owner's header (BL67).
     await expect(toGrid(page), 'TITLE no link on the grid').toHaveCount(0);
     const head = await headerBottom(page);
     const plan = await topOf(grid(page).getByRole('heading', { name: 'Your plan' }));
-    expect(plan - head, 'TOP the grid, 16px under the header').toBeCloseTo(16, 0);
+    // v2's bar keeps its 10 px foot on a phone; the grid its own 16 px — nothing between them (BL67)
+    expect(plan - head, 'TOP the grid, 26px under the header').toBeCloseTo(26, 0);
     // BADGE — once, at the right of Bitcoin's heading, on its line.
     await expect(badge(page), 'BADGE once').toHaveCount(1);
     const bitcoin = page.getByRole('region', { name: 'Bitcoin' });
@@ -93,14 +95,16 @@ test.describe('the Almanac grid (BL45)', () => {
     const [hb, bb, rb] = [await bitcoin.getByRole('heading').boundingBox(), await badge(page).boundingBox(), await bitcoin.boundingBox()];
     expect(Math.abs((hb!.y + hb!.height / 2) - (bb!.y + bb!.height / 2)), 'BADGE on the heading\'s line').toBeLessThan(1);
     expect(Math.abs((bb!.x + bb!.width) - (rb!.x + rb!.width)), 'BADGE at its right').toBeLessThanOrEqual(3);
-    // A face: its first line where the grid's was — no row between, the header the same height — and no badge; the
-    // header's "Almanac" is the link, to the grid, the face just left ringed, still in the Almanac.
+    // A face: the header the same height, v2's "‹ Almanac" under it, then the face — and no badge; the pill is the
+    // way to the grid, the face just left ringed, still in the Almanac.
     await openAlmanacFace(page, 'Ownership');
     const title = page.getByText('Ownership', { exact: true }).first();
     await expect(title, 'TITLE the face').toBeVisible({ timeout: 8000 });
     await page.evaluate(() => document.fonts.ready);
     expect(await headerBottom(page), 'TOP the header keeps its height').toBe(head);
-    expect(Math.abs(await topOf(title) - plan), 'TOP the face starts where the grid does').toBeLessThanOrEqual(1);
+    const pill = await toGrid(page).boundingBox();
+    expect(pill!.y, 'TOP ‹ Almanac under the header').toBeGreaterThanOrEqual(head);
+    expect(await topOf(title), 'TOP the face under ‹ Almanac').toBeGreaterThan(pill!.y + pill!.height - 1);
     await expect(page.getByRole('button', { name: '← Almanac' }), 'TOP no row of its own').toHaveCount(0);
     await expect(badge(page), 'BADGE not on a face').toHaveCount(0);
     await toGrid(page).click();
@@ -112,7 +116,7 @@ test.describe('the Almanac grid (BL45)', () => {
 
   test('⭐ GATED — no loan: its three faces are absent; a logged month brings the Ledger in, between Cycling and Scenario', async ({ page, browser, baseURL }) => {
     await openAlmanacSimple(page);   // the plain seed: no loan, nothing logged
-    expect(await tilesOf(page, 'Your plan'), 'GATED no loan, no log').toEqual(['Engine', 'Decision', 'Ownership', 'Scenario', 'FIRE']);
+    expect(await tilesOf(page, 'Your plan'), 'GATED no loan, no log').toEqual(['Decision', 'Ownership', 'Scenario', 'FIRE']);
     expect(await tilesOf(page, 'Bitcoin'), 'GATED bitcoin, always').toEqual(BITCOIN);
     const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
     try {
@@ -125,7 +129,7 @@ test.describe('the Almanac grid (BL45)', () => {
       await expect(p.getByLabel('Log an event')).toBeVisible({ timeout: 15_000 });
       await p.getByLabel('Almanac').click();
       expect(await tilesOf(p, 'Your plan'), 'GATED the loan and a log').toEqual(
-        ['Engine', 'Decision', 'Strategy', 'Ownership', 'Cycling', 'Ledger', 'Scenario', 'Emergency', 'FIRE']);
+        ['Decision', 'Strategy', 'Ownership', 'Cycling', 'Ledger', 'Scenario', 'Emergency', 'FIRE']);
     } finally {
       await ctx.close();
     }
@@ -167,7 +171,7 @@ test.describe('the Almanac grid (BL45)', () => {
     await expect(page.getByTestId('edge-back-zone'), 'SWIPE its edge zone gone with it').toHaveCount(0);
   });
 
-  test('⭐ LINK — the plan\'s link opens the Decision face; "← Journal" or one swipe returns to THIS MONTH; the header\'s Almanac goes to the grid', async ({ page }) => {
+  test('⭐ LINK — the plan\'s link opens the Decision face; the header\'s Journal or one swipe returns to THIS MONTH; ‹ Almanac goes to the grid', async ({ page }) => {
     await hermetic(page);
     await seedLoanAndGoto(page);
     await page.getByRole('tab', { name: 'Monthly' }).click();
@@ -176,9 +180,9 @@ test.describe('the Almanac grid (BL45)', () => {
     await link.click();
     await expect(page.getByText(MOVE_TITLE).first(), 'LINK the Decision face').toBeVisible({ timeout: 15_000 });
     await expect(grid(page), 'LINK straight to the face').toHaveCount(0);
-    // "← Journal" — named for where it goes, THIS MONTH's Journal (BL47): one tap to THIS MONTH, as before the grid.
-    await page.getByRole('button', { name: '← Journal', exact: true }).click();
-    await expect(link, 'LINK "← Journal", one tap').toBeVisible();
+    // The header's Journal (BL67, in place of "← Journal"): one tap back to THIS MONTH, the view it was on.
+    await page.locator('[data-owner-header]').getByLabel('Journal', { exact: true }).click();
+    await expect(link, 'LINK the header\'s Journal, one tap').toBeVisible();
     // One swipe too — a face the link opened swipes straight back out.
     await link.click();
     await expect(page.getByText(MOVE_TITLE).first()).toBeVisible({ timeout: 15_000 });

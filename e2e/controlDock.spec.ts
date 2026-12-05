@@ -432,13 +432,12 @@ test.describe('Sticky controls — the parents on a computer (Run 2)', () => {
 });
 
 test.describe('Sticky controls — full mode', () => {
-  test('full mode: the dock holds the bottom edge on the Almanac tab — a computer and a phone', async ({ browser, baseURL }) => {
+  test('full mode: the dock holds the bottom edge on the Almanac tab — a computer (full mode is a computer\'s since BL67)', async ({ browser, baseURL }) => {
     // Δ1 — in full mode the face sits in AppShell's .main, which was a scroll container that never scrolls. Two
     // contexts of its own (Z20: a context made inside a test takes the project's `use` — set each surface explicitly).
     test.setTimeout(60_000);
     const SURFACES = [
       { name: 'full computer', viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, edge: 888 },
-      { name: 'full phone', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, edge: 844 },
     ];
     for (const s of SURFACES) {
       const ctx = await browser.newContext({
@@ -473,12 +472,11 @@ test.describe('Sticky controls — full mode', () => {
     }
   });
 
-  test('full mode: Ownership\'s dock holds the bottom edge and settles under both columns — a computer and a phone', async ({ browser, baseURL }) => {
+  test('full mode: Ownership\'s dock holds the bottom edge and settles under both columns — a computer (full mode is a computer\'s since BL67)', async ({ browser, baseURL }) => {
     // Run 2 — the parent with the two-column shell (F16). Two contexts of its own (Z20), as the Decision test's.
     test.setTimeout(60_000);
     const SURFACES = [
       { name: 'full ownership computer', viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, edge: 888 },
-      { name: 'full ownership phone', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, edge: 844 },
     ];
     const f = PARENT('ownership');
     for (const s of SURFACES) {

@@ -311,9 +311,8 @@ describe('⭐ I21 — the hub', () => {
     expect(branch).toBeLessThan(fallback);
   });
 
-  it('⭐ the tile is ungated, first in your plan after the owner\'s Engine (the grid — BL45; BL61)', () => {
-    expect(FACE_TILES[0]).toEqual({ key: 'engine', name: 'Engine', group: 'plan', ownerOnly: true });
-    expect(FACE_TILES[1]).toEqual({ key: 'decision', name: 'Decision', group: 'plan' });
+  it('⭐ the tile is ungated, first in your plan again (the grid — BL45; the Engine, BL61, left it for the owner\'s header, BL67)', () => {
+    expect(FACE_TILES[0]).toEqual({ key: 'decision', name: 'Decision', group: 'plan' });
   });
 });
 

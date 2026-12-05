@@ -116,7 +116,9 @@ describe('⭐ PATHS — D5: the Outlook is a link to the Decision face', () => {
     // goAlmanac sets no face and takes NO argument: the nav passes it as onClick, so a click event must never become a
     // face. Leaving the hub (the effect below) is what brings every other way in back to the grid (BL45).
     expect(SHELL, 'PATHS the nav').toMatch(
-      /const goAlmanac {2}= \(\) => \{ setPreviousTab\(activeTab as Exclude<ActiveTab, 'settings'>\); setActiveTab\('almanac'\); \};/);
+      /const goAlmanac {2}= \(\) => \{ fromHere\(\); setActiveTab\('almanac'\); \};/);
+    expect(SHELL, 'PATHS the page it leaves, never Settings (BL67: the header\'s Almanac is pressed on Settings too)').toContain(
+      "const fromHere = () => { if (activeTab !== 'settings') setPreviousTab(activeTab as Exclude<ActiveTab, 'settings'>); };");
     expect(SHELL, 'PATHS forgotten on leaving').toMatch(
       /useEffect\(\(\) => \{ if \(activeTab !== 'almanac'\) setAlmanacFace\(undefined\); \}, \[activeTab\]\);/);
     expect((SHELL.match(/<AlmanacView initialFace=\{almanacFace\}[ /]/g) ?? []).length, 'PATHS both modes').toBe(2);

@@ -293,12 +293,11 @@ viewer (a viewer's device, `viewerMode`) is caught by branch G before J, so view
 - **Preview relocated + 👁 retired:** the old header 👁 "Preview as viewer" buttons (DailyModeView/SimpleModeView)
   are removed (dead `setViewerPreview` selectors dropped); the trigger moved to Settings → Sharing (`SharingPage`,
   "👁 Preview as viewer" → `setViewerPreview(true); setActiveTab(previousTab)`). `ViewerPreview` unchanged.
-- **GROWTH INVARIANT (documented, NOT built):** the cluster is **fixed at 5 icons** — every future tool becomes an
-  **Almanac face** (the existing face-registration pattern), NEVER a new header icon; no grid-modal launcher — the
-  Almanac IS the app hub. (Since BL45 the hub itself opens on a grid of its faces — its own page, not a launcher over
-  the app; `almanac.md` § The Almanac grid. On a computer, since BL46's A, the faces are a list beside the open face;
-  § The Almanac on a computer. The Engine kept it: an Almanac face, first of Your plan's, not a sixth icon — BL61's
-  call 2.)
+- **GROWTH INVARIANT — superseded by BL67 (2026-11-25), rewritten at the v2 look (spec `pbloc-spec-v2-look-v1`):**
+  **four pages and Settings, on every owner page** — Dashboard · Engine · Journal · Almanac, then Settings at the
+  header's right end (§ The owner's header, below). Every future tool becomes an **Almanac face** (the face-registration
+  pattern), never a fifth page; the Almanac IS the app's hub. (The five-icon cluster this replaced, `HeaderNavCluster`,
+  is gone; the Engine, an Almanac face from BL61, is a page of the header since BL67.)
 - Tests: `src/store/__tests__/simpleView.test.ts` (default `'dashboard'`; setter accepts all 3; device-local /
   absent from `buildSettingsPayload`; rides `partializeState`; migrate-default no-clobber). The dashboard's
   live-figures path is the already-green `computeViewerSafety(null,…) → trusted` case in `safetyView.test.ts`.
@@ -307,6 +306,52 @@ viewer (a viewer's device, `viewerMode`) is caught by branch G before J, so view
   build + manual — a deliberate scope call (no harness introduced).
 
 ---
+
+## The owner's header (BL67 item 2, BL68 — the v2 look; spec `pbloc-spec-v2-look-v1`; store unchanged, NO bump)
+
+- **`OwnerHeader` (`components/Layout/`)** — v2's app bar (`personal-bloc-engine-prototype-v2.html`'s `.appbar`) on
+  **every owner page**: the Dashboard (`ViewerHomeView`'s `ownerNav`, now the whole bar in place of its brand and ⚙),
+  the Journal's Daily and Monthly (`DailyModeView` / `SimpleModeView`'s `header` prop — they draw no brand of their
+  own), the Engine (`EnginePage`), the Almanac and its faces, and Settings (AppShell's `ownerBar`). The brand, then the
+  four pages with v2's icons — Dashboard · Engine · Journal · Almanac, the open one marked `aria-current="page"` — and at
+  its right end Settings (v2's sliders) carrying the **backup dot** (R2c-2, read in the header itself); on a computer
+  (from 1024 px, `COMPUTER_MQ`) a Full mode icon beside it. On a phone (v2's 720 px) the pages take their own row, an
+  icon over each name, everything tappable 44 px. On a computer it is **one bar on every page** (v1.1 — the owner's call
+  D7): v2's 1240 px column, centred on the screen whatever the page's own (600 px on the journal, 760 on the Engine, the
+  full width on the Almanac and Settings), so its tabs never move between pages — 24 px clear of the screen's edges under
+  1288 px. **In the page's flow, as v2's bar — never `position: fixed` or sticky.** Drawn by AppShell alone, and only where `ownerHeaderHere` (`!viewerMode && !previewing`): **a viewer's home
+  and the owner's preview of it are byte for byte as before.**
+- **In v2's look:** the header puts the Engine page's theme on its root (`ENGINE_THEME`, `engineTheme.ts` — v2's
+  palette and system font under the app's token names), so the bar is v2's and the page under it keeps the app's.
+- **Its ways:** Dashboard and Journal open the journal on that view (`toJournal`), leaving a page drawn over simple
+  mode for the tab it was on (`journalTab` — never the Almanac or the Engine); the Journal opens on the view it was
+  last on — THIS MONTH stays one tap from the Decision face its link opened — and on Daily from the Dashboard (D4). The
+  Engine is a tab of its own (`activeTab: 'engine'` — never persisted; the persisted `previousTab` can hold it, set
+  afresh by every way in). The Almanac's, pressed on a face, goes to the grid; on a face v2's **"‹ Almanac"** pill
+  (`styles.almanacBack`, in the app's colours: the Almanac page keeps the app's theme) does the same, and the owner's
+  Almanac has no "←" row — the header's pages are the way out (a trusted viewer's Almanac and the owner's trusted
+  preview keep theirs). Settings', pressed on a subpage, goes to its list — the subpage's one-level back
+  (`settingsBackRef`, v1.1 — the owner's call D5); else a page's own button does nothing. Settings keeps its
+  "← {page}" row under the header; `backPlace` names **"Engine"** when that is where it returns, and the edge swipe
+  from Settings or the grid reveals the page it lands on (`renderSimpleUnder(to)`): the Engine page when the way back
+  is it, and plain app-bg when it is the Almanac — the owner's Settings opened there, one tap since the header, used to
+  show the journal and land on the grid (v1.1, Claude Code's m2; a viewer's and the preview's under-layer as before).
+- **Full mode is a computer's:** `simpleAsDrawn` (`ownerPages.ts`) — the synced setting OR a screen under a
+  computer's: a phone or a tablet upright always opens simple mode, whatever the synced setting says; read at the
+  screen, **never written** (no effect writes `simpleMode`; only the owner's own choices do — the header's Full mode
+  icon and the journal's "Full App →" link, each on a computer alone; full mode's "Switch to simple view"; Settings'
+  Monthly Mode on a computer; the onboarding's ways out and a viewer's log-in). **One rule** (v1.1, Claude Code's M1): `useSimpleHere` is the components' one reader of the synced setting —
+  AppShell, Settings → Sharing (the preview's button is Monthly Mode's: on a phone it is always there) and Settings →
+  Customization (on a phone Monthly Mode shows on and takes no tap: "A phone always shows Monthly Mode — full mode opens
+  on a computer.") all ask it; on a phone the synced value is the computer's. Full mode's tab
+  bar has no Engine (its guard opens the first tab). **What a phone loses** (no simple-mode home): Living on Bitcoin,
+  Smart BLOC and the CB Loan tab's liquidation modeler. Reached on a phone another way: Power Law, Sats, Mining and
+  the Emergency console (Almanac faces), the CB loan's fields (Settings), the Advisor's card and month log (THIS
+  MONTH's own, the Journal's Monthly), and its sidebar's fields — Settings' Strike Strategy and Coinbase Loan, the
+  non-draw payment's day among them while minimums roll (v1.1, Claude Code's m7: a phone could only stamp today, at a
+  sign-off).
+- Tests: `src/components/Layout/__tests__/ownerHeader.test.ts`, the wiring pins in `backPlace.test.ts` /
+  `viewerAccess.test.ts`, `sharingPreview.test.tsx` (PREVIEW ON A PHONE), `ndpField.test.ts`; `e2e/v2Look.spec.ts`.
 
 ## BL14 — the goal tile (G1-C, G2-A; batch 1 build 2; store stays v21, NO bump)
 

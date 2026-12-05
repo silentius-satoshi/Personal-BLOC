@@ -119,7 +119,7 @@ test.describe('Navigation gestures (P3)', () => {
       await openAlmanacFace(page, n);
       await expect(page.getByRole('button', { name: /Emergency|Liq Sim/ })).toHaveCount(0);
     }
-    await page.getByRole('button', { name: 'Almanac', exact: true }).click();
+    await page.getByRole('button', { name: 'Almanac', exact: true }).and(page.locator('button:not([aria-label])')).click();   // ‹ Almanac (BL67)
     await expect(grid.getByRole('button', { name: /Emergency|Liq Sim/ })).toHaveCount(0);
   });
 
@@ -227,12 +227,12 @@ test.describe('Navigation gestures (P3)', () => {
     expect(explorer, 'OFFLINE').toEqual([]);
   });
 
-  test('the Power Law title row holds at 32px on a 360px phone, in the Almanac and on the full-mode tab — which has no sidebar — so the box never moves when the chart arrives (F6)', async ({ browser, baseURL }) => {
+  test('the Power Law title row holds at 32px on a 360px phone, in the Almanac (the full-mode tab, a computer\'s since BL67, no longer draws on a phone) — so the box never moves when the chart arrives (F6)', async ({ browser, baseURL }) => {
     // A phone context of its own (Z20: a context made inside a test takes the project's `use` — set the phone
     // explicitly). The history is HELD until the loading box is read; the live price and the explorers are aborted, so
     // nothing above the chart can change on a tree that still has the side panel.
     test.setTimeout(60_000);
-    for (const surface of ['almanac', 'full'] as const) {
+    for (const surface of ['almanac'] as Array<'almanac' | 'full'>) {
       const ctx = await browser.newContext({
         baseURL, viewport: { width: 360, height: 780 }, serviceWorkers: 'block', isMobile: true, hasTouch: true,
       });

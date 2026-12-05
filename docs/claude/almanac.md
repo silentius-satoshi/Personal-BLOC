@@ -104,8 +104,8 @@ from propagating to the viewport); `.dialwrap` is now `width:100%; max-width:300
 `TOOL_KEYS` covers mobile) → lives in the **Tools dropdown** (null sidebar, `<AlmanacView/>` in main,
 no `hasCbLoan` gate — always available). Store `ActiveTab` union gains `'almanac'`; `tabOrder` default
 is unchanged (almanac auto-appends as a new key). Simple mode: an **inline FA book-solid SVG** icon
-button (`15px`) — today the Almanac icon of `HeaderNavCluster`, the header nav the appbars render
-(DailyModeView, SimpleModeView and AppShell's Dashboard) → `setActiveTab('almanac')` → a new
+button (`15px`) — since BL67 the Almanac page of the owner's header (`OwnerHeader`, viewer.md § The owner's header),
+drawn on every owner page → `setActiveTab('almanac')` → a new
 `simpleMode && activeTab === 'almanac'` surface with a ← Back header (mirrors the Settings-in-Simple-mode
 pattern, reuses `.simpleModeSettings`/`.simpleModeSettingsHeader`/`.simpleModeBackBtn`/
 `.simpleModeSettingsTitle` CSS — no new CSS). `onOpenAlmanac: () => void` prop added to both views.
@@ -1775,7 +1775,7 @@ Outlook became a link to the Decision face.
   default). D5 had named the Strategy face, which a Coinbase loan gates — the owner's call, BL25. Every other way in — the nav's Almanac button, full mode's Tools menu
   — opens the grid (BL45; the default face, the Halving Clock, before):
   leaving the hub forgets the face asked for (one effect on the tab), and `goAlmanac` sets none — it takes no argument
-  (HeaderNavCluster passes it as `onClick`, so a click event must never become a face).
+  (the owner's header's Almanac calls it from a handler — it never takes an event: a click event must never become a face).
   Full mode shows the link only while the Almanac tab isn't hidden (a hidden tab bounces). Simple mode's This Month /
   Outlook switch is gone. Deleted with the Outlook: `OutlookProjection`, `outlookView` and its test, and the
   projection's `CB_PAYDOWN_LABEL` / `IF_YOU_SHIFT_DEBT` and the legend's `playbookDepthFor`.
@@ -2426,7 +2426,25 @@ reused, the dock's `.tsx` untouched.
 - **F17 unmoved** — the "Coinbase seizes" e2e's three targets sit above the dock's top (the BTC price path card ends
   ≈ 170 px above it; each "Price & liq" button ≈ 265 px).
 
-### Engine · Micro (the FOURTEENTH face, BL61 — the Engine's step 1; the owner's only; NO store change)
+### Engine · Micro (BL61 — the Engine's step 1; the owner's only; NO store change) — a page of the owner's header since BL67
+
+**Since the v2 look (BL67 item 2, BL68; spec `pbloc-spec-v2-look-v1`)** the Engine is a page of the owner's header
+(viewer.md § The owner's header), in v2's look: `EnginePage` puts the Engine page's theme (`engineTheme.ts`, v2's
+palette and system font under the app's token names — the second of the Engine's two files that write a colour) on its
+root, so its CSS and its canvas, which reads the tokens where it is drawn, are v2's; Coinbase keeps the app's colour
+(the venue tokens are Settings → Customization's everywhere). On v2's card (`.machine`): the nameplate (the card's
+name, "Engine", then the price bar — whose line "Coinbase · time · 24h range $lo to $hi" is never cut and never wraps:
+`fitFontLoop` shrinks its type just enough, measuring again after each step until it fits — v1.1: Apple's system font
+loosens as it shrinks, so one straight-line step, `fitFontPx`, left it 1–5 px over at 280–320 px on the owner's Mac), the
+status (whole, at any width: no line limit — v1.1, Claude Code's m3) (`engineStatus`: the Dashboard's level in a pill — Safe · Fair ·
+Poor, in v2's shades — then v2's sentence, "41.8% buffer to the liquidation price", and the line under it; the
+at-support line stays under them), the picture, and v2's month panel, **"One month, one stroke"** (`monthStroke`):
+interest in — and the draws and a refinance's fee, named when there are any (`monthInLabel`, v1.1 D11) — payments out
+with what is logged so far, the loans' net — the pipes' own figures (`engineFlows`), the logged one THIS MONTH's "paid"
+(`useEngineMonthLog`: its rollup, the strategy month that holds today), and the month named as THIS MONTH's card names
+it, "Month 3 of 12" (`monthOf`, v1.1 D9 — not the calendar's, which a plan started mid-month straddles). On a phone the try row is out of sight as the parts' buttons are, kept for VoiceOver and a keyboard (the
+piston's drag tries a price). What follows is step 1's record as built.
+
 
 The owner's two loans as an engine, right now (`src/components/Engine/`; spec `pbloc-spec-engine-micro-v1`). The first
 of the Engine's steps that draw (BL61: 0 the Clocks' leg, 1 Micro, 2 Macro, 3 the family's streams, 4 the desk's
@@ -2434,8 +2452,10 @@ machine). The picture is the owner's prototypes' engine — `personal-bloc-engin
 draws with `family-fire-engine-v3.html`'s machine — ported function by function (spec v1.1); both stay out of the repo:
 they carry the family's figures. Every figure in it is the app's own — none of the prototypes' math came in.
 
-- **Where it lives.** An Almanac face, first of Your plan's, `ownerOnly` (`almanacGrid.ts`): no viewer's hub and no
-  trusted preview has it — it draws the owner's amounts. The header keeps its five icons (`HeaderNavCluster`'s rule).
+- **Where it lives.** ⚠ Superseded by BL67 (the v2 look): the Engine is a page of the owner's header — AppShell's
+  `activeTab === 'engine'` branch, `EnginePage` — no longer an Almanac face (no tile, no `renderFace` branch, no icon; the
+  hub has thirteen faces again). Until then: an Almanac face, first of Your plan's, `ownerOnly` (`almanacGrid.ts`): no
+  viewer's hub and no trusted preview had it — it draws the owner's amounts.
   `renderFace`'s `if (f === 'engine')` branch sits above the Converter fallback (C8); `FaceIcon` draws a cylinder and its
   piston.
 - **The facts** (`useEngineFacts.ts`, reads only): the Dashboard's inputs exactly as `SafetyDashboard` builds them
@@ -2546,19 +2566,20 @@ they carry the family's figures. Every figure in it is the app's own — none of
   on, until the next touch on the picture — a tap elsewhere leaves it, as it leaves the Dashboard's — and goes when its
   moment leaves the tape. A tap without a reading
   still opens the tape's card, which says how to read it (`TAPE_READ_NOTE`); a reading opens nothing and closes an open
-  card; the piston's drag hides it. The Almanac's swipe from the screen's edge is EdgeBackGesture's 20 px zone, over the
-  tape's first 3 px: it still leaves the face. BL65's LIVE strip reuses this readout.
-- **Writes nothing.** No store function is named in `src/components/Engine/` (`engineWiring.test.ts`). Through
-  `usePlanMonth` the hub's closure now names THIS MONTH's breaker-cache write (device-local, public prices — as on THIS
-  MONTH and Daily): WRITES lists it, at `usePlanMonth.ts` alone (CALL SITES); no viewer reaches it — no viewer has the
-  face.
+  card; the piston's drag hides it. (While the Engine was a face, the Almanac's swipe from the screen's edge, EdgeBackGesture's
+  20 px zone over the tape's first 3 px, left it; the Engine page, a page of the header as the Dashboard is, has no edge
+  swipe — BL67.) BL65's LIVE strip reuses this readout.
+- **Writes nothing.** No store function is named in `src/components/Engine/` (`engineWiring.test.ts`). Its
+  `usePlanMonth` writes THIS MONTH's breaker cache (device-local, public prices — as on THIS MONTH and Daily); since BL67
+  the Engine is no face, so the hub's closure no longer reaches that write (`viewerAlmanacWiring.test.ts` WRITES: three
+  writes no viewer reaches), and no viewer reaches the Engine page.
 - **Pins:** `engineScene.test.ts` (DASHBOARD, LIVE, TRIED, SELLS, NO LOAN, MONTH, MOVES BETWEEN, SHARES, PROTOTYPE, SCALE,
-  BAY, WIDTH, CYCLE, TAPE, CHARGE, TAGS, REGIONS, PLACE), `engineView.test.ts` (WORDS, HEADLINE, FORMATS, CANVAS WORDS,
-  TAPE WORDS, READOUT WORDS, PLATE WORDS, PLATE LINE, CARDS, PRICE, MONTH CARD, CYCLE CARD), `engineDraw.test.ts`
-  (GAUGE, FINITE, READOUT), `engineWiring.test.ts` (ONE SOURCE, WRITES NOTHING, FRAMES, HAND, READ, POP, STAGE, PLATE,
-  PHONE PARTS, TOKENS, LAYERS, HUB), `src/lib/__tests__/priceMove.test.ts` (MOVE, RANGE, ONE MOVE), `almanacGrid.test.ts`
-  (OWNER ONLY), `e2e/engine.spec.ts` (LIVE FEED, OPENS, TRIED, DRAG, PARTS, MOTION, PLATE, POP PHONE, POP COMPUTER, READ),
-  `e2e/viewerAlmanac.spec.ts` (WAY IN, PARITY).
+  BAY, WIDTH, CYCLE, TAPE, CHARGE, TAGS, REGIONS, PLACE), `engineView.test.ts` (WORDS, STATUS, MONTH, FIT, FIT LOOP,
+  FORMATS, CANVAS WORDS, TAPE WORDS, READOUT WORDS, PLATE WORDS, PLATE LINE, CARDS, PRICE, MONTH CARD, CYCLE CARD),
+  `engineDraw.test.ts` (GAUGE, FINITE, READOUT), `engineWiring.test.ts` (ONE SOURCE, WRITES NOTHING, FRAMES, HAND, READ,
+  POP, STAGE, PLATE, WHOLE, PHONE PARTS, TOKENS, THEME, LAYERS, PAGE), `src/lib/__tests__/priceMove.test.ts` (MOVE, RANGE,
+  ONE MOVE), `e2e/engine.spec.ts` (LIVE FEED, OPENS, TRIED, DRAG, PARTS, MOTION, PLATE, POP PHONE, POP COMPUTER, READ),
+  `e2e/v2Look.spec.ts` (ENGINE PAGE, FIT at noon and at 10:58:58 PM, THEME, MONTH, STATUS WHOLE).
 
 ### FIRE face (THIRTEENTH Almanac face, batch 1 build 4; one device-local key, NO bump)
 
@@ -2581,7 +2602,7 @@ series. Its inputs are one device-local key (`docs/claude/store.md` § FIRE's ow
   `FIRE_ON_THIS_DEPLOY` and the tile's `'fireDeploy'` gate) kept the sell lane alone off the public app and the sandbox
   until the lane shipped (F6); it is gone, and the hub reads no env. A viewer still has none (BL48 — `ownerOnly`).
   ⚠ `renderFace` has an explicit `if (f === 'fire')` branch ABOVE the Converter fallback (the C8 trap); the hub's
-  header counts THIRTEEN faces (FOURTEEN since the Engine — § Engine · Micro).
+  header counts THIRTEEN faces (fourteen while the Engine was one, BL61 until BL67 — § Engine · Micro).
 - **The files.** `FireFace.tsx` composes: every word, figure and tone comes from `fireFaceView.ts`, and the face writes
   no sentence (I31). `fireReplays.ts` is the replays' one belief crossing (D-3, as `supportPolicyInputs.ts` is the
   support line's). `FireScale.tsx` is wordless. `FireFace.module.css` composes CyclingFace's classes only; its one

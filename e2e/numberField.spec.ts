@@ -130,6 +130,7 @@ test.describe('number fields — BL34–BL35', () => {
   });
 
   test('PRICE — a click into the price field and out keeps the live price live', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });   // full mode's sidebar: full mode is a computer's (BL67)
     await page.route(/api\.coinbase\.com\/v2\/prices/, (r) => r.fulfill({ contentType: 'application/json',
       body: JSON.stringify({ data: { amount: '100000.00', base: 'BTC', currency: 'USD' } }) }));
     await page.route(/blockchain\.info/, (r) => r.fulfill({ contentType: 'application/json', body: HISTORY }));

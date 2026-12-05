@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBtcHistory } from '../../hooks/useBtcHistory';
 import { useCountTo } from '../../hooks/useCountTo';
 import { withLivePoint } from '../../lib/liveFeed';
 import { fmtUSD } from '../../utils/format';
-import { PLATE_ASSET, PLATE_DAY, PLATE_LABEL, plateView, type FeedState } from './engineView';
+import { PLATE_ASSET, PLATE_DAY, PLATE_LABEL, fitFontLoop, plateView, type FeedState } from './engineView';
 import styles from './EngineFace.module.css';
 
 /** How long the price shows the way it moved, as the prototypes' does. */
@@ -18,6 +18,12 @@ const FLASH_MS = 650;
  * chart's 1D history — the same hook, the same line (`withLivePoint`), the same move (`lib/priceMove.ts`). It writes
  * nothing. The price changes each second while the feed is live, so it is never a live region: a screen reader reads it
  * when asked.
+ *
+ * Its line — "Coinbase · time · 24h range $lo to $hi" — is never cut and never wraps (BL68, amended 2026-11-26): it
+ * measures itself at its own size and, where the width it has is too little, its type shrinks just enough to fit — on a
+ * phone, where it has its own line, and beside the price on a computer. It measures again after each step until the line
+ * fits (`fitFontLoop`, v1.1): Apple's system font loosens as it shrinks, so one straight-line step left it a few pixels
+ * over on the narrowest phones.
  */
 export default function EnginePlate({ feed, price, livePrice, liveAt, reducedMotion }: {
   feed: FeedState;
@@ -50,9 +56,29 @@ export default function EnginePlate({ feed, price, livePrice, liveAt, reducedMot
     return () => clearTimeout(id);
   }, [price, feed, reducedMotion]);
 
+  // The line's fit: measured at the stylesheet's size, then shrunk and measured again until it fits — before it is painted,
+  // again when its words change (each second while live) and when its width does.
+  const noteRef = useRef<HTMLSpanElement | null>(null);
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = noteRef.current;
+    if (el === null || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((es) => { for (const e of es) setRoom(Math.floor(e.contentRect.width)); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const el = noteRef.current;
+    if (el === null) return;
+    el.style.fontSize = '';
+    const base = parseFloat(getComputedStyle(el).fontSize);
+    const px = fitFontLoop(base, (p) => { el.style.fontSize = p < base ? `${p}px` : ''; return el.scrollWidth; }, el.clientWidth);
+    el.style.fontSize = px < base ? `${px}px` : '';
+  }, [view.note, room]);
+
   const priceTone = flash === 'up' ? styles.up : flash === 'down' ? styles.down : '';
   return (
-    <div className={styles.plate} role="group" aria-label={PLATE_LABEL} data-engine-plate="">
+    <div className={styles.live} role="group" aria-label={PLATE_LABEL} data-engine-plate="">
       <div className={styles.tk}>
         <div className={styles.tkLabel}>
           <span>{PLATE_ASSET}</span>
@@ -72,7 +98,7 @@ export default function EnginePlate({ feed, price, livePrice, liveAt, reducedMot
           )}
         </div>
       </div>
-      <span className={styles.plateNote}>{view.note}</span>
+      <span ref={noteRef} className={styles.plateNote} data-engine-note="">{view.note}</span>
     </div>
   );
 }

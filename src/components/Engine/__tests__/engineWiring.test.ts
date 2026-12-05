@@ -22,6 +22,7 @@ const SCENE = read(`${DIR}/engineScene.ts`);
 const VIEW = read(`${DIR}/engineView.ts`);
 const DRAW = read(`${DIR}/engineDraw.ts`);
 const PALETTE = `${DIR}/enginePalette.ts`;
+const THEME_FILE = `${DIR}/engineTheme.ts`;
 const importsOf = (src: string): string[] => [...src.matchAll(/^import[\s\S]*?from '([^']+)';/gm)].map((m) => m[1]);
 
 describe('⭐ one source for each figure', () => {
@@ -47,6 +48,22 @@ describe('⭐ one source for each figure', () => {
     expect(SCENE, 'ONE SOURCE the scene: the Dashboard\'s view at the price drawn').toContain('const view = deriveSafetyView(inputs);');
     expect(SCENE, 'ONE SOURCE a tried price swaps the price alone').toContain('{ ...facts.safety, btcPrice: price }');
     expect(SCENE, 'ONE SOURCE no engine run of its own').not.toMatch(/runCyclingSim|planMonthRun|placementPlan/);
+    // BL68 call 3 — the month panel's logged figure is THIS MONTH's "paid": its rollup, its month, its sum. Mutation: the
+    // minimum or a draw counted in, or the viewed month for today's → red
+    expect(FACTS, 'ONE SOURCE the month, as THIS MONTH reads it').toContain('const month = getCurrentStrategyMonth(advisorStartDate);');
+    expect(FACTS, 'ONE SOURCE the month\'s logged, as THIS MONTH gathers it').toContain(
+      'const streams = buildMonthRollup(dayLog, advisorStartDate, month).streams;');
+    // v1.1 (the owner's call D9): the panel names that month as THIS MONTH's card does. Mutation: the calendar's → red
+    expect(FACTS, 'ONE SOURCE THIS MONTH\'s "paid", and its month').toContain('return { loggedUsd: streams.paydown + streams.cbPaydown, month };');
+    expect(FACE, 'ONE SOURCE the panel names it').toContain('<small>{monthOf(log.month)}</small>');
+    expect(read('src/components/SimpleMode/PlanMonthCard.tsx'), 'ONE SOURCE premise: THIS MONTH\'s rollup').toContain(
+      'const mtd = buildMonthRollup(dayLog, advisorStartDate, currentMonth).streams;');
+    expect(read('src/components/SimpleMode/SimpleModeView.tsx'), 'ONE SOURCE premise: THIS MONTH\'s month').toContain(
+      'const currentMonth    = getCurrentStrategyMonth(advisorStartDate);');
+    expect(read('src/components/Almanac/planMonthView.ts'), 'ONE SOURCE premise: THIS MONTH\'s "paid"').toContain(
+      'const paid = streams.paydown + streams.cbPaydown;');
+    expect(FACE, 'ONE SOURCE the panel, on the pipes\' figures').toContain(
+      'const stroke = scene.card.flows !== null ? monthStroke(scene.card.flows, log.loggedUsd, scene.card.cbLiq > 0) : null;');
   });
 });
 
@@ -140,8 +157,11 @@ describe('⭐ the frame loop', () => {
 
   it('⭐ STAGE — the canvas as wide as the prototype\'s on the same phone, on its card; under reduced motion a still charge, spread out', () => {
     const css = strip(read(`${DIR}/EngineFace.module.css`));
-    expect(css, 'STAGE 9 px from the screen\'s edge, as the prototype').toMatch(/\.wrap \{[^}]*width: min\(700px, calc\(100% \+ 14px\)\);/);
-    expect(css, 'STAGE centred from 700 px').toMatch(/\.wrap \{[^}]*margin: 8px 0 0 calc\(\(100% - min\(700px, calc\(100% \+ 14px\)\)\) \/ 2\);/);
+    // v2's card holds the picture (BL68): the card's own width — 372 px on a 390 px phone, 8 px of page and its 1 px edge
+    // each side — centred from 700 px. Mutation: the page's gutter or the card's edge widened → red (e2e STAGE measures it)
+    expect(css, 'STAGE the card\'s width').toMatch(/\.wrap \{[^}]*width: min\(700px, 100%\);[^}]*margin: 2px auto 0;/);
+    expect(css, 'STAGE the page\'s gutter on a phone, v2\'s 8 px').toMatch(/@media \(max-width: 720px\) \{\s*\.pageCol \{ padding: 0 8px 24px; \}/);
+    expect(css, 'STAGE v2\'s card').toMatch(/\.machine \{[^}]*border: 1px solid var\(--line\);[^}]*border-radius: 22px;/);
     expect(DRAW, 'STAGE the charge pours in only while it can move').toContain('const pour = init && !reduce;');
   });
 });
@@ -152,8 +172,8 @@ describe('⭐ the price bar, and the parts on a phone (BL67)', () => {
 
   it('⭐ PLATE — the bar where the framing sentence was, on the face\'s own figures; the price counts and flashes only while live; never a live region', () => {
     // Mutation: the framing sentence back, or the bar out of the face's head → red
-    expect(FACE, 'PLATE in the face\'s head, under its title').toMatch(
-      /<div className=\{styles\.head\}>\s*<div className=\{styles\.title\}>Engine<\/div>\s*<EnginePlate feed=\{facts\.feed\} price=\{scene\.realPrice\} livePrice=\{facts\.livePrice\} liveAt=\{facts\.liveAt\}\s*reducedMotion=\{reducedMotion\} \/>\s*<\/div>/);
+    expect(FACE, 'PLATE on v2\'s nameplate, after the card\'s name (BL68)').toMatch(
+      /<header className=\{styles\.plate\}>\s*<div className=\{styles\.brand\}><span className=\{styles\.mark\} aria-hidden="true">₿<\/span><span className=\{styles\.name\}>Engine<\/span><\/div>\s*<EnginePlate feed=\{facts\.feed\} price=\{scene\.realPrice\} livePrice=\{facts\.livePrice\} liveAt=\{facts\.liveAt\}\s*reducedMotion=\{reducedMotion\} \/>\s*<\/header>/);
     expect(FACE + VIEW + CSS, 'PLATE the framing sentence gone').not.toMatch(/ENGINE_FRAMING|styles\.framing|\.framing|Your two loans as an engine/);
     // the price the Engine draws (live, or the saved one), as the Dashboard counts its own
     expect(PLATE, 'PLATE counts as the Dashboard\'s price does').toContain('const shown = useCountTo(price);');
@@ -169,12 +189,32 @@ describe('⭐ the price bar, and the parts on a phone (BL67)', () => {
     expect(PLATE, 'PLATE no feed of its own: the face\'s live price').not.toMatch(/useLivePrice|useBtcPrice/);
     expect(CSS, 'PLATE the line\'s colour is the move\'s').toMatch(/\.sparkUp \{ stroke: var\(--green\); \}[\s\S]*\.sparkDown \{ stroke: var\(--red\); \}/);
     expect(CSS, 'PLATE under reduced motion the dot is still').toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^}]*\.pill\[data-feed='live'\] \.dot \{ animation: none; \}/);
+    // BL68 (amended 2026-11-26) — the line is never cut and never wraps: it fits its type to its width. Mutation: the
+    // ellipsis back, a wrap allowed, or the fit's measure gone → red (e2e FIT measures it at six phone widths)
+    expect(CSS, 'PLATE FIT one line, never an ellipsis').toMatch(/\.plateNote \{[^}]*white-space: nowrap;/);
+    expect(CSS, 'PLATE FIT never an ellipsis').not.toMatch(/text-overflow:\s*ellipsis/);
+    // v1.1 (Claude Code's C1): measured at the stylesheet's size, then shrunk and measured again until it fits — each
+    // measure at the size it tries (fitFontLoop's FIT LOOP pins the loop). Mutation: one step (fitFontPx alone) → red
+    expect(PLATE, 'PLATE FIT measured at the stylesheet\'s size, then fitted, measured at each size it tries').toMatch(
+      /el\.style\.fontSize = '';\s*const base = parseFloat\(getComputedStyle\(el\)\.fontSize\);\s*const px = fitFontLoop\(base, \(p\) => \{ el\.style\.fontSize = p < base \? `\$\{p\}px` : ''; return el\.scrollWidth; \}, el\.clientWidth\);\s*el\.style\.fontSize = px < base \? `\$\{px\}px` : '';/);
+    expect(PLATE, 'PLATE FIT never one step alone').not.toMatch(/fitFontPx\(/);
+    expect(PLATE, 'PLATE FIT again when its words or its width change').toContain('}, [view.note, room]);');
+  });
+
+  it('⭐ WHOLE — the Engine page cuts no words: no line limit, no ellipsis, in its CSS or its header\'s (v1.1, Claude Code\'s m3)', () => {
+    // Mutation: the status line's 4-line limit back → red (e2e STATUS WHOLE measures it at 320 px with a price tried)
+    for (const [name, css] of [['the Engine', CSS], ['the header', read('src/components/Layout/OwnerHeader.module.css')]] as const) {
+      expect(css, `WHOLE ${name}: no line limit`).not.toMatch(/line-clamp/);
+      expect(css, `WHOLE ${name}: no ellipsis`).not.toMatch(/text-overflow:\s*ellipsis/);
+    }
   });
 
   it('⭐ PHONE PARTS — under 640 px the parts\' buttons are out of sight, never gone: VoiceOver and a keyboard keep them, and a key\'s focus shows them', () => {
     // Mutation: the row display: none, or hidden on a computer too, or hidden for good under a key's focus → red
-    expect(CSS, 'PHONE PARTS out of sight under 640 px, until a key\'s focus is in the row').toMatch(
-      /@media \(max-width: 639px\) \{\s*\.parts:not\(:focus-within\) \{[^}]*position: absolute;[^}]*width: 1px;[^}]*height: 1px;[^}]*overflow: hidden;[^}]*clip-path: inset\(50%\);/);
+    expect(CSS, 'PHONE PARTS out of sight under 640 px, until a key\'s focus is in the row — the try row too (BL68)').toMatch(
+      /@media \(max-width: 639px\) \{\s*\.parts:not\(:focus-within\),\s*\.tryRow:not\(:focus-within\) \{[^}]*position: absolute;[^}]*width: 1px;[^}]*height: 1px;[^}]*overflow: hidden;[^}]*clip-path: inset\(50%\);/);
+    expect(CSS, 'PHONE PARTS the try row never taken from VoiceOver').not.toMatch(/\.tryRow[^{]*\{[^}]*(display:\s*none|visibility:\s*hidden)/);
+    expect(FACE, 'PHONE PARTS the try row, named').toContain('<div className={styles.tryRow} role="group" aria-label="Try a price">');
     expect(SCENE, 'PHONE PARTS the sheet\'s width, the same').toContain("export const SHEET_MQ = '(max-width: 639px)';");
     expect(CSS, 'PHONE PARTS never taken from VoiceOver').not.toMatch(/\.parts[^{]*\{[^}]*(display:\s*none|visibility:\s*hidden)/);
     expect(FACE, 'PHONE PARTS never hidden from VoiceOver').not.toMatch(/aria-hidden[^>]*\n?[^>]*partsRef|partsRef[^>]*aria-hidden/);
@@ -183,10 +223,11 @@ describe('⭐ the price bar, and the parts on a phone (BL67)', () => {
 });
 
 describe('⭐ the walls', () => {
-  it('⭐ TOKENS — one file writes a colour, the machine\'s own paint, and none the app has a token for; the canvas reads the tokens', () => {
+  it('⭐ TOKENS — two files write a colour: the machine\'s own paint, none the app has a token for, and the page\'s theme (BL68); the canvas reads the tokens', () => {
     expect(FILES, 'TOKENS premise: the palette is among the files').toContain(PALETTE);
+    expect(FILES, 'TOKENS premise: the theme is among them').toContain(THEME_FILE);
     expect(FILES.filter((f) => f.endsWith('.css')).length, 'TOKENS premise: the face\'s CSS is among them').toBe(1);
-    for (const f of FILES.filter((x) => x !== PALETTE)) {
+    for (const f of FILES.filter((x) => x !== PALETTE && x !== THEME_FILE)) {
       // a colour by its code, or by its name in any quotes (v1.5: double quotes and backticks too)
       expect(strip(read(f)), `TOKENS ${f}: no colour`)
         .not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|(['"`])(?:gray|grey|white|black|red|green|blue|orange|yellow|purple|pink|silver|gold)\1/);
@@ -206,6 +247,49 @@ describe('⭐ the walls', () => {
     expect(strip(read(`${DIR}/EngineFace.module.css`)), 'TOKENS the stage is the card the prototypes draw on').toMatch(/\.stage \{[^}]*background: var\(--bg-card\);/);
   });
 
+  it('⭐ THEME — the Engine page bypasses the app\'s theme for v2\'s (BL68, amended 2026-11-26): v2\'s own values, on the page and the header alone; Coinbase keeps the app\'s colour', async () => {
+    const { ENGINE_THEME } = await import('../engineTheme');
+    const { ENGINE_FONT } = await import('../enginePalette');
+    // v2's :root (personal-bloc-engine-prototype-v2.html), under the app's token names. Mutation: a shade changed, or a
+    // token of the app's left in → red
+    expect(ENGINE_THEME, 'THEME v2\'s palette and type, exactly').toEqual({
+      '--bg-app': '#0A0B0D', '--bg-card': '#111317', '--surface': '#111317', '--surface-2': '#1A1D23', '--surface-3': '#242830',
+      '--bg-hover': '#242830', '--line': 'rgba(255,255,255,0.08)', '--line-2': 'rgba(255,255,255,0.05)',
+      '--line-3': 'rgba(255,255,255,0.14)', '--border': 'rgba(255,255,255,0.14)', '--border-focus': 'rgba(255,255,255,0.14)',
+      '--text-primary': '#F7F8FA', '--text-secondary': '#D5D9E0', '--text-muted': '#9AA1AD', '--text-faint': '#7F8794',
+      '--green': '#2FCB85', '--amber': '#F2A93B', '--red': '#F0616D',
+      '--mono': 'ui-monospace, "SF Mono", Menlo, "Courier New", monospace',
+      '--shade-1': 'rgba(0,0,0,0.35)', '--shade-2': 'rgba(0,0,0,0.4)', '--on-btc': '#1a1205',
+      '--sans': ENGINE_FONT, fontFamily: ENGINE_FONT,
+    });
+    // every token the Engine's CSS and its canvas read is the theme's, or the app's same value, or a venue's
+    const read2 = (f: string) => strip(read(f));
+    const used = new Set([...`${read2(`${DIR}/EngineFace.module.css`)}${read2('src/components/Layout/OwnerHeader.module.css')}`.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]));
+    for (const m of CANVAS.matchAll(/v\('(--[\w-]+)'\)/g)) used.add(m[1]);
+    expect(used.size, 'THEME premise: the tokens read').toBeGreaterThan(15);
+    const inherited = ['--btc', '--orange', '--venue-coinbase', '--venue-strike'];
+    for (const t of used) expect(t in ENGINE_THEME || inherited.includes(t), `THEME ${t} is the theme's — no app colour on the Engine page`).toBe(true);
+    // what it leaves to the app is the same value there, or the venue palette (Settings → Customization)
+    const app = Object.fromEntries([...read('src/styles/tokens.css').matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim().toLowerCase()]));
+    expect([app['--btc'], app['--orange']], 'THEME premise: v2\'s orange and accent are the app\'s').toEqual(['#f7931a', '#e8836a']);
+    expect(Object.keys(ENGINE_THEME).filter((k) => k.startsWith('--venue')), 'THEME Coinbase keeps the app\'s colour (2026-11-26)').toEqual([]);
+    for (const [k, v] of Object.entries(ENGINE_THEME)) {
+      if (typeof v === 'string' && v.startsWith('#')) expect(Object.values(app), `THEME ${k} repeats no app token`).not.toContain(v.toLowerCase());
+    }
+    // on two roots and nowhere else. Mutation: the theme on the Dashboard, or the header without it → red
+    const users = readdirSync(join(ROOT, 'src'), { recursive: true }) as string[];
+    const importers = users.filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes('__tests__'))
+      .filter((f) => /from '[./]*(Engine\/)?engineTheme'/.test(read(`src/${f}`))).map((f) => f.split('/').pop()).sort();
+    expect(importers, 'THEME two roots put it on').toEqual(['EnginePage.tsx', 'OwnerHeader.tsx']);
+    expect(read(`${DIR}/EnginePage.tsx`), 'THEME the page\'s root').toContain('<div className={styles.page} style={ENGINE_THEME} data-engine-page="">');
+    expect(read('src/components/Layout/OwnerHeader.tsx'), 'THEME the header\'s root').toContain('<nav className={styles.appbar} style={ENGINE_THEME}');
+    // and no type but the theme's: the system sans on the page, the app's mono nowhere (`--mono` is v2's)
+    for (const f of [`${DIR}/EngineFace.module.css`, 'src/components/Layout/OwnerHeader.module.css']) {
+      expect([...read2(f).matchAll(/font-family:\s*([^;]+);/g)].map((m) => m[1]).filter((v) => v !== 'inherit' && v !== 'var(--mono)'), `THEME ${f}: no font of its own`).toEqual([]);
+      expect(read2(f), `THEME ${f}: no colour of its own`).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
+    }
+  });
+
   it('⭐ LAYERS — the scene and the words are pure: no store, no React, no hook; the cycle reaches the scene as a type', () => {
     for (const [name, src] of [['engineScene', SCENE], ['engineView', VIEW], ['engineDraw', DRAW]] as const) {
       const imps = importsOf(src);
@@ -220,13 +304,17 @@ describe('⭐ the walls', () => {
     expect(DRAW, 'LAYERS every dollar it prints, through the words (v1.4)').not.toMatch(/toLocaleString\(|\$\$\{|'\$'/);
   });
 
-  it('⭐ HUB — the face\'s branch above the Converter fallback; its icon; the owner\'s only', () => {
-    const hub = read('src/components/Almanac/AlmanacView.tsx');
-    const branch = hub.indexOf("if (f === 'engine')    return <EngineFace />;");
-    expect(branch, 'HUB the branch').toBeGreaterThan(0);
-    expect(branch, 'HUB above the fallback (C8)').toBeLessThan(hub.indexOf('return <div className={styles.faceStack}><ConverterMain />'));
-    expect(read('src/components/Almanac/FaceIcon.tsx'), 'HUB its icon').toMatch(/\n {2}engine: </);
-    expect(read('src/components/Almanac/almanacGrid.ts'), 'HUB first in your plan, the owner\'s only').toMatch(
-      /FACE_TILES: readonly FaceTile\[\] = \[\n {2}\{ key: 'engine', {4}name: 'Engine', {8}group: 'plan', ownerOnly: true \}/);
+  it('⭐ PAGE — the Engine is a page of the owner\'s header, no longer an Almanac face (BL67): its branch, drawn on simple mode for the owner alone; no tile, no face, no icon', () => {
+    const shell = strip(read('src/components/Layout/AppShell.tsx'));
+    // Mutation: the Engine's branch for a viewer or a preview, or in full mode → red
+    expect(shell, 'PAGE its branch, the owner\'s alone').toContain("simpleHere && ownerHeaderHere && activeTab === 'engine' ? (");
+    expect(shell, 'PAGE in v2\'s look, its header the owner\'s').toContain("const renderEnginePage = () => <div className={styles.simpleModeRoot}><EnginePage header={ownerHeader('engine')} /></div>;");
+    expect(shell, 'PAGE the header\'s Engine opens it').toContain("onEngine={() => { if (activeTab !== 'engine') { fromHere(); setActiveTab('engine'); } }}");
+    expect(shell, 'PAGE full mode has no tab for it: it opens the first').toContain("const shut = (k: string): boolean => k === 'engine' ||");
+    expect(read('src/components/Almanac/almanacGrid.ts'), 'PAGE no tile, no face').not.toMatch(/'engine'/);
+    expect(strip(read('src/components/Almanac/AlmanacView.tsx')), 'PAGE no branch').not.toMatch(/EngineFace|'engine'/);
+    expect(read('src/components/Almanac/FaceIcon.tsx'), 'PAGE no icon').not.toMatch(/\n {2}engine: </);
+    expect(read('src/store/types.ts'), 'PAGE a tab, never persisted').toMatch(/type ActiveTab = [^;]*\| 'engine' \| 'settings';/);
+    expect(read('src/store/persistConfig.ts'), 'PAGE premise: the tab is never persisted').toMatch(/viewerPreview, storeUnlocked, writerKeyWrapped, writerKeyWrapMeta, activeTab,/);
   });
 });

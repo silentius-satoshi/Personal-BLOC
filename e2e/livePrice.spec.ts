@@ -123,7 +123,7 @@ test.describe('the live price (BL64)', () => {
     await page.getByLabel('Almanac').click();
     await openAlmanacFace(page, 'Power Law');
     await expect(page.getByText('The model', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Almanac', exact: true }).click();
+    await page.getByRole('button', { name: 'Almanac', exact: true }).and(page.locator('button:not([aria-label])')).click();   // ‹ Almanac (BL67)
     await page.waitForTimeout(1_500);
     expect(feed.sockets.length, 'ONE FEED across screens').toBe(1);
     expect(feed.sent, 'ONE FEED nothing else sent').toEqual([SUB_BATCH]);
@@ -189,6 +189,7 @@ test.describe('the live price (BL64)', () => {
     // mutations: the console reading Date.now() as it draws, with no clock (v1.0) → red; its clock never ticking → red
     const t0 = new Date('2026-10-12T12:00:00');
     await page.clock.install({ time: t0 });
+    await page.setViewportSize({ width: 1280, height: 900 });   // the console's full-mode tab: full mode is a computer's (BL67)
     await open(page, { spot: null, seed: seedConsole(t0.getTime()), landmark: '50.0% CB LTV' });
     const banner = page.getByText('⚠ Figures may be stale — verify before acting.', { exact: true });
     await expect(banner, 'CONSOLE CLOCK fresh at first').toHaveCount(0);

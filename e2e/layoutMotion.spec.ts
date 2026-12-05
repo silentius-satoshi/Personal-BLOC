@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { seedAndGoto, openAlmanacFace, STORE_VERSION } from './helpers';
+import { seedAndGoto, openAlmanacFace } from './helpers';
 
 /**
  * Sweep 2c (BL52) — layout and motion, on the screen.
@@ -71,35 +71,5 @@ test.describe('Sweep 2c — layout and motion', () => {
     }
   });
 
-  test('⭐ L4 GUTTER — full mode on a phone: the face\'s 16 px gutter alone, the dock edge to edge', async ({ browser, baseURL }) => {
-    test.setTimeout(60_000);
-    const ctx = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, serviceWorkers: 'block', isMobile: true, hasTouch: true });
-    try {
-      const page = await ctx.newPage();
-      await page.route(/api\.coinbase\.com\/v2\/prices/, (r) => r.abort());
-      await page.route(/blockchain\.info/, (r) => r.fulfill({ contentType: 'application/json', body: HISTORY }));
-      await page.addInitScript(`
-        window.__APP_BOOTED = true;
-        localStorage.setItem('personal-bloc-store', JSON.stringify({
-          state: { onboardingComplete: true, simpleMode: false, simpleView: 'daily', btcPriceMode: 'manual', btcPrice: 100000 },
-          version: ${STORE_VERSION}
-        }));
-        localStorage.setItem('personal-bloc-onboarded', '1');
-      `);
-      await page.goto('/');
-      const tools = page.getByRole('button', { name: /^Tools/ });
-      await expect(tools, 'L4 LANDING').toBeVisible({ timeout: 15_000 });
-      await tools.click();
-      await page.getByRole('button', { name: 'Almanac', exact: true }).click();
-      await openAlmanacFace(page, 'Decision');
-      const move = page.getByRole('region', { name: MOVE_TITLE });
-      await expect(move).toBeVisible({ timeout: 8000 });
-      expect(Math.round((await move.boundingBox())!.x), 'L4 GUTTER: the face\'s content 16 px from the left').toBe(16);
-      const dock = page.getByRole('region', { name: 'Controls' });
-      const d = (await dock.boundingBox())!;
-      expect([Math.round(d.x), Math.round(d.x + d.width)], 'L4 DOCK: edge to edge').toEqual([0, 390]);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // (BL67: "L4 GUTTER — full mode on a phone" retired — full mode is a computer's, so a phone never draws it.)
 });

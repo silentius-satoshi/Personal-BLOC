@@ -12,6 +12,8 @@ import { useLivePrice } from '../../hooks/useLivePrice';
 import { useNow } from '../../hooks/useClock';
 import { STALE_MS } from '../../lib/liveFeed';
 import { todayLocalISO } from '../../utils/format';
+import { buildMonthRollup } from '../Daily/calendarModel';
+import { getCurrentStrategyMonth } from '../../simulation/runAdvisor';
 import type { EngineFacts } from './engineScene';
 import type { FeedState } from './engineView';
 
@@ -58,4 +60,21 @@ export function useEngineFacts(): EngineFacts {
     () => ({ safety, month, moveBringsCbWithin, cycle, candles, feed, livePrice, liveAt }),
     [safety, month, moveBringsCbWithin, cycle, candles, feed, livePrice, liveAt],
   );
+}
+
+/**
+ * The month panel's one figure of the journal's (BL68 call 3): what is logged so far this month — THIS MONTH's "paid", the
+ * Ledger's paydowns on both loans in the strategy month that holds today, gathered as THIS MONTH gathers them
+ * (`PlanMonthCard`'s `buildMonthRollup(dayLog, advisorStartDate, currentMonth).streams`, its `planLedgerParts`' sum). And
+ * that month, which the panel names as THIS MONTH's card does (v1.1, D9). READS ONLY.
+ */
+export function useEngineMonthLog(): { loggedUsd: number; month: number } {
+  const dayLog = useStore((s) => s.dayLog);
+  const advisorStartDate = useStore((s) => s.advisorStartDate);
+  // read as THIS MONTH reads it, each draw: a new day re-draws the frame (BL64), and a new month re-reads the log
+  const month = getCurrentStrategyMonth(advisorStartDate);
+  return useMemo(() => {
+    const streams = buildMonthRollup(dayLog, advisorStartDate, month).streams;
+    return { loggedUsd: streams.paydown + streams.cbPaydown, month };
+  }, [dayLog, advisorStartDate, month]);
 }

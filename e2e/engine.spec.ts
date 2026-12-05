@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
-import { openAlmanacFace, STORE_VERSION } from './helpers';
+import { STORE_VERSION } from './helpers';
 
 /**
  * The Engine · Micro (BL61, step 1) — an Almanac face, the owner's only: his two loans as an engine, right now. Hermetic:
@@ -55,7 +55,8 @@ function dayLine(endMs: number): number[][] {
   }).reverse();
 }
 
-const HEADLINE = "Today: a 41.8% buffer to Coinbase's liquidation price ($58,140).";
+/** The status over the machine (BL68): v2's sentence, the buffer in the Dashboard's level colour. */
+const STATUS = '41.8% buffer to the liquidation price';
 const ARIA = "The Engine, right now. Bitcoin $100,000. Coinbase's liquidation price is $58,140, a 41.8% buffer. Coinbase's loan level 50.0%, Safe.";
 const TRIED_NOTE = "A price you're trying: nothing is saved, and the plan doesn't change.";
 
@@ -67,10 +68,21 @@ async function start(page: Page): Promise<void> {
   await page.addInitScript(SEED);
   await page.goto('/');
   await expect(page.getByLabel('Log an event')).toBeVisible({ timeout: 15_000 });
-  await page.getByLabel('Almanac').click();
+}
+/** BL67 — the Engine is a page of the owner's header, no longer an Almanac face. */
+async function openEngine(page: Page, opts: { tap?: boolean } = {}): Promise<void> {
+  const tab = page.locator('[data-owner-header]').getByLabel('Engine', { exact: true });
+  await (opts.tap ? tab.tap() : tab.click());
 }
 const canvas = (page: Page) => page.locator('canvas[role="img"]');
 const tryRow = (page: Page) => page.getByRole('group', { name: 'Try a price' });
+/** A status sentence, as the page heads the machine with it. */
+const status = (page: Page, text = STATUS) => page.getByRole('heading', { name: text, exact: true });
+/** The try row is out of sight on a phone (BL68), kept for a keyboard: a key's focus shows it, Enter presses. */
+async function tryBtn(page: Page, name: string): Promise<void> {
+  await tryRow(page).getByRole('button', { name }).focus();
+  await page.keyboard.press('Enter');
+}
 const stored = (page: Page) => page.evaluate(() => {
   const s = JSON.parse(localStorage.getItem('personal-bloc-store') ?? '{}').state ?? {};
   return { btcPrice: s.btcPrice, btcPriceMode: s.btcPriceMode, cbLoanBalance: s.cbLoanBalance, advisorActualBlocBalance: s.advisorActualBlocBalance };
@@ -86,13 +98,16 @@ const frames = (page: Page) => page.evaluate(() => new Promise<number>((res) => 
 }));
 
 test.describe('the Engine · Micro (BL61)', () => {
-  test('⭐ OPENS — first in your plan; the face, its headline and the canvas, drawn, saying what it shows', async ({ page }) => {
+  test('⭐ OPENS — a page of the owner\'s header (BL67): v2\'s card named "Engine", the status and the canvas, drawn, saying what it shows', async ({ page }) => {
     await start(page);
-    const plan = page.getByRole('region', { name: 'Your plan' }).getByRole('button');
-    await expect(plan.first(), 'OPENS first in your plan').toHaveText('Engine');
-    await openAlmanacFace(page, 'Engine');
-    await expect(page.getByText('Engine', { exact: true }), 'OPENS the title').toBeVisible();
-    await expect(page.getByText(HEADLINE, { exact: true }), 'OPENS the headline').toBeVisible();
+    await openEngine(page);
+    await expect(page.locator('[data-owner-header]').getByLabel('Engine', { exact: true }), 'OPENS the header marks it').toHaveAttribute('aria-current', 'page');
+    const machine = page.getByRole('region', { name: 'Engine', exact: true });
+    await expect(machine.getByText('Engine', { exact: true }), 'OPENS the card\'s name').toBeVisible();
+    await expect(status(page), 'OPENS the status').toBeVisible();
+    // the Dashboard's level in the pill, in v2's words for the rest (BL68 call 1)
+    await expect(page.locator('[data-engine-status]'), 'OPENS the pill, then the line under it (and the Dashboard\'s at-support line)').toHaveText(
+      /^Safe41\.8% buffer to the liquidation priceCoinbase sells coins to repay the loan only if bitcoin falls below \$58,140\. The loan is 50\.0% of the coins' value; its limit is 86\.0%\.(If BTC were at support .*)?$/);
     // the price bar where the framing sentence was (BL67): the seed's typed price, said to be his
     const bar = page.getByRole('group', { name: "Bitcoin's price" });
     await expect(bar, 'OPENS the bar, all of it on the screen').toBeInViewport({ ratio: 1 });
@@ -111,29 +126,29 @@ test.describe('the Engine · Micro (BL61)', () => {
 
   test('⭐ TRIED — the buttons try a price: the figures follow it, it says nothing is saved, the store keeps today\'s; the way back', async ({ page }) => {
     await start(page);
-    await openAlmanacFace(page, 'Engine');
-    await expect(page.getByText(HEADLINE, { exact: true })).toBeVisible();
+    await openEngine(page);
+    await expect(status(page)).toBeVisible();
     const before = await stored(page);
-    await tryRow(page).getByRole('button', { name: '−10%' }).click();
-    await tryRow(page).getByRole('button', { name: '−10%' }).click();
+    await tryBtn(page, '−10%');
+    await tryBtn(page, '−10%');
     await expect(tryRow(page), 'TRIED the price tried').toContainText('Test price $81,000');
-    await expect(page.getByText("At this price: a 28.2% buffer to Coinbase's liquidation price ($58,140).", { exact: true }), 'TRIED the headline follows').toBeVisible();
+    await expect(status(page, '28.2% buffer to the liquidation price'), 'TRIED the status follows').toBeVisible();
+    await expect(page.locator('[data-engine-status]'), 'TRIED said to be tried').toContainText("This is a price you're trying, not the live one.");
     await expect(page.getByText(TRIED_NOTE, { exact: true }), 'TRIED nothing saved, said').toBeVisible();
     expect(await stored(page), 'TRIED nothing saved').toEqual(before);
     await page.reload();   // the tried price is the face's alone: gone with it
-    await page.getByLabel('Almanac').click();   // a reload opens the journal: the way in first (Sweep 3, 1.6)
-    await openAlmanacFace(page, 'Engine');
-    await expect(page.getByText(HEADLINE, { exact: true }), 'TRIED gone on leaving').toBeVisible();
-    await tryRow(page).getByRole('button', { name: '+10%' }).click();
-    await tryRow(page).getByRole('button', { name: "Back to today's price" }).click();
+    await openEngine(page);
+    await expect(status(page), 'TRIED gone on leaving').toBeVisible();
+    await tryBtn(page, '+10%');
+    await tryBtn(page, "Back to today's price");
     await expect(tryRow(page), 'TRIED the way back').toContainText('Price $100,000');
     await expect(page.getByText(TRIED_NOTE, { exact: true }), 'TRIED the note goes').toHaveCount(0);
   });
 
   test('⭐ DRAG — a drag on the piston tries a lower price; a tap on the piston opens its card; nothing is saved', async ({ page }) => {
     await start(page);
-    await openAlmanacFace(page, 'Engine');
-    await expect(page.getByText(HEADLINE, { exact: true })).toBeVisible();
+    await openEngine(page);
+    await expect(status(page)).toBeVisible();
     const before = await stored(page);
     const handle = page.locator('[data-engine-piston]');
     const b = (await handle.boundingBox())!;
@@ -145,7 +160,7 @@ test.describe('the Engine · Micro (BL61)', () => {
     expect(shown, 'DRAG a price tried').toMatch(/^.*Test price \$\d{2},\d{3}.*$/);
     expect(Number((shown ?? '').match(/Test price \$([\d,]+)/)![1].replace(/,/g, '')), 'DRAG lower').toBeLessThan(100_000);
     expect(await stored(page), 'DRAG nothing saved').toEqual(before);
-    await tryRow(page).getByRole('button', { name: "Back to today's price" }).click();
+    await tryBtn(page, "Back to today's price");
     const b2 = (await handle.boundingBox())!;
     // a finger's tap wobbles a pixel or two: still a tap, not a drag
     await page.mouse.move(b2.x + b2.width / 2, b2.y + b2.height / 2);
@@ -159,8 +174,8 @@ test.describe('the Engine · Micro (BL61)', () => {
   test('⭐ PARTS — a tap on the picture opens its card, in the face\'s words; on a phone the parts\' buttons are out of sight, kept for VoiceOver and a keyboard (BL67)', async ({ page }) => {
     // mutations: the buttons display: none, or never shown to a key's focus → red; still in sight on a phone → red
     await start(page);
-    await openAlmanacFace(page, 'Engine');
-    await expect(page.getByText(HEADLINE, { exact: true })).toBeVisible();
+    await openEngine(page);
+    await expect(status(page)).toBeVisible();
     const box = (await canvas(page).boundingBox())!;
     await page.mouse.click(box.x + 54, box.y + 49);   // the gauge, where the scene draws it
     await expect(page.getByRole('dialog', { name: 'Loan level 50.0%' }), 'PARTS the gauge\'s card').toBeInViewport({ ratio: 1 });
@@ -183,8 +198,8 @@ test.describe('the Engine · Micro (BL61)', () => {
 
   test('⭐ MOTION — the picture moves while it can; under reduced motion it is one still frame', async ({ page }) => {
     await start(page);
-    await openAlmanacFace(page, 'Engine');
-    await expect(page.getByText(HEADLINE, { exact: true })).toBeVisible();
+    await openEngine(page);
+    await expect(status(page)).toBeVisible();
     await page.waitForTimeout(600);
     const a = await pixels(page);
     await page.waitForTimeout(500);
@@ -217,11 +232,10 @@ test.describe('the Engine · Micro (BL61)', () => {
     await expect(page.getByLabel('Log an event')).toBeVisible({ timeout: 15_000 });
     const sub = (type: string, ch: string) => JSON.stringify({ type, product_ids: ['BTC-USD'], channels: [ch] });
     await expect.poll(() => sent, { message: 'LIVE FEED the app: 5 s' }).toEqual([sub('subscribe', 'ticker_batch')]);
-    await page.getByLabel('Almanac').click();
-    await openAlmanacFace(page, 'Engine');
+    await openEngine(page);
     await expect.poll(() => sent.slice(1), { message: 'LIVE FEED the Engine: each second' })
       .toEqual([sub('unsubscribe', 'ticker_batch'), sub('subscribe', 'ticker')]);
-    await expect(page.getByText(HEADLINE, { exact: true }), 'LIVE FEED at the saved price first').toBeVisible();
+    await expect(status(page), 'LIVE FEED at the saved price first').toBeVisible();
     // A move under 0.1% leaves the saved price where it is: the picture rides the live price alone.
     await page.waitForTimeout(1_100);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '100050.00' }));
@@ -229,9 +243,8 @@ test.describe('the Engine · Micro (BL61)', () => {
     expect((await stored(page)).btcPrice, 'LIVE FEED the saved price stays').toBe(100_000);
     await page.waitForTimeout(1_100);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '90000.00' }));
-    await expect(page.getByText("Today: a 35.4% buffer to Coinbase's liquidation price ($58,140).", { exact: true }),
-      'LIVE FEED the headline rides it').toBeVisible();
-    await page.getByRole('button', { name: 'Almanac', exact: true }).click();
+    await expect(status(page, '35.4% buffer to the liquidation price'), 'LIVE FEED the status rides it').toBeVisible();
+    await page.getByLabel('Journal', { exact: true }).click();   // leaving the Engine page (BL67: the header's way)
     await expect.poll(() => sent.slice(3), { message: 'LIVE FEED closed: back to 5 s' })
       .toEqual([sub('unsubscribe', 'ticker'), sub('subscribe', 'ticker_batch')]);
   });
@@ -248,8 +261,7 @@ test.describe('the Engine · Micro (BL61)', () => {
     await page.addInitScript(SEED.replace("btcPriceMode: 'manual'", "btcPriceMode: 'live'"));
     await page.goto('/');
     await expect(page.getByLabel('Log an event')).toBeVisible({ timeout: 15_000 });
-    await page.getByLabel('Almanac').click();
-    await openAlmanacFace(page, 'Engine');
+    await openEngine(page);
     const bar = page.getByRole('group', { name: "Bitcoin's price" });
     const price = bar.locator('b');
     const colour = () => price.evaluate((e) => getComputedStyle(e).color);
@@ -259,40 +271,40 @@ test.describe('the Engine · Micro (BL61)', () => {
     await expect(price, 'PLATE the price the Engine draws').toHaveText('$100,250');
     await expect(bar.getByTitle('Past 24 hours'), 'PLATE the day\'s move: the Dashboard\'s 1D line, the live price last').toHaveText('▲ 2.3%, past 24 hours');
     await expect(bar, 'PLATE where and when, and the day\'s range').toContainText(/Coinbase · \d{1,2}:\d{2}:\d{2}\s[AP]M · 24h range \$98\.0K to \$100K$/);
-    await expect(bar.locator('svg polyline'), 'PLATE the day\'s line, in the move\'s colour').toHaveCSS('stroke', 'rgb(78, 203, 130)');
+    await expect(bar.locator('svg polyline'), 'PLATE the day\'s line, in the move\'s colour').toHaveCSS('stroke', 'rgb(47, 203, 133)');   // v2's green (BL68)
     await expect(bar, 'PLATE all of it on the screen').toBeInViewport({ ratio: 1 });
     // a lower price: the price flashes red, then settles back
     await page.waitForTimeout(1_100);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '100180.00' }));
-    await expect(price, 'PLATE flashes the way it moved').toHaveCSS('color', 'rgb(232, 80, 74)', { timeout: 600 });
-    await expect(price, 'PLATE then settles').toHaveCSS('color', 'rgb(232, 232, 232)', { timeout: 3_000 });
+    await expect(price, 'PLATE flashes the way it moved').toHaveCSS('color', 'rgb(240, 97, 109)', { timeout: 600 });
+    await expect(price, 'PLATE then settles').toHaveCSS('color', 'rgb(247, 248, 250)', { timeout: 3_000 });
     await expect(price, 'PLATE the new price').toHaveText('$100,180');
     // motion reduced while a flash is under way: the flash ends at once and never comes back (v1.0 left it on — the
     // effect's cleanup cleared its timer, and the re-run returned before clearing the flash)
     await page.waitForTimeout(1_100);
     const sent = Date.now();
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '100220.00' }));
-    await expect(price, 'PLATE flashes up').toHaveCSS('color', 'rgb(78, 203, 130)', { timeout: 450 });
+    await expect(price, 'PLATE flashes up').toHaveCSS('color', 'rgb(47, 203, 133)', { timeout: 450 });
     await page.emulateMedia({ reducedMotion: 'reduce' });
     expect(Date.now() - sent, 'PLATE premise: motion reduced while the 650 ms flash is under way').toBeLessThan(550);
     await page.waitForTimeout(1_000);
-    expect(await colour(), 'PLATE a flash under way ends when motion is reduced').toBe('rgb(232, 232, 232)');
+    expect(await colour(), 'PLATE a flash under way ends when motion is reduced').toBe('rgb(247, 248, 250)');
     await expect(price, 'PLATE the price it flashed for').toHaveText('$100,220');
     // under reduced motion the price jumps to the new one and never flashes
     await page.waitForTimeout(1_100);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '100300.00' }));
     await expect(price, 'PLATE reduced motion: the new price').toHaveText('$100,300');
-    expect(await colour(), 'PLATE reduced motion: no flash').toBe('rgb(232, 232, 232)');
+    expect(await colour(), 'PLATE reduced motion: no flash').toBe('rgb(247, 248, 250)');
     await page.waitForTimeout(200);
-    expect(await colour(), 'PLATE reduced motion: still no flash').toBe('rgb(232, 232, 232)');
+    expect(await colour(), 'PLATE reduced motion: still no flash').toBe('rgb(247, 248, 250)');
   });
 
   test('⭐ POP PHONE — a tap on any part pops its card up from the screen\'s bottom, the part kept in view above it; ✕, Escape, a tap elsewhere or on the part again close it; another part swaps it', async ({ page }) => {
     // mutations: the card back under the parts' buttons → red (off the screen); the sheet not sticky → red; no scroll to
     // keep the part above it → red (the pipes); Escape, a tap elsewhere or the ✕ doing nothing → red
     await start(page);
-    await openAlmanacFace(page, 'Engine', { tap: true });
-    await expect(page.getByText(HEADLINE, { exact: true })).toBeVisible();
+    await openEngine(page, { tap: true });
+    await expect(status(page)).toBeVisible();
     const parts: [name: string, x: number, y: number, title: string | RegExp][] = [
       ['the gauge', 54, 49, 'Loan level 50.0%'], ['the flywheel', 224, 58, /~\d+%$/], ['the motor', 308, 58, 'Live price'],
       ['the tape', 83, 248, 'Live price'], ['Coinbase\'s tube', 221, 244, 'Coinbase'], ['Strike\'s tube', 274, 244, 'Strike'],
@@ -302,6 +314,13 @@ test.describe('the Engine · Micro (BL61)', () => {
     ];
     for (const [name, x, y, title] of parts) {
       await toTop(page);
+      // BL68 — v2's header, nameplate and status sit over the picture: a part low on it is brought onto the screen first
+      const vh = page.viewportSize()!.height;
+      const top0 = (await canvas(page).boundingBox())!;
+      if (top0.y + y > vh - 60) {
+        await page.evaluate((dy) => { document.body.scrollTop += dy; document.documentElement.scrollTop += dy; }, Math.ceil(top0.y + y - (vh - 60)));
+        await page.waitForTimeout(150);
+      }
       const c0 = (await canvas(page).boundingBox())!;
       await page.touchscreen.tap(c0.x + x, c0.y + y);
       const card = page.getByRole('dialog', { name: title });
@@ -318,26 +337,38 @@ test.describe('the Engine · Micro (BL61)', () => {
       await expect(page.getByRole('dialog'), `POP PHONE ${name}: the ✕ closes it`).toHaveCount(0);
     }
     // the other ways out, and a swap
+    // BL68 — v2's header, nameplate and status sit over the picture: the picture is brought to the screen's top before a
+    // part low on it is tapped, so the part stays clear of an open sheet; every tap reads the picture where it is now
+    const up = async (): Promise<void> => {
+      const b = (await canvas(page).boundingBox())!;
+      await page.evaluate((dy) => { document.body.scrollTop += dy; document.documentElement.scrollTop += dy; }, Math.round(b.y - 8));
+      await page.waitForTimeout(150);
+    };
+    const tapAt = async (x: number, y: number): Promise<void> => {
+      const b = (await canvas(page).boundingBox())!;
+      await page.touchscreen.tap(b.x + x, b.y + y);
+    };
     await toTop(page);
-    const c = (await canvas(page).boundingBox())!;
+    await up();
     const gauge = page.getByRole('dialog', { name: 'Loan level 50.0%' });
-    await page.touchscreen.tap(c.x + 54, c.y + 49);
+    await tapAt(54, 49);
     await expect(gauge).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(gauge, 'POP PHONE Escape closes it').toHaveCount(0);
-    await page.touchscreen.tap(c.x + 54, c.y + 49);
+    await tapAt(54, 49);
     await expect(gauge).toBeVisible();
-    await page.getByText(HEADLINE, { exact: true }).tap();
+    await status(page).tap();
     await expect(gauge, 'POP PHONE a tap elsewhere closes it').toHaveCount(0);
-    await page.touchscreen.tap(c.x + 54, c.y + 49);
+    await up();
+    await tapAt(54, 49);
     await expect(gauge).toBeVisible();
-    await page.touchscreen.tap(c.x + 130, c.y + 100);   // no part there (and above any sheet)
+    await tapAt(130, 100);   // no part there (and above any sheet)
     await expect(gauge, 'POP PHONE a tap on no part closes it').toHaveCount(0);
-    await page.touchscreen.tap(c.x + 54, c.y + 49);
-    await page.touchscreen.tap(c.x + 274, c.y + 244);
+    await tapAt(54, 49);
+    await tapAt(274, 244);
     await expect(page.getByRole('dialog', { name: 'Strike' }), 'POP PHONE another part swaps it').toBeVisible();
     await expect(page.getByRole('dialog'), 'POP PHONE one card at a time').toHaveCount(1);
-    await page.touchscreen.tap(c.x + 274, c.y + 244);
+    await tapAt(274, 244);
     await expect(page.getByRole('dialog'), 'POP PHONE the part again closes it').toHaveCount(0);
   });
 
@@ -347,8 +378,8 @@ test.describe('the Engine · Micro (BL61)', () => {
     const page = await ctx.newPage();
     try {
       await start(page);
-      await openAlmanacFace(page, 'Engine');
-      await expect(page.getByText(HEADLINE, { exact: true })).toBeVisible();
+      await openEngine(page);
+      await expect(status(page)).toBeVisible();
       const c = (await canvas(page).boundingBox())!;
       expect(c.width, 'POP COMPUTER premise: the canvas at its widest').toBe(700);
       for (const [name, x, y, w, h, title] of [
@@ -385,8 +416,8 @@ test.describe('the Engine · Micro (BL61)', () => {
     // mutations: a finger reads nothing → red; its readout gone on letting go → red; a mouse's kept off the tape → red
     await page.emulateMedia({ reducedMotion: 'reduce' });   // one still frame a scene: what changes is the readout alone
     await start(page);
-    await openAlmanacFace(page, 'Engine', { tap: true });
-    await expect(page.getByText(HEADLINE, { exact: true })).toBeVisible();
+    await openEngine(page, { tap: true });
+    await expect(status(page)).toBeVisible();
     await page.waitForTimeout(300);
     const plain = await pixels(page);
     const c = (await canvas(page).boundingBox())!;
@@ -420,16 +451,18 @@ test.describe('the Engine · Micro (BL61)', () => {
     await expect(page.getByRole('dialog', { name: 'Live price' }), 'READ its card says how to read it')
       .toContainText('Slide a finger along the tape, or point at it, to read its price at any moment.');
     await page.keyboard.press('Escape');
-    // a mouse: over the tape it reads; off it, gone
-    await page.mouse.move(c2.x + 100, c2.y + 250);
+    // a mouse: over the tape it reads; off it, gone — the card's sheet may have moved the page (BL68's taller top)
+    const c3 = (await canvas(page).boundingBox())!;
+    await page.mouse.move(c3.x + 100, c3.y + 250);
     await expect.poll(() => pixels(page), { message: 'READ a mouse over the tape reads it' }).not.toBe(plain);
-    await page.mouse.move(c2.x + 130, c2.y + 100);   // still on the picture, off the tape (no part there: no ring)
+    await page.mouse.move(c3.x + 130, c3.y + 100);   // still on the picture, off the tape (no part there: no ring)
     await expect.poll(() => pixels(page), { message: 'READ off the tape, gone' }).toBe(plain);
-    await page.mouse.move(c2.x + 100, c2.y + 250);
+    await page.mouse.move(c3.x + 100, c3.y + 250);
     await expect.poll(() => pixels(page), { message: 'READ back over it' }).not.toBe(plain);
-    await page.mouse.move(c2.x + 186, c2.y - 40);
+    await page.mouse.move(c3.x + 186, c3.y - 40);
     await expect.poll(() => pixels(page), { message: 'READ off the picture, gone' }).toBe(plain);
-    // the Almanac's swipe from the screen's edge, across the tape, still leaves the face (BL65's kill criterion)
+    // BL67 — the Engine is a page of the header, no longer a face: a stroke from the screen's edge across the tape starts
+    // off the picture, so it reads nothing, and the page stays (the header's pages are its way out)
     const y = c2.y + 250;
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 8, y }] });
     for (let i = 1; i <= 12; i++) {
@@ -437,7 +470,8 @@ test.describe('the Engine · Micro (BL61)', () => {
       await page.waitForTimeout(8);
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await expect(page.getByRole('navigation', { name: 'Faces' }), 'READ the edge swipe still leaves the face').toBeVisible();
+    await expect(page.getByRole('region', { name: 'Engine', exact: true }), 'READ the edge stroke: the page stays').toBeVisible();
+    await expect.poll(() => pixels(page), { message: 'READ the edge stroke reads nothing' }).toBe(plain);
   });
 });
 

@@ -30,7 +30,7 @@ export interface ViewerSlot {
 
 type Tier = 'min' | 'rec' | 'ideal' | 'custom';
 type Scenario = 'conservative' | 'moderate' | 'historical';
-type ActiveTab = 'living' | 'bloc' | 'powerlaw' | 'converter' | 'mining' | 'coinbase' | 'advisor' | 'liqsim' | 'almanac' | 'settings';
+type ActiveTab = 'living' | 'bloc' | 'powerlaw' | 'converter' | 'mining' | 'coinbase' | 'advisor' | 'liqsim' | 'almanac' | 'engine' | 'settings';   // 'engine': the owner's Engine page (BL67) — activeTab is never persisted (partializeState drops it); the persisted previousTab can hold it, set afresh by every way into Settings, the Almanac or the Engine
 type LtvType = 'target' | 'current' | 'high' | 'hyper';
 
 export interface StoreState {

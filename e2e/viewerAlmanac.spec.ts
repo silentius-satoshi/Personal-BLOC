@@ -114,7 +114,8 @@ async function openAlmanac(page: Page, tag: string): Promise<void> {
 
 /** The faces the open hub offers, by name (the live-height switch shares the nav). */
 async function faceNames(page: Page, tag: string): Promise<string[]> {
-  const back = page.getByRole('button', { name: 'Almanac', exact: true });
+  // the way to the grid has no aria-label (a viewer's title link; the owner's ‹ Almanac — BL67); the owner's header's has one
+  const back = page.getByRole('button', { name: 'Almanac', exact: true }).and(page.locator('button:not([aria-label])'));
   const nav = page.getByRole('navigation', { name: 'Faces' });
   await expect(nav.or(back), `${tag} the Almanac is open`).toBeVisible({ timeout: 20_000 });
   if (!(await nav.isVisible())) await back.click();
@@ -124,12 +125,19 @@ async function faceNames(page: Page, tag: string): Promise<string[]> {
 /** A face's whole text and every field's value and lock, once it stops changing (a worker, the stubbed history). The
  *  header's "←" names where it goes — the Journal for the owner, Home for a viewer — so it is left out. */
 async function readFace(page: Page, name: string): Promise<{ lines: string[]; fields: string[] }> {
-  const back = page.getByRole('button', { name: 'Almanac', exact: true });
+  // the way to the grid has no aria-label (a viewer's title link; the owner's ‹ Almanac — BL67); the owner's header's has one
+  const back = page.getByRole('button', { name: 'Almanac', exact: true }).and(page.locator('button:not([aria-label])'));
   const nav = page.getByRole('navigation', { name: 'Faces' });
   if (!(await nav.isVisible())) await back.click();
   await nav.getByRole('button', { name, exact: true }).click();
+  // BL67 — the owner's header heads his pages, a viewer's "←" row his: neither is the face, so both are left out
   const read = () => page.evaluate(() => ({
-    text: (document.getElementById('root') as HTMLElement).innerText,
+    text: ((): string => {
+      const all = (document.getElementById('root') as HTMLElement).innerText;
+      const h = (document.querySelector('[data-owner-header]') as HTMLElement | null)?.innerText ?? '';
+      const k = h === '' ? -1 : all.indexOf(h);
+      return k < 0 ? all : all.slice(0, k) + all.slice(k + h.length);
+    })(),
     fields: [...document.querySelectorAll('#root input')].map((i) => {
       const el = i as HTMLInputElement;
       return `${el.type}:${el.value}:${el.disabled ? 'disabled' : ''}${el.readOnly ? 'readonly' : ''}`;
@@ -144,19 +152,20 @@ async function readFace(page: Page, name: string): Promise<{ lines: string[]; fi
     if (Date.now() - t0 > 15_000) break;
     last = now;
   }
-  const lines = last.text.split('\n').map((l) => l.trim()).filter((l) => l && !/^← /.test(l));
+  const lines = last.text.split('\n').map((l) => l.trim()).filter((l) => l && !/^← /.test(l) && l !== '‹ Almanac' && l !== '‹' && l !== 'Almanac');
   return { lines, fields: last.fields };
 }
 
 /** Every face the owner's hub offers, read on his device; then the same faces on a trusted viewer's, handed the real
- *  snapshot: the owner's less the Engine (BL61) and FIRE (V1), field for field and line for line but BL48's own lines —
- *  and, in the list, their entries. A phone with the loan and a logged month (all fourteen), or a computer's list with
+ *  snapshot: the owner's less FIRE (V1), field for field and line for line but BL48's own lines — and, in the list,
+ *  their entries (the Engine, a page of the owner's header since BL67, is no face). A phone with the loan and a logged
+ *  month (all thirteen), or a computer's list with
  *  neither. */
 async function parity(page: Page, browser: Browser, c: { loan: boolean; width: number; tag: string }): Promise<void> {
   const owner = await ownerDevice(browser, ownerState(true, c.loan), c.width);
   await owner.page.getByLabel('Almanac').click();
   const ownerFaces = await faceNames(owner.page, `${c.tag} premise:`);
-  if (c.loan) expect(ownerFaces, `${c.tag} premise: the owner gets all fourteen`).toHaveLength(14);
+  if (c.loan) expect(ownerFaces, `${c.tag} premise: the owner gets all thirteen`).toHaveLength(13);
   else expect(ownerFaces, `${c.tag} premise: no loan, no log — fewer faces, FIRE among them`).toEqual(expect.arrayContaining(['FIRE']));
   if (!c.loan) expect(ownerFaces, `${c.tag} premise: the gates closed`).not.toContain('Ledger');
   const ownerRead: Record<string, { lines: string[]; fields: string[] }> = {};
@@ -392,8 +401,8 @@ test.describe('trusted viewers in the Almanac — BL48', () => {
     for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowLeft', 'ArrowRight']) await page.locator('#root input[type="range"]:not([disabled])').first().press(key);
     await page.getByRole('button', { name: 'Reset to live' }).click();
     await page.waitForTimeout(800);
-    expect((await page.locator('#root').innerText()).split('\n').map((l) => l.trim()).filter((l) => l && !/^← /.test(l)),
-      'WHAT-IF Reset: the plan as shared').toEqual(live.lines);
+    expect((await page.locator('#root').innerText()).split('\n').map((l) => l.trim()).filter((l) => l && !/^← /.test(l) && l !== '‹ Almanac' && l !== '‹' && l !== 'Almanac'),
+      'WHAT-IF Reset: the plan as shared').toEqual(live.lines);   // as readFace reads a face: the way back left out (BL67)
     // The copies stay off (V5 A).
     await expect(page.getByRole('button', { name: 'Download .txt' }), 'WHAT-IF no schedule download').toHaveCount(0);
   });
@@ -557,9 +566,9 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     // Exit: the journal, and his own Almanac — FIRE, the copies, the Pin, no note.
     await page.getByRole('button', { name: '✕ Exit preview' }).click();
     await page.getByLabel('Almanac').click();
-    await expect(page.getByRole('button', { name: '← Journal', exact: true }), 'WAY BACK his Almanac: "← Journal"').toBeVisible();
+    await expect(page.locator('[data-owner-header]'), 'WAY BACK his Almanac: his own header (BL67)').toBeVisible();
     await expect(page.getByText(LABEL('Trusted')), 'WAY BACK his Almanac: no label').toHaveCount(0);
-    expect(await faceNames(page, 'WAY BACK his own'), 'WAY BACK his own: all fourteen, the Engine and FIRE among them').toHaveLength(14);
+    expect(await faceNames(page, 'WAY BACK his own'), 'WAY BACK his own: all thirteen, FIRE among them').toHaveLength(13);
     await readFace(page, 'Decision');
     await expect(page.getByRole('button', { name: 'Download .txt' }), 'WAY BACK his copies').toBeVisible();
     await expect(page.getByRole('note'), 'WAY BACK no note').toHaveCount(0);
@@ -568,7 +577,7 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     await readFace(page, 'Ledger');
     await expect(page.getByRole('columnheader', { name: 'Mining', exact: true }), 'WAY BACK his Ledger: his Mining column').toBeVisible();
     // Again: the preview follows the roster — the choice ended with the preview.
-    await page.getByRole('button', { name: '← Journal', exact: true }).click();
+    await page.locator('[data-owner-header]').getByLabel('Journal', { exact: true }).click();   // his header: the way out (BL67)
     await startPreview(page, 'WAY BACK again');
     await expect(page.getByText(LABEL('Safe')), 'WAY BACK the choice ended with the preview').toBeVisible();
   });
@@ -617,9 +626,11 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
   test('FULL MODE PREVIEW — full mode draws no preview: the flag set there (set in Monthly Mode, then full mode — his own switch, or his other device\'s, synced) leaves his Almanac tab his own, whatever the roster', async ({ page, browser }) => {
     // A safe roster (a tier that would send him off the tab) and a trusted one (a lens that would hide FIRE) — the
     // independent check's second case.
+    // Full mode is a computer's (BL67): both on a computer's screen.
+    await page.setViewportSize({ width: 1280, height: 900 });
     for (const tier of ['safe', 'trusted'] as const) {
-      const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 390, height: 844 },
-        hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+      const ctx = await browser.newContext({ baseURL: test.info().project.use.baseURL, viewport: { width: 1280, height: 900 },
+        serviceWorkers: 'block' });
       const p = tier === 'safe' ? page : await ctx.newPage();
       const tag = `FULL MODE PREVIEW (${tier})`;
       await prepare(p, ownerState(false, true, ROSTER(tier)));

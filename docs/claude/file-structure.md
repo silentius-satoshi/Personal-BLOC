@@ -1008,7 +1008,7 @@ src/
                                 # mechanism, so the nav, full mode's Tools menu and — on a device whose saved tab layout predates
                                 # the Almanac, which Settings can't move out of Tools — its tab open the grid (BL45; the
                                 # default face before). goAlmanac()
-                                # (the nav) sets no face and takes NO argument — HeaderNavCluster passes it as onClick,
+                                # (the nav) sets no face and takes NO argument — the header calls it from a handler,
                                 # so a click event must never become a face. Full mode passes the link only while the
                                 # Almanac tab isn't hidden (planPathsInFullMode — a hidden tab bounces). AdvisorMain gets
                                 # onOpenLedger (Simple mode's Daily view) and onOpenPlanPaths. The plan of record's Run 4
@@ -1034,15 +1034,22 @@ src/
                                 # SafetyDashboard). Props: simpleView (widened to the 3-value union, renders
                                 # only Daily/Monthly) + setSimpleView. CSS in ViewToggle.module.css.
       ViewToggle.module.css     # .viewToggle* rules (moved from AppShell.module.css)
-      HeaderNavCluster.tsx      # Owner IA — the SINGLE 5-icon header cluster (Dashboard · Journal · Full mode ·
-                                # Almanac · Settings) = owner primary nav; identical on every simple-mode surface.
-                                # Props {active:'dashboard'|'journal', onDashboard/onJournal/onFullMode/onAlmanac/
-                                # onSettings}. Four app icons are inline <svg> (Full mode + Almanac reuse the
-                                # existing glyphs verbatim; Dashboard=gauge, Journal=ledger); Settings is the ⚙
-                                # glyph unchanged. Rendered in DailyModeView + SimpleModeView headers (active
-                                # 'journal') and injected into ViewerHomeView via ownerNav (active 'dashboard').
-                                # GROWTH INVARIANT: fixed at 5 — new tools become Almanac faces, never header icons.
-      HeaderNavCluster.module.css # boxed 34×34 .iconBtn + .iconBtnActive (--btc accent) highlight
+      OwnerHeader.tsx           # BL67 item 2, BL68 — the owner's header: v2's app bar on EVERY owner page (the
+                                # Dashboard via ViewerHomeView's ownerNav, Daily/Monthly via their `header` prop, the
+                                # Engine via EnginePage, the Almanac and Settings via AppShell's ownerBar). The brand,
+                                # Dashboard · Engine · Journal · Almanac (v2's icons; the open one aria-current), then
+                                # Settings (v2's sliders) with the R2c-2 backup dot read here; Full mode from 1024 px.
+                                # ENGINE_THEME on its root: v2's look on the bar alone. In the page's flow — never
+                                # fixed or sticky. Drawn by AppShell alone, never on a viewer's page or in the preview.
+                                # GROWTH INVARIANT: four pages and Settings — new tools become Almanac faces.
+      OwnerHeader.module.css    # v2's .appbar/.abTabs; tokens only (the theme's); ≤720 px the pages take their row
+      ownerPages.ts             # BL67 — pure: COMPUTER_MQ (1024 px), OwnerPage, journalTab (the tab the header's
+                                # Dashboard/Journal return to — never the Almanac or the Engine), simpleAsDrawn (THE
+                                # rule, v1.1: the synced setting OR a screen under a computer's — full mode a computer's)
+      useSimpleHere.ts          # v1.1 (Claude Code's M1) — { simpleHere, computer }: simpleAsDrawn over the synced
+                                # simpleMode and the screen. The ONE reader of the synced simpleMode in the components
+                                # (AppShell, Settings → Sharing's preview, Customization's Monthly Mode) — a phone's
+                                # Settings says what the phone draws (ownerHeader.test.ts ONE RULE)
       backPlace.ts              # BL47 — the simple-mode header's way out, named (pure; spec pbloc-spec-back-label-v1):
                                 # backPlace(to, { viewerMode, viewerPreview, simpleView }) → 'Almanac' | 'Home' |
                                 # 'Preview' | 'Dashboard' | 'Journal' — the page setActiveTab(to) opens, in AppShell's
@@ -1579,10 +1586,18 @@ src/
                                 # keyboard pick stays lit (LIT pins the order); `.post` 0.55 (the tables' msPost). Batch 1
                                 # build 4: the FIRE face renders it too, under 768 px (MS_VIEWS_FIRE)
 
-    Engine/                     # BL61, step 1 — Engine · Micro, the fourteenth Almanac face (owner only): the owner's
-                                # two loans as an engine, right now (docs/claude/almanac.md § Engine · Micro)
-      EngineFace.tsx            # The face: the price bar under its title (EnginePlate — BL67), the headline (the
-                                # prototypes' buffer — BL64), the at-support line, the canvas, the try row (−10% · +10%
+    Engine/                     # BL61, step 1 — Engine · Micro: the owner's two loans as an engine, right now — a page
+                                # of the owner's header since BL67 (an Almanac face before), in v2's look since BL68
+                                # (docs/claude/almanac.md § Engine · Micro)
+      EnginePage.tsx            # BL67/BL68 — the Engine page: ENGINE_THEME on its root, the owner's header, the face
+      engineTheme.ts            # BL68 — the Engine page's theme: v2's palette and system font under the app's token
+                                # names (no venue token: Coinbase keeps the app's colour). The Engine's SECOND file that
+                                # writes a colour; put on two roots only, EnginePage and OwnerHeader (THEME wall)
+      EngineFace.tsx            # The face, on v2's card (BL68): the nameplate ("Engine", then EnginePlate — BL67), the
+                                # status (engineStatus: the Dashboard's level in a pill, v2's sentence, the buffer —
+                                # BL64 — and the line under it, never cut: no line limit, v1.1), the at-support line,
+                                # the month panel (monthStroke, under the canvas: "One month, one stroke", named
+                                # "Month N of 12" by useEngineMonthLog's month — v1.1), the canvas, the try row (−10% · +10%
                                 # · back), the parts' buttons (under 640 px out of sight, kept for VoiceOver and a
                                 # keyboard — BL67) and a part's card, which
                                 # pops up as the prototypes' does (BL66): under 640 px a sheet at the screen's bottom —
@@ -1591,8 +1606,9 @@ src/
                                 # button (cardPlace). ✕ (after 350 ms, the prototypes' guard), Escape, a press elsewhere,
                                 # the part again or a new width close it. A tried price is its own state, never
                                 # written; it writes nothing
-      EngineFace.module.css     # Composes CyclingFace's frame; the canvas's column (300–700 px, 9 px from a phone's
-                                # edge, as the prototypes'), its stage on --bg-card (their card colour), the piston's
+      EngineFace.module.css     # v2's layout since BL68 (its page column, card, nameplate, readout, month panel —
+                                # tokens only, the theme's values); the canvas's column (the card's width, 372 px on a
+                                # 390 px phone, as the prototypes'), its stage on --bg-card (their card colour), the piston's
                                 # handle (touch-action: none) over a pan-y picture; .pop, a part's card — absolute in
                                 # the face from 640 px, a sticky sheet under it (BL66); the price bar's .plate, its pill,
                                 # price (.up/.down, the flash), day pill and line (BL67); .parts out of sight under 640 px
@@ -1653,7 +1669,11 @@ src/
                                 # has an as-of date)
       engineView.ts             # Every word: the canvas's labels (the prototypes'), the tape's title, foot and dollars
                                 # (tapePriceText), its readout in the Dashboard chart's words (readoutTime, to the
-                                # second; readoutPrice, "BTC : $…" — BL66), a tick's and a line's shift, the headline, the
+                                # second; readoutPrice, "BTC : $…" — BL66), a tick's and a line's shift, the status (engineStatus,
+                                # statusText — BL68), the month panel's words (monthStroke, monthInLabel — the fee named
+                                # too — and monthOf, "Month 3 of 12", THIS MONTH's name for it: v1.1), the line's
+                                # fit (fitFontPx one step; fitFontLoop measures again until it fits, FIT_FLOOR_PX its
+                                # floor — v1.1: Apple's font loosens as it shrinks), the
                                 # at-support note (atSupportText: cbAtSupportLine and THIS MONTH's move's clause, as the
                                 # owner's Dashboard — v1.4), each part's card, the screen reader's line; the Dashboard's words
                                 # where it has them (Liquidation, Safe · Fair · Poor); the prototype's "41.8% buffer" (bufferPctText, one
@@ -1661,7 +1681,8 @@ src/
                                 # words (BL67): platePill, plateView (the day's move "▲ 2.3%" and range from
                                 # lib/priceMove, the note), sparkPoints. fmtUSD whole, fmtLtvPct; btc2, usdK on the
                                 # canvas and in the bar's range
-      useEngineFacts.ts         # The facts, read only: the Dashboard's inputs (selectSafetyViewInputs + today's
+      useEngineFacts.ts         # (and useEngineMonthLog — BL68: THIS MONTH's logged "paid", its rollup, and its
+                                # strategy month, which the panel names — v1.1) The facts, read only: the Dashboard's inputs (selectSafetyViewInputs + today's
                                 # support), THIS MONTH's run, its month 1 (Daily's pr1) and its move's flag
                                 # (planMoveBringsCbWithin), the Cycle Clock's leg (useNow, each minute and on a show),
                                 # the last hour's candles and the live price each second (useLivePrice({ perSecond: true }):
@@ -1965,7 +1986,11 @@ src/
                                 # decimals 8, coldStorageView's words; the menu row adds "cold storage") inputs (+ a
                                 # READ-ONLY "Strike API · Connected/Not connected" status row at the top of
                                 # STRIKE BLOC, mirroring the derived strikeApiConnected — no connect/key UI; the Strike
-                                # key is server-side + NIP-98-signed); plan = "Your plan" (the plan of record, Run 1 —
+                                # key is server-side + NIP-98-signed; and, while minimums roll, the Advisor sidebar's
+                                # "Last non-draw payment" day — NDP_FIELD, setNdpLastPaidDate, a cleared field writing
+                                # nothing, Clear clearing: its home on a phone, v1.1 m7, ndpField.test.ts); customize's
+                                # Monthly Mode is the layout as drawn (useSimpleHere): on a phone on, no tap, and
+                                # MONTHLY_MODE_ON_A_PHONE (v1.1 m1); plan = "Your plan" (the plan of record, Run 1 —
                                 # the 🧭 row between Strike Strategy and Coinbase Loan; the page is YourPlanSection, the
                                 # ONLY place the owner edits the saved support policy); cbloan = COINBASE LOAN details (P2b: when
                                 # cbPaymentStrategy === 'ltvTriggered', an ACTION AT TRIGGER sub-toggle — Paydown | Add
@@ -2169,7 +2194,8 @@ src/
                                 # NO replace-guard (add = fresh nextViewerIndex; rotate = the only confirmed overwrite).
                                 # Per-row Remove → publishViewerRevocationNow(slot.pubkeyHex) + removeViewerSlot
                                 # BL51 (BL50 §10): the PREVIEW button is Monthly Mode's alone — full mode, which draws
-                                # no preview, shows PREVIEW_IN_MONTHLY_MODE in its place (sharingPreview.test.tsx); the
+                                # no preview, shows PREVIEW_IN_MONTHLY_MODE in its place (sharingPreview.test.tsx) —
+                                # Monthly Mode as drawn here (useSimpleHere, v1.1 M1: a phone always has the button); the
                                 # button puts the page at its top first (utils/pageTop — the preview opened part-way
                                 # down, at Sharing's offset; ViewerPreview's ✕ Exit preview does the same for his
                                 # Dashboard)
@@ -2493,8 +2519,8 @@ src/
                                 # Month's "from N day entries" ("from 1 day entry") opens MonthEventsModal (edit;
                                 # delete, with a Snackbar Undo). In Month scope an unconfirmed viewed month shows the
                                 # reconcile banner → <ReviewSheet/> → confirmMonth (owner-only; hidden while
-                                # usePlanMissing). The header's nav is HeaderNavCluster (active 'journal'). Props
-                                # {onOpenSettings, onOpenAlmanac, simpleView, setSimpleView}.
+                                # usePlanMissing). Its header is AppShell's OwnerHeader (the `header` prop, BL67). Props
+                                # {header, simpleView, setSimpleView}; its "Full App →" link on a computer alone.
                                 # DailyModeView.module.css alongside (own classes incl. .fab + .logRowClickable; uses
                                 # the global --surface*/--line*/--btc/--mono tokens + reuses
                                 # --green/--amber/--red/--text-*)
@@ -2766,7 +2792,7 @@ src/
                                 # prop moveBringsCbWithin (default false; D-R4-1): THIS MONTH and Daily pass
                                 # planMoveBringsCbWithin on their own run, and the line then adds "; this month's move
                                 # brings it within"
-      SimpleModeView.tsx        # Simple Mode full-screen view (global simpleMode flag): header + HeaderNavCluster,
+      SimpleModeView.tsx        # Simple Mode full-screen view (global simpleMode flag): AppShell's OwnerHeader (BL67),
                                 # BackupNagCard, ViewToggle, <SafetyDashboard/> (the plan of record's Run 4, D-R4-1:
                                 # moveBringsCbWithin from THIS MONTH's run), then THIS MONTH (the plan of record's Run 3
                                 # removed the This Month / Outlook switch). ⚠ REWRITTEN by the plan of record's Run 2 — THIS MONTH

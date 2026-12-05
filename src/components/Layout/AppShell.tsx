@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   DndContext,
@@ -16,6 +16,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useStore } from '../../store/useStore';
+import type { StoreState } from '../../store/types';
 import { InputsPanel } from '../Inputs/InputsPanel';
 import { LivingInputsPanel } from '../LivingOnBitcoin/LivingInputsPanel';
 import { SmartBlocMain } from './SmartBlocMain';
@@ -58,7 +59,10 @@ import { ViewerHomeView }    from '../Viewer/ViewerHomeView';
 import { NoPlanNotice }      from '../Entry/NoPlanNotice';
 import { BackupNagCard }     from '../Entry/BackupNagCard';
 import { ViewerPreview, PreviewLabel } from '../Viewer/ViewerPreview';
-import { HeaderNavCluster }  from './HeaderNavCluster';
+import { OwnerHeader }       from './OwnerHeader';
+import { journalTab, type OwnerPage } from './ownerPages';
+import { useSimpleHere } from './useSimpleHere';
+import EnginePage           from '../Engine/EnginePage';
 import { DemoBanner }        from './DemoBanner';
 import { backPlace, almanacExit } from './backPlace';
 import { almanacOpensFor, viewerTier, previewTier } from './viewerAccess';
@@ -195,7 +199,6 @@ export function AppShell() {
   const toolTabs     = useStore((s) => s.toolTabs);
   const hasCbLoan    = useStore((s) => s.hasCbLoan);
 
-  const simpleMode            = useStore((s) => s.simpleMode);
   const simpleView            = useStore((s) => s.simpleView);        // Monthly Playbook vs Daily journal (device-local)
   const setSimpleView         = useStore((s) => s.setSimpleView);
   const onboardingComplete    = useStore((s) => s.onboardingComplete);
@@ -235,7 +238,11 @@ export function AppShell() {
   const previewActualTrusted = useStore((s) => s.viewers[0]?.tier === 'trusted');   // M1: slot 0
   const [previewOverride, setPreviewOverride] = useState<boolean | null>(null);
   const previewTrusted = previewOverride ?? previewActualTrusted;
-  const previewing = previewTier({ viewerMode, viewerPreview, simpleMode, previewTrusted });
+  // BL67 — full mode is a computer's: a phone or a tablet upright opens simple mode whatever the synced setting says — read
+  // at the screen (from 1024 px, the Almanac's computer), never written. `simpleHere` is the owner's layout as drawn: THE
+  // rule (`simpleAsDrawn`, v1.1), which Settings asks too (`useSimpleHere`).
+  const { simpleHere } = useSimpleHere();
+  const previewing = previewTier({ viewerMode, viewerPreview, simpleMode: simpleHere, previewTrusted });
   const planLoading      = usePlanLoading();   // 5e (F1) — "Loading your plan…": the session's first pull, on a device without its plan
 
   // 5e (F1) — the signed-in owner's app. Once it has been on screen, a first pull that starts later (an unlock path that
@@ -303,7 +310,7 @@ export function AppShell() {
   };
 
   useEffect(() => {
-    if (simpleMode || viewerMode || activeTab === 'settings') return;
+    if (simpleHere || viewerMode || activeTab === 'settings') return;
     // A tab the bar doesn't show can't stay open: one the owner hid, or — with the Coinbase loan switched off — the CB
     // Loan tab and the Emergency Console's (the plan of record's Run 4: the console's gate is the loan, so without one
     // its tab would open on an empty page). Full mode's rule — only full mode has a tab bar (BL47). In simple mode
@@ -312,12 +319,13 @@ export function AppShell() {
     // nowhere — and the header's "←" would have named a journal it couldn't reach (Claude Code's F1, measured on
     // 3618327). Never a viewer's (BL48): his pages are simple mode's whatever the owner's synced layout, and the owner's
     // hidden tabs would bounce a trusted viewer's Almanac to his home.
-    const shut = (k: string): boolean => hiddenTabs.includes(k) || (!hasCbLoan && (k === 'coinbase' || k === 'liqsim'));
+    // …and the Engine, a simple-mode page (BL67): full mode has no tab for it.
+    const shut = (k: string): boolean => k === 'engine' || hiddenTabs.includes(k) || (!hasCbLoan && (k === 'coinbase' || k === 'liqsim'));
     if (shut(activeTab)) {
       const first = ALL_TABS_META.find((t) => !shut(t.key));
       if (first) setActiveTab(first.key);
     }
-  }, [hiddenTabs, activeTab, hasCbLoan, simpleMode, viewerMode]);
+  }, [hiddenTabs, activeTab, hasCbLoan, simpleHere, viewerMode]);
 
   // BL48 — a viewer the Almanac doesn't open for (safe, demoted while it was open, or waiting for its first snapshot)
   // is taken off it, and off a way back that names it: Settings' "← Almanac" would open his home. The viewer's branch
@@ -338,12 +346,15 @@ export function AppShell() {
     if (previousTab === 'almanac') setPreviousTab('living');
   }, [previewing, activeTab, previousTab, setActiveTab, setPreviousTab]);
 
-  const goSettings = () => { setPreviousTab(activeTab as Exclude<ActiveTab, 'settings'>); setActiveTab('settings'); };
+  // The page a way out returns to — never Settings itself (`previousTab` can't hold it): a header's Almanac pressed on
+  // Settings keeps the page Settings was opened from.
+  const fromHere = () => { if (activeTab !== 'settings') setPreviousTab(activeTab as Exclude<ActiveTab, 'settings'>); };
+  const goSettings = () => { fromHere(); setActiveTab('settings'); };
   // The face the Almanac opens on (Run 3): the Decision face from the plan's link — the Outlook's place — and the grid
   // (BL45) every other way in. Session-only. goAlmanac sets no face and takes no argument: the nav passes it as onClick,
   // so a click event must never become a face.
   const [almanacFace, setAlmanacFace] = useState<AlmanacFace | undefined>(undefined);
-  const goAlmanac  = () => { setPreviousTab(activeTab as Exclude<ActiveTab, 'settings'>); setActiveTab('almanac'); };
+  const goAlmanac  = () => { fromHere(); setActiveTab('almanac'); };
   const goPlanPaths = () => { setAlmanacFace('decision'); setPreviousTab(activeTab as Exclude<ActiveTab, 'settings'>); setActiveTab('almanac'); };
   // Leaving the Almanac forgets the face asked for — the one mechanism, so the nav's button, full mode's Tools menu and
   // a tab (which open the hub directly) all open the grid.
@@ -352,7 +363,7 @@ export function AppShell() {
   // mode's "Switch to simple view" opened the Dashboard part-way down. ONE reset, keyed on the page drawn — the mode, the
   // tab, the journal's view, the preview — in place of "Preview as viewer"'s and "✕ Exit preview"'s own calls, an edge
   // swipe's page change included; a layout effect, so the old offset never paints.
-  const pageDrawn = `${simpleMode || viewerMode ? 'simple' : 'full'}|${activeTab}|${simpleView}|${viewerPreview}`;
+  const pageDrawn = `${simpleHere || viewerMode ? 'simple' : 'full'}|${activeTab}|${simpleView}|${viewerPreview}`;
   useLayoutEffect(() => { toPageTop(); }, [pageDrawn]);
   // Full mode: the link shows only while the Almanac tab can open (a hidden tab bounces to the first visible one).
   const planPathsInFullMode = hiddenTabs.includes('almanac') ? null : goPlanPaths;
@@ -379,6 +390,33 @@ export function AppShell() {
   const [almanacTitleLink, setAlmanacTitleLink] = useState<(() => void) | null>(null);
   const registerAlmanacTitleLink = useCallback((fn: (() => void) | null) => setAlmanacTitleLink(() => fn), []);
 
+  // BL67 item 2 — the owner's header on every owner page (OwnerHeader): the brand, the four pages, Settings, and on a
+  // computer Full mode. Its Dashboard and Journal leave a page drawn over simple mode (Settings, the Almanac, the Engine)
+  // for the tab simple mode was on (`journalTab`): the Dashboard on its view; the Journal on the view it was last on —
+  // THIS MONTH stays one tap away from the Decision face its link opened — or Daily, from the Dashboard. The Engine is a
+  // tab of its own; the Almanac's, pressed on a face, goes to the grid, and Settings', pressed on a subpage, to its list
+  // (v1.1 — the owner's call D5: its one-level back, `settingsBackRef`); else a page's own button does nothing.
+  const leaveOver = () => {
+    if (activeTab === 'settings' || activeTab === 'almanac' || activeTab === 'engine') setActiveTab(journalTab(previousTab));
+  };
+  const toJournal = (view: 'dashboard' | 'daily') => {
+    if (view === 'dashboard' || simpleView === 'dashboard') setSimpleView(view);
+    leaveOver();
+  };
+  const ownerHeader = (page: OwnerPage): ReactNode => (
+    <OwnerHeader
+      page={page}
+      onDashboard={() => toJournal('dashboard')}
+      onJournal={() => toJournal('daily')}
+      onEngine={() => { if (activeTab !== 'engine') { fromHere(); setActiveTab('engine'); } }}
+      onAlmanac={() => { if (activeTab !== 'almanac') goAlmanac(); else if (almanacTitleLink) almanacTitleLink(); }}
+      onSettings={() => { if (activeTab !== 'settings') goSettings(); else settingsBackRef.current?.(); }}
+      onFullMode={() => setSimpleMode(false)}
+    />
+  );
+  // The owner's own pages draw it; a viewer's, and the owner's preview of one, never (BL48, BL50).
+  const ownerHeaderHere = !viewerMode && !previewing;
+
   // Branch J's owner journal fork (dashboard/daily/monthly) — shared by Branch J AND the edge-back
   // under-layer (renderSimpleUnder), so the parallax backdrop is EXACTLY the surface back-nav reveals.
   const renderOwnerJournal = () =>
@@ -392,21 +430,12 @@ export function AppShell() {
         // nag no longer waits for logged data; an unverified generated key is the danger by itself.)
         // The nag's Dismiss is session-transient → it returns next launch while unsatisfied (the ladder).
         notice={<><NoPlanNotice /><BackupNagCard /></>}
-        ownerNav={
-          <HeaderNavCluster
-            active="dashboard"
-            onDashboard={() => setSimpleView('dashboard')}
-            onJournal={() => setSimpleView('daily')}
-            onFullMode={() => setSimpleMode(false)}
-            onAlmanac={goAlmanac}
-            onSettings={goSettings}
-          />
-        }
+        ownerNav={ownerHeader('dashboard')}
       />
     ) : simpleView === 'daily' ? (
-      <DailyModeView onOpenSettings={goSettings} onOpenAlmanac={goAlmanac} simpleView={simpleView} setSimpleView={setSimpleView} />
+      <DailyModeView header={ownerHeader('journal')} simpleView={simpleView} setSimpleView={setSimpleView} />
     ) : (
-      <SimpleModeView onOpenSettings={goSettings} onOpenAlmanac={goAlmanac} onOpenPlanPaths={goPlanPaths} simpleView={simpleView} setSimpleView={setSimpleView} />
+      <SimpleModeView header={ownerHeader('journal')} onOpenPlanPaths={goPlanPaths} simpleView={simpleView} setSimpleView={setSimpleView} />
     );
 
   // BL50 — the owner's preview (Branch J), with his bar: a trusted preview's "Almanac" opens the hub as he reads it.
@@ -417,11 +446,16 @@ export function AppShell() {
 
   // The surface an edge-back reveals: owner → the journal (Branch J), or his preview while it lasts (BL50); viewer →
   // the read-only home (Branch G), its bar as Branch G draws it (BL48 — a trusted viewer's "Almanac" button), so the
-  // swipe ends on the page it showed.
-  const renderSimpleUnder = () =>
-    viewerMode
-      ? <ViewerHomeView onOpenSettings={goSettings} onOpenAlmanac={viewerTrusted ? goAlmanac : undefined} />
-      : previewing ? renderPreview() : renderOwnerJournal();
+  // swipe ends on the page it showed. BL67 — the owner's way back to the Engine reveals the Engine page; his way back to
+  // the Almanac (Settings opened there — one tap since the header) reveals plain app-bg, as a subpage's does: the swipe
+  // lands on the grid, never on the journal it would have shown (v1.1, Claude Code's m2). A viewer's and the preview's,
+  // as before.
+  const renderEnginePage = () => <div className={styles.simpleModeRoot}><EnginePage header={ownerHeader('engine')} /></div>;
+  const renderSimpleUnder = (to: StoreState['previousTab']) =>
+    ownerHeaderHere && to === 'almanac' ? null
+      : viewerMode
+        ? <ViewerHomeView onOpenSettings={goSettings} onOpenAlmanac={viewerTrusted ? goAlmanac : undefined} />
+        : previewing ? renderPreview() : to === 'engine' ? renderEnginePage() : renderOwnerJournal();
 
   return (
     <>
@@ -465,16 +499,17 @@ export function AppShell() {
           onOpenSettings={() => { setPreviousTab(activeTab as Exclude<ActiveTab, 'settings'>); setActiveTab('settings'); }}
           onOpenAlmanac={viewerTrusted ? goAlmanac : undefined}
         />
-      ) : (simpleMode || viewerMode) && activeTab === 'settings' ? (
+      ) : (simpleHere || viewerMode) && activeTab === 'settings' ? (
         // Branch H — edge-swipe-back chains one level (subpage → list) then exits Settings. renderUnder reveals
         // the journal parallax ONLY from the list; from a subpage it goes plain app-bg (nav depth = parallax depth).
         // A viewer's Settings is this page in either layout (BL48) — the owner's synced `simpleMode` no longer opens
         // the full-mode shell on a viewer's device.
         <EdgeBackGesture
           onBack={settingsEdgeBack}
-          renderUnder={() => (settingsBackRef.current ? null : renderSimpleUnder())}
+          renderUnder={() => (settingsBackRef.current ? null : renderSimpleUnder(previousTab))}
         >
           <div className={styles.simpleModeSettings}>
+            {ownerHeaderHere && <div className={styles.ownerBar}>{ownerHeader('settings')}</div>}
             <div className={styles.simpleModeSettingsHeader}>
               <button
                 className={styles.simpleModeBackBtn}
@@ -487,30 +522,46 @@ export function AppShell() {
             <SettingsMain hideHeader registerBack={(fn) => { settingsBackRef.current = fn; }} />
           </div>
         </EdgeBackGesture>
-      ) : (simpleMode || viewerMode) && activeTab === 'almanac' && almanacOpen && previewing !== 'safe' ? (
+      ) : (simpleHere || viewerMode) && activeTab === 'almanac' && almanacOpen && previewing !== 'safe' ? (
         // Branch I — same edge-swipe-back wrapper, and the same one-level chain as Branch H: from a face it reveals plain
         // app-bg (it goes to the grid), from the grid the journal parallax. On a face the title is the link to the
         // grid. For the owner, and for a trusted viewer in either layout (BL48) — from the grid his swipe reveals his
         // home. BL50 — and for the owner's trusted preview: the hub as his viewer reads it, under the preview's label,
         // "← Preview" back; never a safe preview's (its viewer has no Almanac).
-        <EdgeBackGesture onBack={almanacEdgeBack} renderUnder={() => (almanacBackRef.current ? null : renderSimpleUnder())}>
+        <EdgeBackGesture onBack={almanacEdgeBack} renderUnder={() => (almanacBackRef.current ? null : renderSimpleUnder(almanacOut))}>
           <div className={styles.simpleModeSettings}>
             {previewing === 'trusted' && <PreviewLabel trusted />}
-            <div className={styles.simpleModeSettingsHeader}>
-              <button className={styles.simpleModeBackBtn} onClick={() => setActiveTab(almanacOut)}>
-                {`← ${backPlace(almanacOut, backState)}`}
-              </button>
-              {almanacTitleLink
-                ? <button type="button" className={styles.simpleModeTitleLink} onClick={almanacTitleLink}>Almanac</button>
-                : <span className={styles.simpleModeSettingsTitle}>Almanac</span>}
-            </div>
+            {ownerHeaderHere ? (
+              // BL67 — the owner's header in place of the "←" row: its pages are the way out, and on a face v2's
+              // "‹ Almanac" goes back to the grid (as the header's own Almanac does there).
+              <div className={styles.ownerBar}>
+                {ownerHeader('almanac')}
+                {almanacTitleLink && (
+                  <button type="button" className={styles.almanacBack} onClick={almanacTitleLink}>
+                    <span aria-hidden="true">‹</span> Almanac
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className={styles.simpleModeSettingsHeader}>
+                <button className={styles.simpleModeBackBtn} onClick={() => setActiveTab(almanacOut)}>
+                  {`← ${backPlace(almanacOut, backState)}`}
+                </button>
+                {almanacTitleLink
+                  ? <button type="button" className={styles.simpleModeTitleLink} onClick={almanacTitleLink}>Almanac</button>
+                  : <span className={styles.simpleModeSettingsTitle}>Almanac</span>}
+              </div>
+            )}
             <PreviewAsViewer.Provider value={previewing === 'trusted'}>
               <AlmanacView initialFace={almanacFace} registerBack={(fn) => { almanacBackRef.current = fn; }}
                 registerTitleLink={registerAlmanacTitleLink} />
             </PreviewAsViewer.Provider>
           </div>
         </EdgeBackGesture>
-      ) : simpleMode && activeTab !== 'settings' ? (
+      ) : simpleHere && ownerHeaderHere && activeTab === 'engine' ? (
+        // BL67 — the Engine, a header page of its own (it left the Almanac's grid), in v2's look (EnginePage).
+        renderEnginePage()
+      ) : simpleHere && activeTab !== 'settings' ? (
         <div className={styles.simpleModeRoot}>
           {previewing ? renderPreview() : renderOwnerJournal()}
         </div>

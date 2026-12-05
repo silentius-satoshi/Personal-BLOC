@@ -198,7 +198,7 @@ calendar / scrubbing / reconcile / dry-powder readout (P4c).
   SimpleModeView) immediately after its header and before `<SafetyDashboard>` (header → toggle → SafetyDashboard),
   matching the preview layout. `AppShell` passes `simpleView`/`setSimpleView` as props to both views; the toggle
   block was removed from AppShell. Button order: Daily-left, Monthly-right. Consumer shell only — full-app path untouched.
-  (Owner IA: this is now JOURNAL's INNER control — it SURVIVES; primary surface navigation is the `HeaderNavCluster`,
+  (Owner IA: this is now JOURNAL's INNER control — it SURVIVES; primary surface navigation is the owner's header — `OwnerHeader` since BL67, the `HeaderNavCluster` before —
   not this toggle. Its `simpleView` prop type is widened to the 3-value union but it still renders only Daily/Monthly.)
 
 ### P4a RESTYLE — DailyModeView aligned to `mode-toggle-preview.html`

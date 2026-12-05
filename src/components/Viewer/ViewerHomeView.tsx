@@ -37,7 +37,7 @@ export interface ViewerHomeViewProps {
   onOpenAlmanac?: () => void;              // BL48 — a TRUSTED viewer's way into the Almanac (AppShell passes it only then): the bottom bar's middle button. Absent → Home · Settings, as before
   previewSafeSnap?: SafeSnapshot | null;   // owner "Preview as viewer": inject the snap (safe) or null (force trusted live-derive); undefined = viewer device (store-driven)
   preview?: boolean;                       // owner preview → his ⚙ and bar's Settings drawn, inert (BL50); pill age 'live preview'
-  ownerNav?: ReactNode;                    // owner IA — the 5-icon header cluster (Dashboard active). Present ⇒ owner-dashboard mount: replaces the lone ⚙, suppresses the bottom nav, pill reads 'live'. viewer/preview never pass it → unchanged.
+  ownerNav?: ReactNode;                    // owner IA — the owner's header (BL67: OwnerHeader, Dashboard marked). Present ⇒ owner-dashboard mount: replaces the whole bar (brand, ⚙), suppresses the bottom nav, pill reads 'live'. viewer/preview never pass it → unchanged.
   notice?: ReactNode;                      // R2b-2 — a slim owner-only card above the greeting (NoPlanNotice). Rendered ONLY when ownerNav is present, so it can never reach a viewer or pollute Preview-as-viewer fidelity.
 }
 
@@ -172,22 +172,23 @@ export function ViewerHomeView({ onOpenSettings, onOpenAlmanac, previewSafeSnap,
   return (
     <div className={styles.root}>
       <div className={styles.content}>
-        {/* Header */}
-        <header className={styles.appbar}>
-          <div className={styles.brand}>
-            <span className={styles.brandMark}>₿</span>
-            <span className={styles.brandName}>Personal ₿LOC</span>
-          </div>
-          <RolePill roles={grantedRoles} />
-          {ownerNav ? (
-            ownerNav
-          ) : (
-            // BL50 — the preview draws his ⚙ as his home does, inert there.
+        {/* Header — the owner's Dashboard draws the owner's header (BL67: OwnerHeader, the brand its own) in place of this
+            bar; a viewer's home and the owner's preview of it keep their bar, byte for byte. */}
+        {ownerNav ? (
+          ownerNav
+        ) : (
+          <header className={styles.appbar}>
+            <div className={styles.brand}>
+              <span className={styles.brandMark}>₿</span>
+              <span className={styles.brandName}>Personal ₿LOC</span>
+            </div>
+            <RolePill roles={grantedRoles} />
+            {/* BL50 — the preview draws his ⚙ as his home does, inert there. */}
             <button className={styles.iconBtn} onClick={onOpenSettings} disabled={preview} aria-label="Settings">
               ⚙
             </button>
-          )}
-        </header>
+          </header>
+        )}
 
         {/* BL51 — "New version ready · Update", on every viewer's home and the owner's Dashboard; never in his preview of
             his viewer (the card is his device's, not his viewer's). */}

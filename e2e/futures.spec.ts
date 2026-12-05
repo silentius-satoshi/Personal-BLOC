@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
-import { seedLoanAndGoto, openAlmanacFace, STORE_VERSION } from './helpers';
+import { seedLoanAndGoto, openAlmanacFace } from './helpers';
 
 /**
  * The futures (spec pbloc-spec-policy-v2-lenses-v1): the Strategy face's readout and the Support policy card's line on
@@ -119,44 +119,7 @@ test.describe('the futures', () => {
     expect(await readRows(page, 'SAME again'), 'SAME').toEqual(a);
   });
 
-  test('FIT — full mode at 320 px with two-digit ₿: every value of the readout on one line, inside its cell', async ({ browser, baseURL }) => {
-    // The narrowest frame there is: full mode's 20 px padding and the face's 16 px a side leave the card 246 px at 320.
-    const ctx = await browser.newContext({ baseURL, viewport: { width: 320, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
-    const page = await ctx.newPage();
-    try {
-      await hermetic(page);
-      await page.addInitScript(`
-        window.__APP_BOOTED = true;
-        localStorage.setItem('personal-bloc-store', JSON.stringify({
-          state: {
-            onboardingComplete: true, simpleMode: false, simpleView: 'daily',
-            hasCbLoan: true, cbLoanBalance: 500000, cbLoanBalanceAsOf: null, cbCollateralBtc: 10,
-            btcPriceMode: 'manual', btcPrice: 100000, strikeCollateralBtc: 15, creditLine: 400000, expenses: 50000, income: 60000
-          },
-          version: ${STORE_VERSION}
-        }));
-        localStorage.setItem('personal-bloc-onboarded', '1');
-      `);
-      await page.goto('/');
-      await page.getByRole('button', { name: /^Tools/ }).click({ timeout: 15_000 });
-      await page.getByRole('button', { name: 'Almanac', exact: true }).click();
-      await openAlmanacFace(page, 'Strategy');
-      const rows = await readRows(page, 'FIT');
-      expect(rows[0][1], 'FIT: two-digit coins (non-vacuous)').toMatch(/^\d\d\./);
-      // Values at a fixed 17 px (MF25) run past their cells here
-      const over = await readoutOf(page).locator('span[class*="value"]').evaluateAll((vs) => vs.flatMap((v) => {
-        const rg = document.createRange();
-        rg.selectNodeContents(v);
-        const t = rg.getBoundingClientRect();
-        const cell = v.parentElement!.getBoundingClientRect();
-        return t.width > cell.width + 0.5 || t.height > parseFloat(getComputedStyle(v).lineHeight) * 1.5 ? [v.textContent] : [];
-      }));
-      expect(over, 'FIT').toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'FIT: no sideways page').toBe(true);
-    } finally {
-      await ctx.close();
-    }
-  });
+  // (BL67: "FIT — full mode at 320 px" retired — full mode is a computer's, so a phone never draws it.)
 
   test('FALLBACK — with no Worker the same readout runs in-thread', async ({ page }) => {
     await openFace(page, 'Strategy');

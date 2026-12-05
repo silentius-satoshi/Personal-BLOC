@@ -209,15 +209,48 @@ export function engineLabels(f: LabelFigures): EngineLabels {
   };
 }
 
-/** The line over the canvas: where bitcoin stands against Coinbase's liquidation price — the prototype's buffer (BL64). */
-export function engineHeadline(f: Pick<LabelFigures, 'hasCbLoan' | 'cbDebt' | 'cbLiq' | 'drop' | 'sells' | 'tried' | 'skCoins'>): string {
-  if (!f.hasCbLoan || !shownUsd(f.cbDebt) || !(f.cbLiq > 0) || f.drop === null) {
-    if (!f.hasCbLoan) return `No Coinbase loan — Strike holds ${btcText(f.skCoins)}.`;
-    return shownUsd(f.cbDebt) ? noCoinsWords(f.cbDebt) : 'Coinbase: nothing owed, so nothing to sell.';
+/**
+ * The status over the machine (BL68) — v2's readout: a pill with the Dashboard's level word (Safe · Fair · Poor), then the
+ * sentence that matters and the line under it, in v2's words with the app's figures. The level decides the pill's colour
+ * and the sentence's figure — the Dashboard's three levels (BL68 call 1), painted in v2's shades by the page's theme.
+ * `strong` is the part v2 sets in bold: the buffer, or "would sell coins"; empty when nothing is.
+ */
+export interface EngineStatus {
+  /** The Dashboard's level for Coinbase at the price drawn — at or under the liquidation price, 'act'; null with no loan
+   *  reading (no loan, nothing owed, or no coins behind the debt). */
+  level: SafetyLevel | null;
+  chip: string | null;
+  head: { pre: string; strong: string; post: string };
+  sub: string;
+}
+
+const TRIED_SAY = " This is a price you're trying, not the live one.";
+
+export function engineStatus(f: Pick<LabelFigures, 'hasCbLoan' | 'cbDebt' | 'cbLiq' | 'cbCoins' | 'cbLtv' | 'cbLevel' | 'cbLiqFrac'
+  | 'drop' | 'sells' | 'tried' | 'price' | 'sellBtc' | 'skCoins'>): EngineStatus {
+  const plain = (head: string, sub: string): EngineStatus => ({ level: null, chip: null, head: { pre: head, strong: '', post: '' }, sub });
+  if (!f.hasCbLoan) return plain('There is no Coinbase loan, so nothing can be sold.', `With no loan there is no liquidation price. Strike holds ${btcText(f.skCoins)}.`);
+  if (!shownUsd(f.cbDebt)) return plain('Coinbase: nothing owed, so nothing can be sold.', 'With nothing owed there is no liquidation price.');
+  if (!(f.cbLiq > 0) || f.drop === null) return plain(noCoinsWords(f.cbDebt), 'With no coins behind it there is no liquidation price.');
+  const tried = f.tried ? TRIED_SAY : '';
+  if (f.sells) {
+    const sold = f.sellBtc !== null ? ` It would sell up to ${btcText(f.sellBtc)} of the ${btcText(f.cbCoins)} behind the loan.` : '';
+    return {
+      level: 'act', chip: LEVEL_WORD.act,
+      head: { pre: `At ${fmtUSD(f.price)} Coinbase `, strong: 'would sell coins', post: ' to repay the loan.' },
+      sub: `That is under the liquidation price of ${fmtUSD(f.cbLiq)}.${sold}${tried}`,
+    };
   }
-  const at = f.tried ? 'At this price' : 'Today';
-  if (f.sells) return `${at}, bitcoin is at or under Coinbase's liquidation price (${fmtUSD(f.cbLiq)}).`;
-  return `${at}: a ${bufferPctText(f.drop)} buffer to Coinbase's liquidation price (${fmtUSD(f.cbLiq)}).`;
+  return {
+    level: f.cbLevel, chip: LEVEL_WORD[f.cbLevel],
+    head: { pre: '', strong: bufferPctText(f.drop), post: ' buffer to the liquidation price' },
+    sub: `Coinbase sells coins to repay the loan only if bitcoin falls below ${fmtUSD(f.cbLiq)}. The loan is ${fmtLtvPct(f.cbLtv)} of the coins' value; its limit is ${fmtLtvPct(f.cbLiqFrac)}.${tried}`,
+  };
+}
+
+/** The status's sentence, whole — what a screen reader and a test read. */
+export function statusText(st: EngineStatus): string {
+  return `${st.head.pre}${st.head.strong}${st.head.post}`;
 }
 
 /** A Coinbase debt with no coins held against it — its loan level is infinite and it has no liquidation price (v1.4). */
@@ -463,4 +496,87 @@ export function engineAria(f: LabelFigures): string {
   } else if (f.hasCbLoan && shownUsd(f.cbDebt)) parts.push(noCoinsWords(f.cbDebt));
   if (f.flows !== null) parts.push(`This month ${fmtUSD(f.flows.inUsd)} flows into the loans and ${fmtUSD(f.flows.outUsd)} is paid out.`);
   return parts.join(' ');
+}
+
+/**
+ * v2's month panel under the machine (BL68 call 3) — "One month, one stroke": what drips into the loans this month and
+ * what flows out of them, as the pipes carry it. The pipes' own figures (`engineFlows`: THIS MONTH's run, month 1, and
+ * the CB Loan tab's interest — no new math); what is logged so far is THIS MONTH's "paid" (the Ledger's paydowns on both
+ * loans this month, `planLedgerParts`' figure). The words are v2's (`renderMM`), each 50¢ its threshold; the red line
+ * is Coinbase's liquidation price, named only while there is one.
+ */
+export const MONTH_TITLE = 'One month, one stroke';
+
+export interface MonthStroke {
+  inLabel: string;
+  inText: string;
+  outText: string;
+  loggedText: string;
+  netText: string;
+  /** The in share of the bar, 0–100. */
+  pin: number;
+  aria: string;
+  say: string;
+}
+
+/** What drips in, named for what it holds (v1.1 — the owner's call D11): interest always; the draws and a refinance's fee
+ *  when there are any (each 50¢ its threshold). */
+export function monthInLabel(fl: Pick<FlowFigures, 'drawnUsd' | 'feeUsd'>): string {
+  const draws = fl.drawnUsd > 0.5;
+  const fee = fl.feeUsd > 0.5;
+  return draws && fee ? 'Interest, draws and fee in' : draws ? 'Interest and draws in' : fee ? 'Interest and fee in' : 'Interest in';
+}
+
+export function monthStroke(fl: Pick<FlowFigures, 'inUsd' | 'outUsd' | 'drawnUsd' | 'feeUsd'>, loggedUsd: number, hasLine: boolean): MonthStroke {
+  const inn = fl.inUsd;
+  const out = fl.outUsd;
+  const net = inn - out;
+  const pin = (inn / Math.max(1, inn + out)) * 100;
+  const say = inn < 0.5 && out < 0.5 ? 'Nothing is owed, so nothing moves through the loans this month.'
+    : Math.abs(net) < 0.5 ? `What drips in and what flows out are about even, so ${hasLine ? 'the red line holds still.' : 'the loans hold still.'}`
+      : net < 0 ? `More flows out than drips in, so the loans shrink${hasLine ? ' and the red line sinks' : ''} a little each month.`
+        : `More drips in than flows out, so the loans grow${hasLine ? ' and the red line rises' : ''} a little each month.`;
+  return {
+    inLabel: monthInLabel(fl),
+    inText: `+${fmtUSD(inn)}`,
+    outText: `${out > 0.5 ? '−' : ''}${fmtUSD(out)}`,
+    loggedText: `${fmtUSD(loggedUsd)} logged so far`,
+    netText: `${net < -0.5 ? '−' : net > 0.5 ? '+' : ''}${fmtUSD(Math.abs(net))}`,
+    pin,
+    aria: `Of everything moving through the loans this month, ${Math.round(pin)}% drips in and ${Math.round(100 - pin)}% flows out.`,
+    say,
+  };
+}
+
+/** The panel's month (v1.1 — the owner's call D9): the strategy month its figures are, named as THIS MONTH's card names
+ *  it — "Month 3 of 12" — and not the calendar's, which a plan that didn't start on the 1st straddles. After the plan's
+ *  year, month 12, as THIS MONTH's. */
+export function monthOf(month: number): string {
+  return `Month ${month} of 12`;
+}
+
+/** The price line's type on a phone (BL68, amended 2026-11-26): the whole line on one line, its text shrinking just enough
+ *  to fit — never a second line, never cut. `needed` is its width at `basePx`, `room` the width it has; a tenth of a pixel
+ *  down from the exact fit, so rounding never pushes it over. ONE step: `fitFontLoop` takes as many as the font needs. */
+export function fitFontPx(basePx: number, needed: number, room: number): number {
+  if (!(needed > 0) || !(room > 0) || needed <= room) return basePx;
+  return Math.floor(basePx * (room / needed) * 10 - 1) / 10;
+}
+
+/** The smallest the line's type goes: a floor for the loop, far under any phone's need (a 280 px phone needs ~11 px). */
+export const FIT_FLOOR_PX = 6;
+
+/** The fit, measured until it fits (v1.1 — Claude Code's C1 on the owner's Mac): a font's width is not its size times a
+ *  constant — Apple's system font loosens as it shrinks, so one step (`fitFontPx`) left the line 1–5 px over at 280–320 px.
+ *  `widthAt(px)` sets the size and measures; each step is at least a tenth of a pixel smaller, so it ends — at a fit, or at
+ *  `FIT_FLOOR_PX`. Already fitting, it measures once and keeps `basePx`; with no width measured, as styled. */
+export function fitFontLoop(basePx: number, widthAt: (px: number) => number, room: number): number {
+  if (!(room > 0)) return basePx;
+  let px = basePx;
+  let needed = widthAt(px);
+  for (let i = 0; i < 40 && needed > room && px > FIT_FLOOR_PX; i++) {
+    px = Math.max(FIT_FLOOR_PX, Math.min(fitFontPx(px, needed, room), Math.round(px * 10 - 1) / 10));
+    needed = widthAt(px);
+  }
+  return px;
 }

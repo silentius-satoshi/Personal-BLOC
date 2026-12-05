@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, type ReactNode } from 'react';
 import { useStore } from '../../store/useStore';
 import { getCurrentStrategyMonth, isStrategyComplete } from '../../simulation/runAdvisor';
 import { computeExpenseReanchor } from '../../simulation/logUtils';
@@ -7,7 +7,8 @@ import { planLogRows, planReanchorWords, planMoveBringsCbWithin, PLAN_PATHS_LINK
 import { MonthlyLogOverlay } from '../Advisor/MonthlyLogOverlay';
 import { SafetyDashboard } from './SafetyDashboard';
 import { ViewToggle } from '../Layout/ViewToggle';
-import { HeaderNavCluster } from '../Layout/HeaderNavCluster';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { COMPUTER_MQ } from '../Layout/ownerPages';
 import { BackupNagCard } from '../Entry/BackupNagCard';
 import { PlanMonthCard } from './PlanMonthCard';
 import { usePlanCardInputs } from './usePlanCardInputs';
@@ -15,8 +16,8 @@ import styles from './SimpleModeView.module.css';
 
 
 interface SimpleModeViewProps {
-  onOpenSettings: () => void;
-  onOpenAlmanac:  () => void;
+  /** The owner's header (BL67 — OwnerHeader, the Journal's page marked): AppShell's, as for every owner page. */
+  header: ReactNode;
   /** Run 3 — the Outlook's place: the Almanac, opened on the Decision face. */
   onOpenPlanPaths: () => void;
   simpleView: 'dashboard' | 'monthly' | 'daily';
@@ -47,7 +48,8 @@ function ModalField({ label, prefix, value, onChange, step = 1, hint }: {
   );
 }
 
-export function SimpleModeView({ onOpenSettings, onOpenAlmanac, onOpenPlanPaths, simpleView, setSimpleView }: SimpleModeViewProps) {
+export function SimpleModeView({ header, onOpenPlanPaths, simpleView, setSimpleView }: SimpleModeViewProps) {
+  const computer = useMediaQuery(COMPUTER_MQ);   // full mode is a computer's (BL67): its link shows there alone
   const income    = useStore((s) => s.income);
   const expenses  = useStore((s) => s.expenses);
   const creditLine = useStore((s) => s.creditLine);
@@ -124,20 +126,8 @@ export function SimpleModeView({ onOpenSettings, onOpenAlmanac, onOpenPlanPaths,
     <div className={styles.root}>
     <div className={styles.content}>
 
-      <div className={styles.header}>
-        <div className={styles.headerLeft}>
-          <span className={styles.brandMark}>₿</span>
-          <span className={styles.brandName}>Personal ₿LOC</span>
-        </div>
-        <HeaderNavCluster
-          active="journal"
-          onDashboard={() => setSimpleView('dashboard')}
-          onJournal={() => setSimpleView('daily')}
-          onFullMode={() => setSimpleMode(false)}
-          onAlmanac={onOpenAlmanac}
-          onSettings={onOpenSettings}
-        />
-      </div>
+      {/* BL67 — the owner's header (OwnerHeader): AppShell draws it, the Journal its page. */}
+      {header}
 
       {/* R2c-5 — see DailyModeView: the same self-gating, owner-only nag, with a session-shared dismiss. */}
       <BackupNagCard />
@@ -233,9 +223,11 @@ export function SimpleModeView({ onOpenSettings, onOpenAlmanac, onOpenPlanPaths,
 
       </div>
 
-      <button className={styles.fullAppLink} onClick={() => setSimpleMode(false)}>
-        Full App →
-      </button>
+      {computer && (
+        <button className={styles.fullAppLink} onClick={() => setSimpleMode(false)}>
+          Full App →
+        </button>
+      )}
 
     </div>
     </div>

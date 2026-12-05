@@ -8,11 +8,11 @@
  * the Engine, which shows his amounts; a safe viewer never opens the hub.
  */
 
-/** The fourteen faces. A face added here needs a tile below (the test counts them), a branch in `AlmanacView`'s
+/** The thirteen faces (the Engine left for the owner's header, BL67). A face added here needs a tile below (the test counts them), a branch in `AlmanacView`'s
  *  `renderFace` above its Converter fallback (C8), and an icon in `FaceIcon`. */
 export type Face =
   | 'halving' | 'cycle' | 'mining' | 'powerlaw' | 'sats' | 'defense' | 'ledger' | 'scenario' | 'cycling' | 'ownership'
-  | 'unified' | 'decision' | 'fire' | 'engine';
+  | 'unified' | 'decision' | 'fire';
 
 export type FaceGroup = 'plan' | 'bitcoin';
 
@@ -41,7 +41,6 @@ export interface FaceGates {
 
 /** Every face, in the grid's order: your plan's faces first, then bitcoin's (BL45). */
 export const FACE_TILES: readonly FaceTile[] = [
-  { key: 'engine',    name: 'Engine',        group: 'plan', ownerOnly: true },   // BL61 — first in your plan
   { key: 'decision',  name: 'Decision',      group: 'plan' },
   { key: 'unified',   name: 'Strategy',      group: 'plan', gate: 'cbLoan' },
   { key: 'ownership', name: 'Ownership',     group: 'plan' },

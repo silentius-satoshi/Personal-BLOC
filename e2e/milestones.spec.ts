@@ -385,9 +385,9 @@ async function almanacAt(browser: import('@playwright/test').Browser, baseURL: s
 }
 
 test.describe('Milestones — the dock\'s tabs (R3), and full mode', () => {
-  test('TABS, BLEED — every tab value whole at 320 and 360 px in simple and full mode; in full mode the dock spans the window', async ({ browser, baseURL }) => {
+  test('TABS, BLEED — every tab value whole at 320 and 360 px in simple mode (full mode, a computer\'s since BL67, never draws on a phone)', async ({ browser, baseURL }) => {
     test.setTimeout(90_000);
-    for (const simple of [true, false]) {
+    for (const simple of [true]) {
       for (const w of [320, 360]) {
         const at = `${simple ? 'simple' : 'full'} ${w}`;
         const { ctx, page } = await almanacAt(browser, baseURL, w, simple);
@@ -410,40 +410,5 @@ test.describe('Milestones — the dock\'s tabs (R3), and full mode', () => {
     }
   });
 
-  test('FULL — full mode at 320 px, the narrowest frame (218 px on Cycling): every view of all three faces fits, on the 4-yr path and under a deep stress', async ({ browser, baseURL }) => {
-    test.setTimeout(120_000);
-    // The probe seed's round figures: Strike collateral and a line, bills and income — Cycling's ₿ view at its widest.
-    const { ctx, page } = await almanacAt(browser, baseURL, 320, false,
-      ', strikeCollateralBtc: 1.5, creditLine: 40000, expenses: 5000, income: 6000');
-    try {
-      for (const f of FACES) {
-        await openAlmanacFace(page, f.tile);
-        await expect(page.getByText(f.framing, { exact: true })).toBeVisible({ timeout: 8000 });
-        const dock = dockOf(page);
-        const tab = async (re: RegExp): Promise<void> => {
-          const t = dock.getByRole('button', { name: re });
-          if ((await t.getAttribute('aria-expanded')) !== 'true') await t.click();
-        };
-        if (f.name === 'strategy') {
-          await tab(/^Lens/);
-          await dock.getByRole('button', { name: 'Flywheel', exact: true }).click();
-        }
-        await tab(/^Path/);
-        await dock.getByRole('button', { name: f.fourYear, exact: true }).click();
-        await page.keyboard.press('Escape');
-        await expectFit(page, `FULL ${f.name} 4-yr`);
-        await tab(/^Month/);
-        await dock.getByLabel('Inspect month').focus();
-        await page.keyboard.press('Home');
-        await tab(/^Stress/);
-        await dock.getByLabel('Price stress multiplier').focus();
-        await page.keyboard.press('Home');
-        await page.keyboard.press('Escape');
-        expect((await readView(page)).rows.filter((r) => r.flags.length).length, `FULL ${f.name}: flagged rows (non-vacuous)`).toBeGreaterThan(0);
-        await expectFit(page, `FULL ${f.name} stress`);
-      }
-    } finally {
-      await ctx.close();
-    }
-  });
+  // (BL67: "FULL — full mode at 320 px" retired — full mode is a computer's, so a phone never draws it.)
 });

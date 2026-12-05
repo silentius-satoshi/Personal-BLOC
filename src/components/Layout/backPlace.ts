@@ -8,7 +8,7 @@ import type { StoreState } from '../../store/types';
  */
 
 /** The pages the header's "←" can open, named as the app names them. */
-export type BackPlace = 'Dashboard' | 'Journal' | 'Home' | 'Preview' | 'Almanac';
+export type BackPlace = 'Dashboard' | 'Journal' | 'Home' | 'Preview' | 'Almanac' | 'Engine';
 
 /** Besides the tab, what decides the page a tab opens in simple mode — AppShell's branches read these three. */
 export interface BackState {
@@ -26,6 +26,7 @@ export interface BackState {
  */
 export function backPlace(to: StoreState['previousTab'], s: BackState): BackPlace {
   if (to === 'almanac') return 'Almanac';
+  if (to === 'engine' && !s.viewerMode && !s.viewerPreview) return 'Engine';   // BL67 — the owner's Engine page (a viewer has none)
   if (s.viewerMode) return 'Home';
   if (s.viewerPreview) return 'Preview';
   return s.simpleView === 'dashboard' ? 'Dashboard' : 'Journal';

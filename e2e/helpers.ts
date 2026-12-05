@@ -162,7 +162,7 @@ export async function mouseDragX(page: Page, startX: number, startY: number, dxP
  * "← Almanac" back to the Almanac. A test that only leaves reads it here; a test of the name reads the name itself.
  */
 export function headerBack(page: Page): Locator {
-  return page.getByRole('button', { name: /^← (Dashboard|Journal|Home|Preview|Almanac)$/ });
+  return page.getByRole('button', { name: /^← (Dashboard|Journal|Home|Preview|Almanac|Engine)$/ });
 }
 
 /** seedAndGoto (daily journal) → open the simple-mode Settings subpage (AppShell Branch H, edge-back wrapped). */
@@ -187,8 +187,9 @@ export async function openAlmanacSimple(page: Page): Promise<void> {
  */
 export async function openAlmanacFace(page: Page, name: string, opts: { tap?: boolean } = {}): Promise<void> {
   const grid = page.getByRole('navigation', { name: 'Faces' });
-  // Sweep 3 — the way back has no aria-label (AppShell's title link, the eyebrow's): the journal's header nav has a
-  // button named exactly "Almanac" too (HeaderNavCluster, aria-label="Almanac"), which would read as "the Almanac is open".
+  // Sweep 3 — the way back has no aria-label (a face's "‹ Almanac" on the owner's pages — BL67 — a viewer's title link,
+  // full mode's eyebrow): the owner's header has a button named exactly "Almanac" too (OwnerHeader, aria-label="Almanac"),
+  // which would read as "the Almanac is open".
   const back = page.getByRole('button', { name: 'Almanac', exact: true }).and(page.locator('button:not([aria-label])'));
   await expect(grid.or(back), 'the Almanac is open').toBeVisible({ timeout: 15_000 });
   if (await back.isVisible()) await (opts.tap ? back.tap() : back.click());

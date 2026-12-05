@@ -1,0 +1,127 @@
+/* The owner's header (BL67 item 2, BL68) — v2's app bar (`.appbar`, `.abBrand`, `.abTabs` in
+   personal-bloc-engine-prototype-v2.html), in v2's look: OwnerHeader puts the Engine page's theme on its root, so every
+   token read here is v2's, and the page under the bar keeps the app's. No colour is written here. In the page's flow, as
+   v2's bar: never position: fixed. */
+.appbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin: 0 2px 12px;
+  padding-top: 14px;            /* v2's .app top padding: the bar opens every owner page at the same height */
+  font-size: 14px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  color: var(--text-primary);
+}
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  margin-right: auto;
+}
+.mark { color: var(--btc); font-weight: 800; font-size: 18px; }
+.name { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; white-space: nowrap; }
+
+.tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+  -webkit-tap-highlight-color: transparent;
+}
+.tab:hover { color: var(--text-primary); }
+.tab:active { transform: scale(0.97); }
+.tabOn {
+  background: var(--surface-3);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px var(--shade-1);
+}
+.tabOn svg { color: var(--orange); }   /* v2's accent: the same value as the app's --orange */
+
+/* Settings and, on a computer, Full mode — at the bar's right end. */
+.tools { display: flex; align-items: center; gap: 8px; }
+.iconBtn {
+  width: 38px;
+  height: 38px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.iconBtn:hover { color: var(--text-primary); background: var(--surface-3); }
+.iconOn { background: var(--surface-3); color: var(--text-primary); }
+.iconOn svg { color: var(--orange); }
+/* R2c-2 — the backup gate's dot; the wrap only anchors it. */
+.settingsWrap { position: relative; display: inline-flex; }
+.badgeDot {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--amber);
+  border: 1.5px solid var(--bg-app);
+  pointer-events: none;
+}
+
+/* A computer (v1.1 — the owner's call D7): ONE bar on every page — v2's own column, 1240 px, centred on the screen
+   whatever the page's own column (600 px on the journal, 760 on the Engine, the full width on the Almanac and Settings),
+   so its tabs never move between pages. Each page's column is centred, so the bar reaches past it evenly; 24 px clear of
+   the screen's edges under 1288 px. In the flow, as ever. */
+@media (min-width: 1024px) {
+  .appbar {
+    box-sizing: border-box;
+    width: min(1240px, calc(100vw - 48px));
+    margin-left: calc(50% - min(620px, 50vw - 24px));
+    margin-right: 0;
+  }
+}
+
+/* Phones (v2's 720 px): the pages take their own row, each an icon over its name; Settings stays at the brand's right;
+   everything tappable is 44 px or more. */
+@media (max-width: 720px) {
+  .appbar { margin: 2px 4px 10px; padding-top: 8px; gap: 10px; }
+  .brand { gap: 6px; }
+  .name { font-size: 15.5px; }
+  .tabs { order: 3; flex: 1 1 100%; display: flex; border-radius: 20px; }
+  .tab {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 3px;
+    min-height: 54px;
+    padding: 6px 2px 5px;
+    border-radius: 17px;
+    font-size: 11.5px;
+  }
+  .iconBtn { width: 44px; height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab { transition: none; }
+  .tab:active { transform: none; }
+}

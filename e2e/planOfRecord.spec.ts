@@ -34,6 +34,9 @@ async function openYourPlan(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: 'Your plan' }), 'Your plan opens').toBeVisible();
 }
 
+/** BL67 — the owner's header's Journal: the way out of the Almanac (its "←" row is gone). */
+const journal = (page: Page) => page.locator('[data-owner-header]').getByLabel('Journal', { exact: true });
+
 async function leaveSettings(page: Page): Promise<void> {
   await page.getByRole('button', { name: '← Settings' }).click();
   await headerBack(page).click();
@@ -73,7 +76,7 @@ test.describe('the plan of record — Run 1', () => {
     await expect(face.value, 'WHAT-IF again').toHaveText('47%');
 
     // NEVER WRITES — Settings still holds 46%; "Back to the defaults (C1)" returns 45%
-    await headerBack(page).click();
+    await journal(page).click();   // the Almanac leaves by the owner's header (BL67)
     await expect(page.getByLabel('Log an event'), 'back on the journal').toBeVisible();
     await openYourPlan(page);
     await expect(slider(page, COINBASE).value, 'NEVER WRITES').toHaveText('46%');
@@ -241,6 +244,8 @@ test.describe('the plan of record — Run 3', () => {
   test("YEAR — the Advisor tab shows THIS MONTH's card, no Pay / Skip; its log plans the plan's month; its link opens the Decision face", async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-10-12T12:00:00'));
     await hermetic(page);
+    // a full-mode tab: full mode is a computer's (BL67) — under 1200 px, where the hub opens on its grid (BL46)
+    await page.setViewportSize({ width: 1100, height: 900 });
     await page.addInitScript(seedOf(`simpleMode: false, activeTab: 'advisor', advisorStartDate: '2026-10-01', ${LOAN}`));
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Advisor', exact: true }), 'YEAR on the Advisor tab').toBeVisible({ timeout: 15_000 });
@@ -286,7 +291,7 @@ test.describe('the plan of record — Run 3', () => {
 
     await page.getByRole('button', { name: LINK }).click();
     await expect(moveCard(page).getByText(PLAN_LINE), 'PATHS the Decision face').toBeVisible({ timeout: 15_000 });
-    await headerBack(page).click();
+    await journal(page).click();   // the header's Journal: back on THIS MONTH, the view it was on (BL67)
     await expect(page.getByText(OVER), 'PATHS back on THIS MONTH').toBeVisible();
 
     // The nav's Almanac button opens the hub on the grid (BL45) — the link's face is forgotten once the hub is left.
@@ -420,6 +425,7 @@ test.describe('the plan of record — Run 4', () => {
   test('CONSOLE — with a Coinbase loan the Emergency Console runs, whatever the old strategy (it never was LTV-triggered here)', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-10-12T12:00:00'));
     await hermetic4(page);
+    await page.setViewportSize({ width: 1280, height: 900 });   // a full-mode tab: full mode is a computer's (BL67)
     await page.addInitScript(seedOf(`simpleMode: false, activeTab: 'liqsim', advisorStartDate: '2026-10-01', ${LOAN}`));
     await page.goto('/');
     await expect(page.getByText('50.0% CB LTV', { exact: true }), 'CONSOLE the console\'s stage').toBeVisible({ timeout: 15_000 });
@@ -430,6 +436,7 @@ test.describe('the plan of record — Run 4', () => {
   test('NO LOAN — with the Coinbase loan switched off, the Emergency tab gives way to the first tab, never an empty page', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-10-12T12:00:00'));
     await hermetic4(page);
+    await page.setViewportSize({ width: 1280, height: 900 });   // a full-mode tab: full mode is a computer's (BL67)
     await page.addInitScript(seedOf(`simpleMode: false, activeTab: 'liqsim', advisorStartDate: '2026-10-01', hasCbLoan: false`));
     await page.goto('/');
     await expect(page.locator('[data-active-tab="living"]'), 'NO LOAN the first tab').toBeVisible({ timeout: 15_000 });
@@ -440,6 +447,7 @@ test.describe('the plan of record — Run 4', () => {
   test('CBTAB — the CB Loan tab: its crash day is the console\'s, at the trigger, one tap away; no projection', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-10-12T12:00:00'));
     await hermetic4(page);
+    await page.setViewportSize({ width: 1280, height: 900 });   // a full-mode tab: full mode is a computer's (BL67)
     await page.addInitScript(seedOf(`simpleMode: false, activeTab: 'coinbase', advisorStartDate: '2026-10-01', ${LOAN}`));
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'On a crash day' }), 'CBTAB the card').toBeVisible({ timeout: 15_000 });

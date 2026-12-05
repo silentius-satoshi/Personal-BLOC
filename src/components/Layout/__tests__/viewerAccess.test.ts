@@ -61,24 +61,29 @@ describe('⭐ the wiring (read off AppShell)', () => {
     // Three mounts of the home: the owner's Dashboard (its own nav — no bar, no way in of the viewer's), the viewer's
     // branch and the under-layer — and the way in on those two only, trusted only.
     expect(SHELL.match(/<ViewerHomeView\b/g), 'HOME premise: three mounts').toHaveLength(3);
-    // The owner's journal keeps its own way in (Daily, THIS MONTH) — inside renderOwnerJournal, which a viewer never gets.
-    // BL50 — and his preview's: AppShell hands it to ViewerPreview, which passes it on for a trusted preview only (BAR).
+    // The owner's own way in is his header's (BL67: OwnerHeader, drawn on the owner's pages alone — ownerHeaderHere, never a
+    // viewer's or his preview's). BL50 — and his preview's: AppShell hands it to ViewerPreview, which passes it on for a
+    // trusted preview only (BAR).
     const ungated = SHELL.split('\n').filter((l) => l.includes('onOpenAlmanac={goAlmanac}')).map((l) => l.trim().split(' ')[0]);
-    expect(ungated, 'HOME the plain way in is the owner journal\'s and his preview\'s').toEqual(['<DailyModeView', '<SimpleModeView', 'onOpenAlmanac={goAlmanac}']);
+    expect(ungated, 'HOME the plain way in is his preview\'s').toEqual(['onOpenAlmanac={goAlmanac}']);
+    expect(SHELL, 'HOME the header\'s, the owner\'s alone').toContain("onAlmanac={() => { if (activeTab !== 'almanac') goAlmanac(); else if (almanacTitleLink) almanacTitleLink(); }}");
+    expect(SHELL, 'HOME the header\'s gate').toContain('const ownerHeaderHere = !viewerMode && !previewing;');
     expect(SHELL, 'HOME the preview\'s, in renderPreview').toMatch(
       /const renderPreview = \(\) => \(\s*<ViewerPreview trusted=\{previewActualTrusted\} override=\{previewOverride\} setOverride=\{setPreviewOverride\}\s*onOpenAlmanac=\{goAlmanac\} \/>/);
     expect(SHELL.match(/ownerNav=\{/g), 'HOME the Dashboard\'s own nav, once').toHaveLength(1);
     expect(SHELL, 'HOME the under-layer is the home').toMatch(
-      /const renderSimpleUnder = \(\) =>\s*viewerMode\s*\? <ViewerHomeView onOpenSettings=\{goSettings\} onOpenAlmanac=\{viewerTrusted \? goAlmanac : undefined\} \/>/);
-    expect(SHELL, 'HOME the owner\'s under-layer: his preview while it lasts (BL50), else his journal').toMatch(
-      /onOpenAlmanac=\{viewerTrusted \? goAlmanac : undefined\} \/>\s*: previewing \? renderPreview\(\) : renderOwnerJournal\(\);/);
+      /const renderSimpleUnder = \(to: StoreState\['previousTab'\]\) =>\s*ownerHeaderHere && to === 'almanac' \? null\s*: viewerMode\s*\? <ViewerHomeView onOpenSettings=\{goSettings\} onOpenAlmanac=\{viewerTrusted \? goAlmanac : undefined\} \/>/);
+    // v1.1 (Claude Code's m2) — the plain under-layer is the owner's alone: a viewer's and the preview's as before
+    expect(SHELL, 'HOME the plain under-layer, the owner\'s alone').toContain("ownerHeaderHere && to === 'almanac' ? null");
+    expect(SHELL, 'HOME the owner\'s under-layer: his preview while it lasts (BL50), else his Engine when the way back is it (BL67), else his journal').toMatch(
+      /onOpenAlmanac=\{viewerTrusted \? goAlmanac : undefined\} \/>\s*: previewing \? renderPreview\(\) : to === 'engine' \? renderEnginePage\(\) : renderOwnerJournal\(\);/);
   });
 
   it('⭐ PAGES — a viewer\'s Settings and Almanac are simple mode\'s pages whatever the owner\'s layout; the Almanac only where it opens', () => {
-    expect(SHELL, 'PAGES Settings').toContain("(simpleMode || viewerMode) && activeTab === 'settings' ? (");
-    expect(SHELL, 'PAGES the Almanac').toContain("(simpleMode || viewerMode) && activeTab === 'almanac' && almanacOpen && previewing !== 'safe' ? (");
+    expect(SHELL, 'PAGES Settings').toContain("(simpleHere || viewerMode) && activeTab === 'settings' ? (");
+    expect(SHELL, 'PAGES the Almanac').toContain("(simpleHere || viewerMode) && activeTab === 'almanac' && almanacOpen && previewing !== 'safe' ? (");
     const shell = SHELL.indexOf('<div className={styles.shell} data-active-tab={activeTab}>');
-    const pages = SHELL.indexOf("(simpleMode || viewerMode) && activeTab === 'almanac' && almanacOpen && previewing !== 'safe' ? (");
+    const pages = SHELL.indexOf("(simpleHere || viewerMode) && activeTab === 'almanac' && almanacOpen && previewing !== 'safe' ? (");
     expect(pages > 0 && shell > pages, 'PAGES before the full-mode shell').toBe(true);
   });
 
@@ -112,7 +117,7 @@ describe('⭐ the preview (BL50)', () => {
     expect(SHELL, 'PREVIEW WIRING the choice, kept here').toContain('const [previewOverride, setPreviewOverride] = useState<boolean | null>(null);');
     expect(SHELL, 'PREVIEW WIRING the tier: his choice, else the roster\'s — as the preview draws it').toContain(
       'const previewTrusted = previewOverride ?? previewActualTrusted;');
-    expect(SHELL, 'PREVIEW WIRING the tier').toContain('const previewing = previewTier({ viewerMode, viewerPreview, simpleMode, previewTrusted });');
+    expect(SHELL, 'PREVIEW WIRING the tier — on simple mode as drawn (BL67)').toContain('const previewing = previewTier({ viewerMode, viewerPreview, simpleMode: simpleHere, previewTrusted });');
     expect(SHELL, 'PREVIEW WIRING the choice ends with the preview').toContain(
       'useEffect(() => { if (!viewerPreview) setPreviewOverride(null); }, [viewerPreview]);');
     expect(SHELL, 'PREVIEW WIRING a safe preview leaves the Almanac, and a way back that names it').toMatch(
@@ -142,8 +147,8 @@ describe('⭐ the home bar (ViewerHomeView)', () => {
     expect(HOME, 'BAR in order').toMatch(
       /aria-current="page">\s*Home\s*<\/button>\s*\{onOpenAlmanac && \(\s*<button className=\{styles\.navBtn\} onClick=\{onOpenAlmanac\}>\s*Almanac\s*<\/button>\s*\)\}\s*<button className=\{styles\.navBtn\} onClick=\{onOpenSettings\} disabled=\{preview\}>\s*Settings/);
     expect(HOME, 'BAR the bar\'s own gate: never the Dashboard\'s (BL50 — the preview\'s too)').toContain('{!ownerNav && (');
-    expect(HOME, 'BAR the ⚙, drawn in the preview too, inert there').toMatch(
-      /ownerNav \? \(\s*ownerNav\s*\) : \(\s*<button className=\{styles\.iconBtn\} onClick=\{onOpenSettings\} disabled=\{preview\} aria-label="Settings">/);
+    expect(HOME, 'BAR the ⚙, drawn in the preview too, inert there; the owner\'s Dashboard draws his header in place of the bar (BL67)').toMatch(
+      /\{ownerNav \? \(\s*ownerNav\s*\) : \(\s*<header className=\{styles\.appbar\}>[\s\S]*?<button className=\{styles\.iconBtn\} onClick=\{onOpenSettings\} disabled=\{preview\} aria-label="Settings">/);
     const css = read('src/components/Viewer/ViewerHomeView.module.css');
     expect(css, 'BAR inert, and looks it').toContain('.iconBtn:disabled, .navBtn:disabled { opacity: 0.45; cursor: default; }');
     // The preview hands the way in for a trusted preview alone — its "Almanac" opens the hub as he reads it.

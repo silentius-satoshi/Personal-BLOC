@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from '../../store/useStore';
 import { getCurrentStrategyMonth, getNdpStatus } from '../../simulation/runAdvisor';
 import { usePlanMonth } from '../Almanac/usePlanMonth';
@@ -22,7 +22,8 @@ import { Snackbar } from '../ui/Snackbar';
 import { ReviewSheet } from './ReviewSheet';
 import type { SheetType } from './eventSheetModel';
 import { ViewToggle } from '../Layout/ViewToggle';
-import { HeaderNavCluster } from '../Layout/HeaderNavCluster';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
+import { COMPUTER_MQ } from '../Layout/ownerPages';
 import { BackupNagCard } from '../Entry/BackupNagCard';
 import { usePlanMissing } from '../../hooks/usePlanLoad';
 import { fmtUSDCents, todayLocalISO, toLocalISO, fmtLtvPct, shownUsd } from '../../utils/format';
@@ -31,8 +32,8 @@ import type { DayEvent } from '../../simulation/types';
 import styles from './DailyModeView.module.css';
 
 interface DailyModeViewProps {
-  onOpenSettings: () => void;
-  onOpenAlmanac:  () => void;
+  /** The owner's header (BL67 — OwnerHeader, the Journal's page marked): AppShell's, as for every owner page. */
+  header: ReactNode;
   simpleView: 'dashboard' | 'monthly' | 'daily';
   setSimpleView: (v: 'dashboard' | 'monthly' | 'daily') => void;
 }
@@ -80,7 +81,8 @@ function eventTone(kind: DayEvent['kind']): { dot: string; ring: boolean; amt: s
  * mode-toggle-preview.html (layered surfaces, divided trio, two-part activity card [aggregate streams + per-event log],
  * terminal playbook plan card).
  */
-export function DailyModeView({ onOpenSettings, onOpenAlmanac, simpleView, setSimpleView }: DailyModeViewProps) {
+export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeViewProps) {
+  const computer = useMediaQuery(COMPUTER_MQ);   // full mode is a computer's (BL67): its link shows there alone
   const btcPrice   = useStore((s) => s.btcPrice);
   const blocApr    = useStore((s) => s.blocApr);
   const creditLine = useStore((s) => s.creditLine);
@@ -219,20 +221,8 @@ export function DailyModeView({ onOpenSettings, onOpenAlmanac, simpleView, setSi
     <div className={styles.root}>
       <div className={styles.content}>
 
-        <div className={styles.appbar}>
-          <div className={styles.brand}>
-            <span className={styles.brandMark}>₿</span>
-            <span className={styles.brandName}>Personal ₿LOC</span>
-          </div>
-          <HeaderNavCluster
-            active="journal"
-            onDashboard={() => setSimpleView('dashboard')}
-            onJournal={() => setSimpleView('daily')}
-            onFullMode={() => setSimpleMode(false)}
-            onAlmanac={onOpenAlmanac}
-            onSettings={onOpenSettings}
-          />
-        </div>
+        {/* BL67 — the owner's header (OwnerHeader): AppShell draws it, the Journal its page. */}
+        {header}
 
         {/* R2c-5 — the backup nag also rides the Journal (an owner who lives here would never see the dashboard
             one). Self-gating + owner-only twice over: this surface is the !viewerMode branch of AppShell's
@@ -486,9 +476,11 @@ export function DailyModeView({ onOpenSettings, onOpenAlmanac, simpleView, setSi
 
         </div>
 
-        <button className={styles.fullAppLink} onClick={() => setSimpleMode(false)}>
-          Full App →
-        </button>
+        {computer && (
+          <button className={styles.fullAppLink} onClick={() => setSimpleMode(false)}>
+            Full App →
+          </button>
+        )}
 
       </div>
 

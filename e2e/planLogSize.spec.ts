@@ -36,6 +36,7 @@ async function persisted(page: Page): Promise<{ income: unknown; incomeEvents: {
 
 test.describe('5a — the plan log size', () => {
   test("DRAG — a 1-second drag of the income slider leaves one income event, at the slider's value", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });   // full mode's sidebar: full mode is a computer's (BL67)
     await page.route(/api\.coinbase\.com\/v2\/prices/, (r) => r.abort());
     await page.route(/blockchain\.info/, (r) => r.fulfill({ contentType: 'application/json', body: HISTORY }));
     await page.addInitScript(FULL_MODE_SEED);

@@ -25,6 +25,9 @@ const grid = (page: Page) => page.getByRole('navigation', { name: 'Faces' });
 /** The nav's Dashboard icon, current on the Dashboard; the Journal's Daily and Monthly tabs. */
 const dashboard = (page: Page) => page.getByRole('button', { name: 'Dashboard', exact: true });
 const tab = (page: Page, name: 'Daily' | 'Monthly') => page.getByRole('tab', { name });
+/** BL67 — the owner's Almanac has no "←" row: the owner's header's pages are its way out. */
+const anyBack = (page: Page) => page.getByRole('button', { name: /^← / });
+const page$ = (page: Page, name: 'Dashboard' | 'Journal') => page.locator('[data-owner-header]').getByLabel(name, { exact: true });
 
 /**
  * Full mode's way to Settings from inside the Almanac — the Almanac by Tools, Settings by the brand menu, so
@@ -42,7 +45,7 @@ async function settingsFromInsideTheAlmanac(page: Page): Promise<void> {
 }
 
 test.describe('the header\'s way out, named (BL47)', () => {
-  test('⭐ DASH — from the Dashboard: "← Dashboard" in Settings and in the Almanac, on the grid and on a face; a tap opens the Dashboard', async ({ page }) => {
+  test('⭐ DASH — from the Dashboard: "← Dashboard" in Settings; the Almanac, on the grid and on a face, leaves by the header\'s Dashboard (BL67)', async ({ page }) => {
     await page.addInitScript(seed(true, 'dashboard'));
     await page.goto('/');
     await expect(dashboard(page), 'DASH the Dashboard').toHaveAttribute('aria-current', 'page', { timeout: 15_000 });
@@ -51,15 +54,16 @@ test.describe('the header\'s way out, named (BL47)', () => {
     await back(page, 'Dashboard').click();
     await expect(dashboard(page), 'DASH Settings → the Dashboard').toHaveAttribute('aria-current', 'page');
     await page.getByLabel('Almanac').click();
-    await expect(back(page, 'Dashboard'), 'DASH the grid').toBeVisible();
+    await expect(grid(page), 'DASH the grid').toBeVisible();
+    await expect(anyBack(page), 'DASH the grid: no "←" row').toHaveCount(0);
     await openAlmanacFace(page, 'Halving Clock');
     await expect(page.getByText('Next halving'), 'DASH a face').toBeVisible();
-    await expect(back(page, 'Dashboard'), 'DASH on a face').toBeVisible();
-    await back(page, 'Dashboard').click();
+    await expect(anyBack(page), 'DASH on a face: no "←" row').toHaveCount(0);
+    await page$(page, 'Dashboard').click();
     await expect(dashboard(page), 'DASH the Almanac → the Dashboard').toHaveAttribute('aria-current', 'page');
   });
 
-  test('⭐ JOURNAL — from the Journal\'s Daily tab: "← Journal" in Settings and in the Almanac; a tap opens Daily', async ({ page }) => {
+  test('⭐ JOURNAL — from the Journal\'s Daily tab: "← Journal" in Settings; the Almanac leaves by the header\'s Journal, to Daily (BL67)', async ({ page }) => {
     await page.addInitScript(seed(true, 'daily'));
     await page.goto('/');
     await expect(tab(page, 'Daily'), 'JOURNAL Daily').toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
@@ -68,11 +72,10 @@ test.describe('the header\'s way out, named (BL47)', () => {
     await back(page, 'Journal').click();
     await expect(tab(page, 'Daily'), 'JOURNAL Settings → Daily').toHaveAttribute('aria-selected', 'true');
     await page.getByLabel('Almanac').click();
-    await expect(back(page, 'Journal'), 'JOURNAL the grid').toBeVisible();
+    await expect(anyBack(page), 'JOURNAL the grid: no "←" row').toHaveCount(0);
     await openAlmanacFace(page, 'Halving Clock');
     await expect(page.getByText('Next halving'), 'JOURNAL a face').toBeVisible();
-    await expect(back(page, 'Journal'), 'JOURNAL on a face').toBeVisible();
-    await back(page, 'Journal').click();
+    await page$(page, 'Journal').click();
     await expect(tab(page, 'Daily'), 'JOURNAL the Almanac → Daily').toHaveAttribute('aria-selected', 'true');
   });
 
@@ -85,29 +88,31 @@ test.describe('the header\'s way out, named (BL47)', () => {
     await back(page, 'Journal').click();
     await expect(tab(page, 'Monthly'), 'MONTH Settings → THIS MONTH').toHaveAttribute('aria-selected', 'true');
     await page.getByLabel('Almanac').click();
-    await expect(back(page, 'Journal'), 'MONTH the Almanac').toBeVisible();
-    await back(page, 'Journal').click();
+    await expect(anyBack(page), 'MONTH the Almanac: no "←" row').toHaveCount(0);
+    // the header's Journal opens the view it was on — THIS MONTH, one tap (BL67)
+    await page$(page, 'Journal').click();
     await expect(tab(page, 'Monthly'), 'MONTH the Almanac → THIS MONTH').toHaveAttribute('aria-selected', 'true');
   });
 
-  test('⭐ NOWHERE — Settings opened inside the Almanac says "← Almanac"; the Almanac then leaves to the journal, never to itself — by its "←" and by its swipe from the grid', async ({ page }) => {
+  test('⭐ NOWHERE — Settings opened inside the Almanac says "← Almanac"; the Almanac then leaves to the journal, never to itself — by the header and by its swipe from the grid', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });   // full mode's Tools and brand menu: full mode is a computer's (BL67)
     await page.addInitScript(seed(false, 'daily'));
     await page.goto('/');
     await settingsFromInsideTheAlmanac(page);
     await expect(back(page, 'Almanac'), 'NOWHERE Settings names the Almanac').toBeVisible();
     await back(page, 'Almanac').click();
     await expect(grid(page), 'NOWHERE back in the Almanac').toBeVisible();
-    await expect(back(page, 'Journal'), 'NOWHERE the Almanac never names itself').toBeVisible();
-    await back(page, 'Journal').click();
-    await expect(page.getByLabel('Log an event'), 'NOWHERE the button leaves').toBeVisible();
-    await expect(grid(page), 'NOWHERE the button leaves the Almanac').toHaveCount(0);
+    await expect(anyBack(page), 'NOWHERE the Almanac never names itself: no "←" row').toHaveCount(0);
+    await page$(page, 'Journal').click();
+    await expect(page.getByLabel('Log an event'), 'NOWHERE the header leaves').toBeVisible();
+    await expect(grid(page), 'NOWHERE the header leaves the Almanac').toHaveCount(0);
     // Once more, and out by the swipe from the grid. While the swipe animates, its under-layer shows the journal, so the
     // proof it left is the Almanac gone — not the journal shown.
     await page.getByLabel('Switch to full app').click();
     await settingsFromInsideTheAlmanac(page);
     await back(page, 'Almanac').click();
     await expect(grid(page)).toBeVisible();
-    await mouseDragX(page, 8, page.viewportSize()!.height / 2, 234);
+    await mouseDragX(page, 8, page.viewportSize()!.height / 2, Math.round(page.viewportSize()!.width * 0.6));   // 60% of the window, as a phone's 234 px of 390
     await expect(grid(page), 'NOWHERE the swipe leaves the Almanac').toHaveCount(0);
     await expect(page.getByLabel('Log an event'), 'NOWHERE the swipe leaves').toBeVisible();
   });
@@ -117,15 +122,17 @@ test.describe('the header\'s way out, named (BL47)', () => {
     await page.goto('/');
     await expect(tab(page, 'Daily'), 'HIDDEN simple mode opens the journal').toHaveAttribute('aria-selected', 'true', { timeout: 15_000 });
     await page.getByLabel('Almanac').click();
-    await expect(back(page, 'Journal'), 'HIDDEN the Almanac').toBeVisible();
-    await back(page, 'Journal').click();
+    await expect(grid(page), 'HIDDEN the Almanac').toBeVisible();
+    await page$(page, 'Journal').click();
     await expect(tab(page, 'Daily'), 'HIDDEN the Almanac → Daily').toHaveAttribute('aria-selected', 'true');
     await expect(grid(page), 'HIDDEN the Almanac left').toHaveCount(0);
     await page.getByLabel('Settings').click();
     await expect(back(page, 'Journal'), 'HIDDEN Settings').toBeVisible();
     await back(page, 'Journal').click();
     await expect(tab(page, 'Daily'), 'HIDDEN Settings → Daily').toHaveAttribute('aria-selected', 'true');
-    // Full mode keeps its guard: a hidden tab never stays open there — the first one shown is the Almanac.
+    // Full mode keeps its guard: a hidden tab never stays open there — the first one shown is the Almanac. Full mode is a
+    // computer's (BL67).
+    await page.setViewportSize({ width: 1280, height: 900 });
     await page.getByLabel('Switch to full app').click();
     await expect(grid(page), 'HIDDEN full mode opens the first tab shown').toBeVisible({ timeout: 15_000 });
   });

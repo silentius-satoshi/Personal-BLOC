@@ -25,7 +25,8 @@ for (const width of [390, 1280]) {
   test.describe(`⭐ PAGE TOP at ${width} px`, () => {
     test.use({ viewport: { width, height: 600 }, isMobile: width < 1000 });
 
-    test(`⭐ PAGE TOP ${width} — full mode's "Switch to simple view" opens the Dashboard at its top`, async ({ page }) => {
+    // Full mode is a computer's (BL67): a phone never opens it, so its way out is a computer's alone.
+    if (width >= 1024) test(`⭐ PAGE TOP ${width} — full mode's "Switch to simple view" opens the Dashboard at its top`, async ({ page }) => {
       await page.route(/api\.coinbase\.com\/v2\/prices/, (r) => r.abort());
       await page.addInitScript(FULL_MODE);
       await page.goto('/');

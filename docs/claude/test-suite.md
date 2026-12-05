@@ -3007,6 +3007,56 @@ goes red.)
     snippets). `engine.spec.ts` ⭐ TRIED opens the Almanac after its reload, as `futures.spec.ts` does: it had passed
     through the old guard 1.6 fixed (`openAlmanacFace` read the journal's "Almanac" as the hub, and clicked it).
 
+- **The v2 look — the owner's header and the Engine page (BL67 item 2, BL68; 2026-11-26)** (spec `pbloc-spec-v2-look-v1`;
+  Standard; no store change):
+  - `Layout/__tests__/ownerHeader.test.ts` (new): ⭐ FULL MODE (`fullModeShown` over all eight combinations, one shown;
+    the computer is the dock's `WIDE`), ⭐ JOURNAL TAB, ⭐ BAR (four pages in v2's order — the growth invariant —, the
+    brand, Settings last, the theme on the root), ⭐ BACKUP DOT (read in the header, said in its label), ⭐ FULL MODE
+    ICON (from 1024 px; the journal's "Full App →" a computer's), ⭐ NEVER FIXED, ⭐ EVERY PAGE (six places draw the
+    header — the Dashboard, Daily, Monthly, the Engine, Settings, the Almanac —, gated `ownerHeaderHere`; the old
+    cluster gone; AppShell alone draws it), ⭐ SCREEN (no effect writes `simpleMode`; the icon alone writes it), ⭐ WAYS.
+  - `Engine/__tests__/engineWiring.test.ts`: ⭐ THEME (new — `ENGINE_THEME` is v2's palette exactly; every token the
+    Engine's CSS, the header's and the canvas read is the theme's, or the app's same value, or a venue's; no venue token;
+    no hex repeats an app token; two roots import it; no font or colour of the CSS's own); ⭐ TOKENS re-worded (two
+    files write a colour); ⭐ PAGE replaces ⭐ HUB (the Engine's branch, the owner's alone; no tile, face or icon; the
+    tab never persisted); ⭐ STAGE (the card's width), ⭐ PLATE (+ FIT: one line, no ellipsis, measured then fitted),
+    ⭐ PHONE PARTS (+ the try row), ⭐ ONE SOURCE (+ the month's logged, THIS MONTH's "paid").
+  - `Engine/__tests__/engineView.test.ts`: ⭐ STATUS replaces ⭐ HEADLINE (the Dashboard's level in the pill — Fair past
+    the trigger, Poor at or under the liquidation price — v2's words; no loan, nothing owed, no coins); ⭐ MONTH (v2's
+    words, the 50¢ thresholds, the red line only with one, an empty bar never NaN); ⭐ FIT (`fitFontPx`).
+  - The Engine leaves the grid: `almanacGrid.test.ts` (thirteen faces, Decision first, FIRE the owner's only),
+    `decisionWiring.test.ts`, `fireWiring.test.ts` (⭐ THIRTEEN), `viewerAlmanacWiring.test.ts` (THIS MONTH's breaker
+    cache no longer reachable from the hub). AppShell's pins follow `simpleHere`: `backPlace.test.ts`,
+    `viewerAccess.test.ts`, `planEdgesWiring.test.ts`, `planYearWiring.test.ts`, `pageTop.test.ts`.
+  - e2e: `v2Look.spec.ts` (new): ⭐ EVERY PAGE (the header and the backup dot on every owner page, its page marked), ⭐ FULL
+    MODE (a phone opens simple mode and writes nothing; from 1024 px the setting holds), ⭐ ENGINE PAGE (no tile; "←
+    Engine"), ⭐ ‹ ALMANAC, ⭐ FIT (one line, never cut, at 320–430 px), ⭐ THEME (v2's font and green on the page and the
+    bar alone; Coinbase the app's blue), ⭐ MONTH (the pipes' figures; THIS MONTH's "$200.00 paid" logged so far).
+    `engine.spec.ts` opens the Engine by the header and reads the status; its try row by a key (out of sight on a
+    phone); its colours v2's. Full mode's tests run at 1280 px (full mode is a computer's); the halves that drove full
+    mode on a phone are gone (that state no longer exists).
+  - **v1.1 (2026-11-26, after Claude Code's check on the owner's Mac — C1, M1, M2, m1–m7, the owner's calls D5, D7, D9,
+    D11):** `engineView.test.ts` ⭐ FIT LOOP (new — `fitFontLoop` measures again until the line fits: a width in
+    proportion takes one step; Apple's, `8·px + 180` — 276 px at 12 px in 274, as the owner's Mac measured at 320 px —
+    takes two more, and one step alone leaves it over (the premise); a line that never fits stops at `FIT_FLOOR_PX`,
+    each step a tenth smaller; no width, as styled). Mutation: the loop cut to one step → red. ⭐ MONTH + the month named
+    "Month 3 of 12" (`monthOf`) and `monthInLabel` (the fee named). `engineWiring.test.ts` ⭐ PLATE (the loop wired,
+    each size measured; never one step alone), ⭐ WHOLE (new — no line limit, no ellipsis in the Engine's or the
+    header's CSS), ⭐ ONE SOURCE (the month and its name). `ownerHeader.test.ts` ⭐ FULL MODE (`simpleAsDrawn`, THE rule
+    — `fullModeShown`, which nothing drew by, is gone: m5), ⭐ SCREEN (AppShell asks `useSimpleHere`), ⭐ ONE RULE (new —
+    no component reads the synced `simpleMode` but the hook; Sharing and Settings ask it), ⭐ MONTHLY MODE (new — on a
+    phone on, no tap, says why), ⭐ ONE WIDTH (new — the computer's one bar), ⭐ WAYS (Settings' button on a subpage →
+    its list; the owner's swipe to the Almanac plain). `sharingPreview.test.tsx` ⭐ PREVIEW ON A PHONE (new — the
+    screen mocked: a phone with full mode set on the computer has the button). `Settings/__tests__/ndpField.test.ts`
+    (new) ⭐ NDP. `viewerAccess.test.ts` ⭐ HOME (the plain under-layer, the owner's alone).
+  - e2e v1.1: ⭐ FIT runs at a FIXED clock — at noon and at 10:58:58 PM, a test each (12:xx PM cut the line on the
+    owner's Mac while 11:59 AM fitted; `live()` read the real clock) — from 280 px, on invented round ends ($80.0K to
+    $90.0K); the fit cut to one step is red on Apple's font alone (Linux's fonts scale evenly: the unit FIT LOOP is the
+    sandbox's red). ⭐ MONTH on a plan started the 15th (month 3; the calendar's November holds a month-2 payment the
+    figures leave out). New: ⭐ STATUS WHOLE (320 px, a price tried), ⭐ SETTINGS LIST, ⭐ SWIPE TO THE ALMANAC (premise:
+    from the journal the journal shows), ⭐ ONE WIDTH (1440 and 1100 px), ⭐ ON A PHONE, SETTINGS SAYS WHAT THE PHONE
+    DRAWS, ⭐ NDP.
+
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 
 ---

@@ -310,7 +310,7 @@ cleanup. Additive UI + one transient store field; the gate plumbing / ceremony i
 
 | Rung | Surface | Condition | Copy / action |
 |---|---|---|---|
-| **1 — Badge** (ambient) | Amber `.badgeDot` on the Settings ⚙: simple-mode `HeaderNavCluster` (all 3 instances — the cluster reads the gate directly) AND full-mode `BrandingDropdown` trigger (the ⚙ item lives in a collapsed portal → the dot rides the always-visible `.brandingBtn`). **R2c-5 extends this into a BREADCRUMB CHAIN** — see below | gate unsatisfied | decoration only (5-icon invariant holds) |
+| **1 — Badge** (ambient) | Amber `.badgeDot` on Settings: the owner's header, `OwnerHeader` (every owner page since BL67 — the header reads the gate directly) AND full-mode `BrandingDropdown` trigger (the ⚙ item lives in a collapsed portal → the dot rides the always-visible `.brandingBtn`). **R2c-5 extends this into a BREADCRUMB CHAIN** — see below | gate unsatisfied | decoration only (5-icon invariant holds) |
 | **2 — Nag** (active) | `BackupNagCard` (`components/Entry/`) on **FOUR surfaces**: `ViewerHomeView`'s `notice` slot (dashboard), standalone on **both journal surfaces** (`DailyModeView` + `SimpleModeView`, post-header slot before `<ViewToggle>`), and at the **top of the Settings menu** (outside `.settingsMenu`, menu-only) | `keyProvenance === 'generated'` && `!gate` && `!backupNagDismissed` — ⚠ **R2c-5b: fires PRE-LOG**, the data condition is gone | **"Your plan's key isn't backed up yet."** / "Save your Recovery Key so you never lose access to this plan — it takes a minute." + **Save it now** (opens the ceremony) + **Dismiss** (`dismissBackupNag()`, session-transient, shared across all four) |
 | **3 — Hard gate** | `BackupGateInterstitial` (`components/Settings/`) replaces the Sharing + Network page bodies | gate unsatisfied | "Save your Recovery Key first" / "Sharing your plan and syncing to relays create copies only your key can open. Prove you've saved it, then this unlocks." + **Save my Recovery Key** + ghost **← Back** |
 
@@ -332,7 +332,7 @@ cleanup. Additive UI + one transient store field; the gate plumbing / ceremony i
   1's dot used to light with no trail; now a skipper is led all the way into the ceremony. **R2c-5b escalates
   the treatment down the chain** — an 8px dot is an *ambient* idiom (right on the nav ⚙, where there's no room
   for more) but reads as a mystery pixel on a row or a CTA:
-  - **Nav ⚙** — the amber `.badgeDot` (`HeaderNavCluster` + `BrandingDropdown`), unchanged.
+  - **Nav ⚙** — the amber `.badgeDot` (`OwnerHeader` since BL67 — `HeaderNavCluster` before — + `BrandingDropdown`), unchanged.
   - **Identity row** — `SettingsRow`'s additive `alert?: boolean` (default false → every other row
     byte-identical) now applies `.settingsRowAlert`: amber border + amber-tinted bg + a left accent via
     **`box-shadow: inset 3px 0`, NOT `border-left`** (no layout shift). The R2c-5 `.rowBadgeDot` is deleted —

@@ -7,9 +7,10 @@ import { cycleLegView } from '../../Almanac/cycleClockView';
 import { fmtUSD } from '../../../utils/format';
 import { engineScene, type EngineFacts } from '../engineScene';
 import {
-  LEVEL_WORD, PART_NAMES, PART_ORDER, PLATE_ASSET, PLATE_DAY, PLATE_LABEL, PLATE_SOURCE, TAPE_READ_NOTE, TRIED_NOTE,
-  atSupportNote, atSupportText, btc2, btcText, bufferPctText, engineAria, engineHeadline, liqFooter, liqShift, partCard,
-  plateView, platePill, readoutPrice, readoutTime, sparkPoints, tapePriceText, tapeTitle, tickDelta, turnDate, usdK,
+  LEVEL_WORD, MONTH_TITLE, PART_NAMES, PART_ORDER, PLATE_ASSET, PLATE_DAY, PLATE_LABEL, PLATE_SOURCE, TAPE_READ_NOTE, TRIED_NOTE,
+  atSupportNote, atSupportText, btc2, btcText, bufferPctText, engineAria, engineStatus, FIT_FLOOR_PX, fitFontLoop, fitFontPx, liqFooter, liqShift, partCard,
+  monthInLabel, monthOf, monthStroke, plateView, platePill, readoutPrice, readoutTime, sparkPoints, statusText, tapePriceText, tapeTitle,
+  tickDelta, turnDate, usdK,
 } from '../engineView';
 
 /**
@@ -58,22 +59,100 @@ describe('⭐ the Dashboard\'s words', () => {
     expect(cbCard[cbCard.length - 1], 'WORDS the Coinbase card too').toBe(`${cbAtSupportLine(r, fmtUSD)}${CB_MOVE_BRINGS_WITHIN}.`);
   });
 
-  it('⭐ HEADLINE — the buffer to the liquidation price; at a tried price "At this price"; under it, said; no loan, said', () => {
-    expect(engineHeadline(engineScene(facts(), 390, null).card), 'HEADLINE today')
-      .toBe("Today: a 41.8% buffer to Coinbase's liquidation price ($58,140).");
-    expect(engineHeadline(engineScene(facts(), 390, 80_000).card), 'HEADLINE tried')
-      .toBe("At this price: a 27.3% buffer to Coinbase's liquidation price ($58,140).");
-    expect(engineHeadline(engineScene(facts(), 390, 50_000).card), 'HEADLINE under it')
-      .toBe("At this price, bitcoin is at or under Coinbase's liquidation price ($58,140).");
-    expect(engineHeadline(engineScene(facts({ hasCbLoan: false }), 390, null).card), 'HEADLINE no loan')
-      .toBe('No Coinbase loan — Strike holds ₿0.500.');
-    expect(engineHeadline(engineScene(facts({ cbLoanBalance: 0 }), 390, null).card), 'HEADLINE nothing owed')
-      .toBe('Coinbase: nothing owed, so nothing to sell.');
+  it('⭐ STATUS — v2\'s readout in the app\'s figures: the Dashboard\'s level in the pill, the buffer, the line under it; tried, under it, no loan, said (BL68)', () => {
+    const today = engineStatus(engineScene(facts(), 390, null).card);
+    expect(today, 'STATUS today').toEqual({
+      level: 'safe', chip: 'Safe', head: { pre: '', strong: '41.8%', post: ' buffer to the liquidation price' },
+      sub: "Coinbase sells coins to repay the loan only if bitcoin falls below $58,140. The loan is 50.0% of the coins' value; its limit is 86.0%.",
+    });
+    expect(statusText(today), 'STATUS the sentence, whole').toBe('41.8% buffer to the liquidation price');
+    const tried = engineStatus(engineScene(facts(), 390, 80_000).card);
+    expect([tried.chip, tried.head.strong, tried.sub], 'STATUS tried').toEqual(['Safe', '27.3%',
+      "Coinbase sells coins to repay the loan only if bitcoin falls below $58,140. The loan is 62.5% of the coins' value; its limit is 86.0%. This is a price you're trying, not the live one."]);
+    // The level is the Dashboard's (BL68 call 1): past the owner's trigger, Fair. Mutation: the pill on v2's zones → red
+    const watch = engineScene(facts(), 390, 64_000).card;
+    expect([watch.cbLevel, engineStatus(watch).chip, engineStatus(watch).level], 'STATUS the Dashboard\'s level').toEqual(['watch', 'Fair', 'watch']);
+    const under = engineStatus(engineScene(facts(), 390, 50_000).card);
+    expect(under.level, 'STATUS under it: Poor, always').toBe('act');
+    expect(statusText(under), 'STATUS under it').toBe('At $50,000 Coinbase would sell coins to repay the loan.');
+    expect(under.head.strong, 'STATUS the bold part').toBe('would sell coins');
+    expect(under.sub, 'STATUS what it would sell').toMatch(/^That is under the liquidation price of \$58,140\. It would sell up to ₿\d\.\d{3} of the ₿1\.000 behind the loan\. This is a price you're trying, not the live one\.$/);
+    expect(engineStatus(engineScene(facts({ hasCbLoan: false }), 390, null).card), 'STATUS no loan').toEqual({
+      level: null, chip: null, head: { pre: 'There is no Coinbase loan, so nothing can be sold.', strong: '', post: '' },
+      sub: 'With no loan there is no liquidation price. Strike holds ₿0.500.',
+    });
+    expect(statusText(engineStatus(engineScene(facts({ cbLoanBalance: 0 }), 390, null).card)), 'STATUS nothing owed')
+      .toBe('Coinbase: nothing owed, so nothing can be sold.');
     // a debt with no coins held against it is owed, not "nothing" (v1.4). Mutation: the no-coins words gone → red
     const bare = engineScene(facts({ cbCollateralBtc: 0 }), 390, null).card;
-    expect(engineHeadline(bare), 'HEADLINE owed, no coins').toBe('Coinbase: $50,000 owed, with no coins held against it.');
-    expect(partCard('sale', bare).lines, 'HEADLINE its liquidation card').toEqual(['Coinbase: $50,000 owed, with no coins held against it, so there is no liquidation price.']);
-    expect(engineAria(bare), 'HEADLINE the screen reader').toBe('The Engine, right now. Bitcoin $100,000. Coinbase: $50,000 owed, with no coins held against it. This month $3,517 flows into the loans and $540 is paid out.');
+    expect([statusText(engineStatus(bare)), engineStatus(bare).level], 'STATUS owed, no coins').toEqual(['Coinbase: $50,000 owed, with no coins held against it.', null]);
+    expect(partCard('sale', bare).lines, 'STATUS its liquidation card').toEqual(['Coinbase: $50,000 owed, with no coins held against it, so there is no liquidation price.']);
+    expect(engineAria(bare), 'STATUS the screen reader').toBe('The Engine, right now. Bitcoin $100,000. Coinbase: $50,000 owed, with no coins held against it. This month $3,517 flows into the loans and $540 is paid out.');
+  });
+
+  it('⭐ MONTH — v2\'s "One month, one stroke" in the pipes\' figures and THIS MONTH\'s logged "paid": its words, each 50¢ its threshold; the red line only with one (BL68 call 3)', () => {
+    expect(MONTH_TITLE).toBe('One month, one stroke');
+    expect(monthStroke({ inUsd: 3517.2, outUsd: 540, drawnUsd: 2000, feeUsd: 0 }, 250, true), 'MONTH grows').toEqual({
+      inLabel: 'Interest and draws in', inText: '+$3,517', outText: '−$540', loggedText: '$250 logged so far', netText: '+$2,977',
+      pin: (3517.2 / 4057.2) * 100,
+      aria: 'Of everything moving through the loans this month, 87% drips in and 13% flows out.',
+      say: 'More drips in than flows out, so the loans grow and the red line rises a little each month.',
+    });
+    const shrink = monthStroke({ inUsd: 100, outUsd: 600, drawnUsd: 0.4, feeUsd: 0 }, 0, false);
+    expect([shrink.inLabel, shrink.netText, shrink.say], 'MONTH shrinks, no red line').toEqual(['Interest in', '−$500', 'More flows out than drips in, so the loans shrink a little each month.']);
+    expect(monthStroke({ inUsd: 500, outUsd: 500.4, drawnUsd: 0, feeUsd: 0 }, 0, true).say, 'MONTH even').toBe('What drips in and what flows out are about even, so the red line holds still.');
+    expect(monthStroke({ inUsd: 500, outUsd: 500.4, drawnUsd: 0, feeUsd: 0 }, 0, false).say, 'MONTH even, no line').toBe('What drips in and what flows out are about even, so the loans hold still.');
+    const none = monthStroke({ inUsd: 0.4, outUsd: 0.2, drawnUsd: 0, feeUsd: 0 }, 0, true);
+    expect([none.outText, none.netText, none.say], 'MONTH nothing').toEqual(['$0', '$0', 'Nothing is owed, so nothing moves through the loans this month.']);
+    expect(monthStroke({ inUsd: 0, outUsd: 0, drawnUsd: 0, feeUsd: 0 }, 0, true).pin, 'MONTH an empty bar, never NaN').toBe(0);
+    // v1.1 (D9): the strategy month its figures are, named as THIS MONTH's card names it. Mutation: the calendar's month → red
+    expect([monthOf(3), monthOf(12)], 'MONTH the month, named as THIS MONTH names it').toEqual(['Month 3 of 12', 'Month 12 of 12']);
+    // v1.1 (D11): what drips in, named for what it holds — a refinance's fee too. Mutation: the fee unnamed → red
+    expect([
+      monthInLabel({ drawnUsd: 0, feeUsd: 0 }), monthInLabel({ drawnUsd: 2000, feeUsd: 0 }),
+      monthInLabel({ drawnUsd: 0, feeUsd: 120 }), monthInLabel({ drawnUsd: 2000, feeUsd: 120 }),
+      monthInLabel({ drawnUsd: 0.4, feeUsd: 0.4 }),
+    ], 'MONTH IN what drips in, named').toEqual(['Interest in', 'Interest and draws in', 'Interest and fee in', 'Interest, draws and fee in', 'Interest in']);
+    expect(monthStroke({ inUsd: 620, outUsd: 540, drawnUsd: 0, feeUsd: 120 }, 0, true).inLabel, 'MONTH IN the panel\'s label is the rule\'s').toBe('Interest and fee in');
+  });
+
+  it('⭐ FIT — the price line shrinks just enough to fit its width, never more, never at all when it fits (BL68, amended 2026-11-26)', () => {
+    expect(fitFontPx(12, 300, 274), 'FIT shrinks').toBe(10.8);
+    expect(fitFontPx(12, 300, 274) * (300 / 12), 'FIT fits').toBeLessThanOrEqual(274);
+    expect(fitFontPx(12, 274, 274), 'FIT an exact fit is kept').toBe(12);
+    expect(fitFontPx(12, 200, 274), 'FIT room to spare').toBe(12);
+    expect([fitFontPx(12, 0, 274), fitFontPx(12, 300, 0)], 'FIT unmeasured: as styled').toEqual([12, 12]);
+  });
+
+  it('⭐ FIT LOOP — measured again until it fits: a font that loosens as it shrinks still ends inside its width (v1.1, Claude Code\'s C1)', () => {
+    // mutation: the loop cut to one step (fitFontPx's alone) → red at APPLE; the floor or the step's tenth gone → red at FLOOR
+    const counted = (w: (px: number) => number) => { const sizes: number[] = []; return { sizes, widthAt: (px: number) => { sizes.push(px); return w(px); } }; };
+    // a width in proportion to the size: one step is enough, and the loop takes no other
+    const even = counted((px) => px * 25);
+    expect(fitFontLoop(12, even.widthAt, 274), 'FIT LOOP in proportion: one step\'s size').toBe(fitFontPx(12, 300, 274));
+    expect(even.sizes, 'FIT LOOP in proportion: measured at its size, then once more').toEqual([12, 10.8]);
+    // Apple's system font, as measured on the owner's Mac at 320 px (276 wide at 12 px in 274): its width is not its size
+    // times a constant — a part of it does not shrink with the type
+    const apple = (px: number) => 8 * px + 180;
+    expect(apple(12), 'FIT LOOP premise: 2 px over at its size').toBe(276);
+    expect(apple(fitFontPx(12, 276, 274)), 'FIT LOOP premise: one step leaves it over').toBeGreaterThan(274);
+    const a = counted(apple);
+    const px = fitFontLoop(12, a.widthAt, 274);
+    expect(px, 'FIT LOOP APPLE: the size it ends at').toBe(11.6);
+    expect(apple(px), 'FIT LOOP APPLE: inside its width').toBeLessThanOrEqual(274);
+    expect(a.sizes, 'FIT LOOP APPLE: measured at each size it tried').toEqual([12, 11.8, 11.6]);
+    // already fitting: measured once, kept; no width: as styled, unmeasured
+    const fits = counted(() => 200);
+    expect([fitFontLoop(12, fits.widthAt, 274), fits.sizes.length], 'FIT LOOP room to spare').toEqual([12, 1]);
+    const none = counted(() => 300);
+    expect([fitFontLoop(12, none.widthAt, 0), none.sizes.length], 'FIT LOOP no width measured').toEqual([12, 0]);
+    // FLOOR: a line that can never fit stops at the floor, every step at least a tenth smaller — never a loop without end
+    const never = counted(() => 1000);
+    expect(fitFontLoop(12, never.widthAt, 274), 'FIT LOOP FLOOR').toBe(FIT_FLOOR_PX);
+    expect(never.sizes.every((s, i) => i === 0 || s <= never.sizes[i - 1] - 0.1 + 1e-9), 'FIT LOOP FLOOR each step smaller').toBe(true);
+    const slow = counted((px) => (px > 11.95 ? 275 : 274.5));
+    expect(fitFontLoop(12, slow.widthAt, 274), 'FIT LOOP FLOOR a width that barely moves').toBe(FIT_FLOOR_PX);
+    expect(slow.sizes.length, 'FIT LOOP FLOOR bounded').toBeLessThanOrEqual(41);
   });
 
   it('⭐ FORMATS — coins to three places in the cards (two from ₿10), two on the canvas; the prototype\'s short dollars; turns as the Cycle Clock prints them', () => {

@@ -52,6 +52,7 @@ import styles from './SettingsMain.module.css';
 import YourPlanSection from './YourPlanSection';
 import { VenueColorsGroup } from './VenueColorsGroup';
 import { COLD_GROUP_LEAD, COLD_FIELD_LABEL, COLD_HOW, coldAsOfLine } from './coldStorageView';
+import { useSimpleHere } from '../Layout/useSimpleHere';
 
 // Stable empty-array identity so useRelayStatus opens NO probe sockets unless the Network subpage is actually visible
 // (passing a fresh [] each render would re-key the effect; this keeps the join('') dep stable).
@@ -137,6 +138,13 @@ function SortableTabRow({ tab, isVisible, isLastVisible, isToolTab, isMoveable, 
 // Phase 1 navigation shell: the long scroll becomes a section menu (rows) that drills into subpages.
 type SettingsPage = 'menu' | 'identity' | 'sharing' | 'strike' | 'plan' | 'cbloan' | 'customize' | 'network' | 'about' | 'backup';
 
+/** Strike Strategy's non-draw payment field (v1.1, Claude Code's m7): its name and its line. */
+export const NDP_FIELD = 'Last non-draw payment';
+export const NDP_HINT = "Strike needs one payment a year that isn't a draw to keep your line active. Recording it at a month's sign-off stamps today; set the day you paid here.";
+
+/** Customization's Monthly Mode on a phone (v1.1, Claude Code's m1): what it says in place of the switch's line. */
+export const MONTHLY_MODE_ON_A_PHONE = 'A phone always shows Monthly Mode — full mode opens on a computer.';
+
 const SUBPAGE_TITLES: Record<Exclude<SettingsPage, 'menu'>, string> = {
   identity: 'Identity & Security',
   sharing:  'Sharing',
@@ -200,7 +208,9 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
   const setTabOrder         = useStore((s) => s.setTabOrder);
   const toolTabs            = useStore((s) => s.toolTabs);
   const setToolTabs         = useStore((s) => s.setToolTabs);
-  const simpleMode          = useStore((s) => s.simpleMode);
+  // Monthly Mode as drawn on this screen (v1.1, Claude Code's m1): on a phone it is always on — full mode is a computer's —
+  // so the switch shows it on and takes no tap there; the synced setting is the computer's to change.
+  const { simpleHere, computer } = useSimpleHere();
   const setSimpleMode       = useStore((s) => s.setSimpleMode);
   const devMode             = useStore((s) => s.devMode);
   const viewerMode          = useStore((s) => s.viewerMode);   // hide owner-only sections for a read-only viewer
@@ -309,6 +319,8 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
   const blocApr     = useStore((s) => s.blocApr);      const setBlocApr     = useStore((s) => s.setBlocApr);
   const blocMinPaymentSource    = useStore((s) => s.blocMinPaymentSource);
   const setBlocMinPaymentSource = useStore((s) => s.setBlocMinPaymentSource);
+  const ndpLastPaidDate         = useStore((s) => s.ndpLastPaidDate);      // v1.1 (m7) — the sidebar's field, here too
+  const setNdpLastPaidDate      = useStore((s) => s.setNdpLastPaidDate);
   const blocStatementMinimum    = useStore((s) => s.blocStatementMinimum);
   const setBlocStatementMinimum = useStore((s) => s.setBlocStatementMinimum);
   const blocMinPaymentDueDay    = useStore((s) => s.blocMinPaymentDueDay);
@@ -540,10 +552,10 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
           <div className={styles.simpleModeLabel}>
             <span className={styles.simpleModeTitle}>Monthly Mode</span>
             <span className={styles.simpleModeDesc}>
-              Shows only your monthly plan — hides all charts and details
+              {computer ? 'Shows only your monthly plan — hides all charts and details' : MONTHLY_MODE_ON_A_PHONE}
             </span>
           </div>
-          <Toggle value={simpleMode} onChange={setSimpleMode} />
+          <Toggle value={simpleHere} onChange={setSimpleMode} disabled={!computer} />
         </div>
       )}
 
@@ -785,6 +797,32 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
             <NumberInput label="Due day" value={blocMinPaymentDueDay} onChange={setBlocMinPaymentDueDay} min={1} max={28} step={1} save="leave" />
             <span className={styles.fieldHint}>Strike's default is the 15th.</span>
           </div>
+          {/* v1.1 (Claude Code's m7) — the annual non-draw payment's day: the Advisor sidebar's own field, and its home on a
+              phone, which has no sidebar (full mode is a computer's, BL67). Only while minimums roll into the line, as
+              there. A day picked is saved at once, as the strategy start's is; a cleared field writes nothing (Sweep 3) —
+              Clear clears. A month's sign-off that records it still stamps today. */}
+          {blocMinPaymentSource === 'roll' && (
+            <div className={styles.setupFieldGroup}>
+              <span className={styles.setupFieldLabel}>{NDP_FIELD}</span>
+              <div className={styles.ndpRow}>
+                <input
+                  type="date"
+                  className={styles.setupDateInput}
+                  aria-label={NDP_FIELD}
+                  value={ndpLastPaidDate ?? ''}
+                  max={todayLocalISO()}
+                  onChange={(e) => {
+                    const paid = typedISODate(e.target.value);
+                    if (paid !== null) setNdpLastPaidDate(paid);
+                  }}
+                />
+                {ndpLastPaidDate !== null && (
+                  <button type="button" className={styles.signOutBtn} onClick={() => setNdpLastPaidDate(null)}>Clear</button>
+                )}
+              </div>
+              <span className={styles.fieldHint}>{NDP_HINT}</span>
+            </div>
+          )}
           <div className={styles.setupFieldGroup}>
             <NumberInput label="Amount Drawn" value={advisorActualBlocBalance} onChange={setAdvisorActualBlocBalance} prefix="$" min={0} step={100} save="button" />
             <span className={styles.fieldHint}>Current outstanding BLOC draw balance.</span>

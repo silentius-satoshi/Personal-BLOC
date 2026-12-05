@@ -3,16 +3,18 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useEngineFacts } from './useEngineFacts';
 import { ENGINE_MAX_W, SHEET_MQ, cardPlace, engineScene, type Rect } from './engineScene';
 import {
-  CARD_CLOSE, PART_NAMES, PART_ORDER, TRIED_NOTE, TRY_BACK, TRY_DOWN, TRY_UP, atSupportNote, engineAria,
-  engineHeadline, partCard, type EnginePart,
+  CARD_CLOSE, MONTH_TITLE, PART_NAMES, PART_ORDER, TRIED_NOTE, TRY_BACK, TRY_DOWN, TRY_UP, atSupportNote, engineAria,
+  engineStatus, monthOf, monthStroke, partCard, type EnginePart,
 } from './engineView';
+import { useEngineMonthLog } from './useEngineFacts';
 import EngineCanvas from './EngineCanvas';
 import EnginePlate from './EnginePlate';
 import styles from './EngineFace.module.css';
 
 /**
- * The Engine · Micro (BL61, step 1) — an Almanac face, the owner's only (`almanacGrid`'s `ownerOnly`): his two loans as
- * an engine, right now. The facts are the Dashboard's and THIS MONTH's (`useEngineFacts`); the picture and every word are
+ * The Engine · Micro (BL61, step 1) — the owner's two loans as an engine, right now: a page of his header since BL67
+ * (`EnginePage`, in v2's look — BL68), no longer an Almanac face. On v2's machine card: the price bar, the status (the
+ * Dashboard's level in a pill, v2's sentence), the picture, and v2's month panel ("One month, one stroke"). The facts are the Dashboard's and THIS MONTH's (`useEngineFacts`); the picture and every word are
  * the scene's (`engineScene`, `engineView`); the canvas draws it (`EngineCanvas`).
  *
  * A tried price — the piston's drag, or the row's buttons — is this face's state and nothing else: it is never written,
@@ -78,7 +80,10 @@ export default function EngineFace() {
   const card = open !== null ? partCard(open.part, scene.card) : null;
   const atSupport = atSupportNote(scene.card);
   const step = (f: number): void => setTried((t) => (t ?? scene.realPrice) * f);
-  const tone = scene.drop === null ? '' : scene.sells || scene.cb.level === 'act' ? styles.lvAct : scene.cb.level === 'watch' ? styles.lvWatch : styles.lvSafe;
+  const status = engineStatus(scene.card);
+  const tone = status.level === null ? '' : status.level === 'act' ? styles.lvAct : status.level === 'watch' ? styles.lvWatch : styles.lvSafe;
+  const log = useEngineMonthLog();
+  const stroke = scene.card.flows !== null ? monthStroke(scene.card.flows, log.loggedUsd, scene.card.cbLiq > 0) : null;
 
   /** Open a part's card beside `at` — or, if it is the one open, close it. */
   const show = (part: EnginePart, from: Opened['from'], at: Rect, opener: HTMLElement | null): void => {
@@ -138,33 +143,56 @@ export default function EngineFace() {
 
   return (
     <div ref={faceRef} className={styles.face}>
-      <div className={styles.head}>
-        <div className={styles.title}>Engine</div>
-        <EnginePlate feed={facts.feed} price={scene.realPrice} livePrice={facts.livePrice} liveAt={facts.liveAt}
-          reducedMotion={reducedMotion} />
-      </div>
-      <p className={`${styles.headline} ${tone}`}>{engineHeadline(scene.card)}</p>
-      {atSupport !== null && <p className={`${styles.atSupport} ${styles.lvWatch}`}>{atSupport}</p>}
-      <div ref={wrapRef} className={styles.wrap}>
-        <EngineCanvas
-          scene={scene}
-          reducedMotion={reducedMotion}
-          label={engineAria(scene.card)}
-          openPart={open?.part ?? null}
-          onPart={(p, at) => show(p, 'canvas', at, null)}
-          onNothing={() => setOpen(null)}
-          onHand={() => setOpen(null)}
-          onTry={setTried}
-          onBack={() => setTried(null)}
-        />
-      </div>
+      <section className={styles.machine} aria-label="Engine" data-engine-machine="">
+        <header className={styles.plate}>
+          <div className={styles.brand}><span className={styles.mark} aria-hidden="true">₿</span><span className={styles.name}>Engine</span></div>
+          <EnginePlate feed={facts.feed} price={scene.realPrice} livePrice={facts.livePrice} liveAt={facts.liveAt}
+            reducedMotion={reducedMotion} />
+        </header>
+        <div className={styles.readout} data-engine-status="">
+          {status.chip !== null && <span className={`${styles.zoneChip} ${tone}`}>{status.chip}</span>}
+          <h1 className={styles.verdict}>
+            {status.head.pre}{status.head.strong !== '' && <b className={tone}>{status.head.strong}</b>}{status.head.post}
+          </h1>
+          <p className={styles.verdictSub}>{status.sub}</p>
+          {atSupport !== null && <p className={`${styles.atSupport} ${styles.lvWatch}`}>{atSupport}</p>}
+        </div>
+        <div ref={wrapRef} className={styles.wrap}>
+          <EngineCanvas
+            scene={scene}
+            reducedMotion={reducedMotion}
+            label={engineAria(scene.card)}
+            openPart={open?.part ?? null}
+            onPart={(p, at) => show(p, 'canvas', at, null)}
+            onNothing={() => setOpen(null)}
+            onHand={() => setOpen(null)}
+            onTry={setTried}
+            onBack={() => setTried(null)}
+          />
+        </div>
+        {scene.tried && <p className={styles.note}>{TRIED_NOTE}</p>}
+        {stroke !== null && (
+          <section className={styles.stroke} aria-label={MONTH_TITLE} data-engine-month="">
+            <h2 className={styles.mmH}>{MONTH_TITLE}<small>{monthOf(log.month)}</small></h2>
+            <div className={styles.mmBal} role="img" aria-label={stroke.aria}>
+              <i className={styles.balIn} style={{ width: `${stroke.pin.toFixed(1)}%` }} />
+              <i className={styles.balOut} style={{ width: `${(100 - stroke.pin).toFixed(1)}%` }} />
+            </div>
+            <div className={styles.mmTiles}>
+              <div className={styles.mmTile}><small>{stroke.inLabel}</small><b className={styles.flowIn}>{stroke.inText}</b></div>
+              <div className={styles.mmTile}><small>Payments out</small><b className={styles.flowOut}>{stroke.outText}</b><i>{stroke.loggedText}</i></div>
+              <div className={styles.mmTile}><small>The loans</small><b>{stroke.netText}</b></div>
+            </div>
+            <p className={styles.mmSay}>{stroke.say}</p>
+          </section>
+        )}
+      </section>
       <div className={styles.tryRow} role="group" aria-label="Try a price">
         <button type="button" className={styles.ghostBtn} onClick={() => step(0.9)}>{TRY_DOWN}</button>
         <span className={styles.tryValue}>{scene.labels.priceTitle} {scene.labels.priceText}</span>
         <button type="button" className={styles.ghostBtn} onClick={() => step(1.1)}>{TRY_UP}</button>
         {scene.tried && <button type="button" className={styles.ghostBtn} onClick={() => setTried(null)}>{TRY_BACK}</button>}
       </div>
-      {scene.tried && <p className={styles.note}>{TRIED_NOTE}</p>}
       <div ref={partsRef} className={styles.parts} role="group" aria-label="The engine's parts">
         {PART_ORDER.map((p) => (
           <button
