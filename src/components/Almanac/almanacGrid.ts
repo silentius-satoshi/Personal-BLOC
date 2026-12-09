@@ -8,10 +8,11 @@
  * the Engine, which shows his amounts; a safe viewer never opens the hub.
  */
 
-/** The thirteen faces (the Engine left for the owner's header, BL67). A face added here needs a tile below (the test counts them), a branch in `AlmanacView`'s
+/** The twelve faces (the Engine left for the owner's header, BL67; the Halving Clock and the Cycle Clock became one face,
+ *  the Clocks — BL63). A face added here needs a tile below (the test counts them), a branch in `AlmanacView`'s
  *  `renderFace` above its Converter fallback (C8), and an icon in `FaceIcon`. */
 export type Face =
-  | 'halving' | 'cycle' | 'mining' | 'powerlaw' | 'sats' | 'defense' | 'ledger' | 'scenario' | 'cycling' | 'ownership'
+  | 'clocks' | 'mining' | 'powerlaw' | 'sats' | 'defense' | 'ledger' | 'scenario' | 'cycling' | 'ownership'
   | 'unified' | 'decision' | 'fire';
 
 export type FaceGroup = 'plan' | 'bitcoin';
@@ -49,8 +50,7 @@ export const FACE_TILES: readonly FaceTile[] = [
   { key: 'scenario',  name: 'Scenario',      group: 'plan' },
   { key: 'defense',   name: 'Emergency',     group: 'plan', gate: 'cbLoan' },
   { key: 'fire',      name: 'FIRE',          group: 'plan', ownerOnly: true },
-  { key: 'halving',   name: 'Halving Clock', group: 'bitcoin' },
-  { key: 'cycle',     name: 'Cycle Clock',   group: 'bitcoin' },
+  { key: 'clocks',    name: 'Clocks',        group: 'bitcoin' },
   { key: 'powerlaw',  name: 'Power Law',     group: 'bitcoin' },
   { key: 'mining',    name: 'Mining',        group: 'bitcoin' },
   { key: 'sats',      name: 'Sats',          group: 'bitcoin' },

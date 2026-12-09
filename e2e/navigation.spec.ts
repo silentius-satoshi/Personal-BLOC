@@ -64,30 +64,31 @@ test.describe('Navigation gestures (P3)', () => {
     // (Auth/viewer gates are unreachable under the dev bypass; the component-level grep covers them.)
   });
 
-  test('Almanac faces open by TAPPING a tile on the grid (halving → cycle)', async ({ page }) => {
+  test('Almanac faces open by TAPPING a tile on the grid; the Clocks swap by their switch (halving → cycle, BL63)', async ({ page }) => {
     await openAlmanacSimple(page);
     await expect(page.getByRole('navigation', { name: 'Faces' })).toBeVisible();   // the hub opens on the grid (BL45)
     await expect(page.getByText('Next halving')).toHaveCount(0);       // …where no face mounts
-    await openAlmanacFace(page, 'Halving Clock');
-    await expect(page.getByText('Next halving')).toBeVisible();
+    await openAlmanacFace(page, 'Clocks');                             // one face for the two clocks (BL63): it opens on Halving
+    await expect(page.getByText('Next halving', { exact: true })).toBeVisible();
     await expect(page.getByText('Open Halving Clock')).toHaveCount(0);
-    await openAlmanacFace(page, 'Cycle Clock');                        // the header's Almanac, then the tile
+    await page.getByRole('tab', { name: 'Cycle', exact: true }).click();   // the face's Halving · Cycle switch
     // 'Open Halving Clock' is CycleClock's onSwitchToHalving cross-link (CycleClock.tsx) — owned ONLY by the
-    // Cycle face, so it proves the face actually swapped rather than merely rendering alongside.
-    await expect(page.getByText('Open Halving Clock')).toHaveCount(1);  // exactly ONE face mounts — no neighbours
+    // Cycle Clock, so it proves the clock actually swapped rather than merely rendering alongside.
+    await expect(page.getByText('Open Halving Clock')).toHaveCount(1);
+    await expect(page.getByText('Next halving', { exact: true })).toHaveCount(0);   // exactly ONE clock mounts — the Halving Clock's hero is gone
   });
 
   test('a horizontal drag across the Almanac does NOT change face (pager removed)', async ({ page }) => {
     await openAlmanacSimple(page);
-    await openAlmanacFace(page, 'Halving Clock');
-    await expect(page.getByText('Next halving')).toBeVisible();
+    await openAlmanacFace(page, 'Clocks');
+    await expect(page.getByText('Next halving', { exact: true })).toBeVisible();
     const h = page.viewportSize()!.height / 2;
     const w = page.viewportSize()!.width;
     // A committed leftward drag well clear of the 20px edge-back bezel — used to page halving → cycle.
     await mouseDragX(page, w / 2, h, -220);
     await page.waitForTimeout(300);
-    await expect(page.getByText('Next halving')).toBeVisible();        // still Halving Clock
-    await expect(page.getByText('Open Halving Clock')).toHaveCount(0); // never reached Cycle Clock
+    await expect(page.getByText('Next halving', { exact: true })).toBeVisible();   // still the Halving Clock
+    await expect(page.getByText('Open Halving Clock')).toHaveCount(0);             // never reached the Cycle Clock
   });
 
   test('nested edge-back goes ONE level (subpage → list → journal)', async ({ page }) => {
@@ -113,8 +114,8 @@ test.describe('Navigation gestures (P3)', () => {
     // Open every face the grid offers whose fetch needs no stub (Decision's and FIRE's do — their own specs open them) —
     // the defense tile still never materialises, on a face or back on the grid.
     const names = (await grid.getByRole('button').allTextContents())
-      .filter((n) => /^(Halving Clock|Cycle Clock|Mining|Power Law|Sats|Scenario|Ownership)$/.test(n));
-    expect(names, 'every ungated face but the two').toHaveLength(7);
+      .filter((n) => /^(Clocks|Mining|Power Law|Sats|Scenario|Ownership)$/.test(n));
+    expect(names, 'every ungated face but the two').toHaveLength(6);   // the two Clocks are one face (BL63)
     for (const n of names) {
       await openAlmanacFace(page, n);
       await expect(page.getByRole('button', { name: /Emergency|Liq Sim/ })).toHaveCount(0);

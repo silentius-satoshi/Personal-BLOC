@@ -41,7 +41,7 @@ import { ViewerWhatIf } from '../ui/viewerWhatIf';
 import styles from './FireFace.module.css';
 
 /**
- * Almanac FIRE face — the THIRTEENTH face (batch 1 build 4; the FIRE plan's Run 2, the sell lane): how many years of
+ * Almanac FIRE face — the THIRTEENTH face when it was built (the hub has twelve since the two Clocks became one, BL63) (batch 1 build 4; the FIRE plan's Run 2, the sell lane): how many years of
  * spending the owner's bitcoin covers if they sell it to live, on the price path they pick. Build 3's engine as built;
  * every word from fireFaceView (I31 — this face composes none).
  *

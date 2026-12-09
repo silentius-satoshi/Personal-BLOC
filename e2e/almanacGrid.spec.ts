@@ -7,7 +7,7 @@ import { seedLoanAndGoto, openAlmanacSimple, openAlmanacFace, mouseDragX, STORE_
  * the header and the page, the live-height badge at Bitcoin's heading, the edge swipe one level at a time, the plan's
  * link opening the Decision face with one tap or one swipe back to where it came from, full mode, and a narrow phone.
  * Every test that opens a plan face aborts live prices and stubs the price history; SWIPE and GATED's first page stay
- * on the grid and the Halving Clock, on the plain seed, as navigation.spec's tests do. Each assertion carries the tag
+ * on the grid and the Clocks, on the plain seed, as navigation.spec's tests do. Each assertion carries the tag
  * its planted bug turns red.
  */
 const HISTORY = JSON.stringify({ values: [{ x: 1230940800, y: 0.1 }, { x: 1600000000, y: 10000 }, { x: 1780000000, y: 90000 }] });
@@ -43,7 +43,7 @@ const headerBottom = (page: Page): Promise<number> =>
 const MOVE_TITLE = "The support policy's move this month";
 /** THIS MONTH's link to the Decision face (planMonthView's PLAN_PATHS_LINK — Playwright can't import src/). */
 const LINK = "Your plan on other price paths — the Almanac's Decision face →";
-const BITCOIN = ['Halving Clock', 'Cycle Clock', 'Power Law', 'Mining', 'Sats'];
+const BITCOIN = ['Clocks', 'Power Law', 'Mining', 'Sats'];   // the two Clocks, one face (BL63)
 /** Each tile's box, in the grid's order: [left, top]. */
 const boxes = (page: Page): Promise<number[][]> => tilesIn(grid(page)).evaluateAll((bs) => bs.map((b) => {
   const r = b.getBoundingClientRect();
@@ -148,23 +148,71 @@ test.describe('the Almanac grid (BL45)', () => {
     expect(await ringed(page), 'RING the face just left').toEqual(['Decision']);
     const border = (name: string) => grid(page).getByRole('button', { name, exact: true }).evaluate((x) => getComputedStyle(x).borderTopColor);
     expect(await border('Decision'), 'RING drawn — unlike its neighbour').not.toBe(await border('Strategy'));
-    await openAlmanacFace(page, 'Halving Clock');
+    await openAlmanacFace(page, 'Clocks');
     await expect(page.getByText('Next halving').first(), 'OPEN another').toBeVisible();
     await toGrid(page).click();
-    expect(await ringed(page), 'RING moves with the face left').toEqual(['Halving Clock']);
+    expect(await ringed(page), 'RING moves with the face left').toEqual(['Clocks']);
+    await expect(page.getByText('Something crashed')).toHaveCount(0);
+  });
+
+  test('⭐ CLOCKS — the two Clocks are one face (BL63): one tile, a Halving · Cycle switch at its top, each clock as it was; the Cycle Clock\'s link turns the switch; the clock is kept for the session, and a reload opens on Halving', async ({ page }) => {
+    // mutations: both tiles kept → red; the switch does nothing → red; the Cycle Clock's link dead → red; the clock stored → red
+    await openAlmanacSimple(page);
+    expect(await tilesOf(page, 'Bitcoin'), 'CLOCKS one tile for the two').toEqual(BITCOIN);
+    // inside the Bitcoin group, as TITLE counts it — page-wide it would stay 1 with the badge under Your plan
+    await expect(page.getByRole('region', { name: 'Bitcoin' }).getByRole('button', { name: /^Live block height/ }), 'CLOCKS the live-height badge still heads Bitcoin').toHaveCount(1);
+    await openAlmanacFace(page, 'Clocks');
+    const tabs = page.getByRole('tablist', { name: 'Clock' });
+    const halving = tabs.getByRole('tab', { name: 'Halving', exact: true });
+    const cycle = tabs.getByRole('tab', { name: 'Cycle', exact: true });
+    await expect(tabs.getByRole('tab'), 'CLOCKS the switch').toHaveText(['Halving', 'Cycle']);
+    await expect(halving, 'CLOCKS it opens on the Halving Clock').toHaveAttribute('aria-selected', 'true');
+    // the Halving Clock as it was: its hero, its three figures, its pattern card
+    const hero = page.getByText('Next halving', { exact: true });
+    await expect(hero, 'CLOCKS the Halving Clock').toBeVisible();
+    for (const w of ['Through epoch', 'Blocks to halving', 'Block height']) await expect(page.getByText(w, { exact: true }), `CLOCKS its figure: ${w}`).toBeVisible();
+    await expect(page.getByText(/^Idealized 364 \/ 1,064-day cadence stepped from the 6 Oct 2025 high/), 'CLOCKS its pattern card').toBeVisible();
+    await expect(page.getByText('Open Halving Clock'), 'CLOCKS one clock at a time').toHaveCount(0);
+    expect((await tabs.boundingBox())!.y, 'CLOCKS the switch at the face\'s top, over the clock').toBeLessThan((await hero.boundingBox())!.y);
+    // the Cycle Clock as it was: its hero, its tag, its note, its halving context
+    await cycle.tap();
+    await expect(cycle, 'CLOCKS the switch turned').toHaveAttribute('aria-selected', 'true');
+    await expect(halving).toHaveAttribute('aria-selected', 'false');
+    await expect(page.getByText(/^Projected (peak|floor)$/), 'CLOCKS the Cycle Clock').toBeVisible();
+    for (const w of ['idealized cadence', 'Why "idealized"', 'Halving context']) await expect(page.getByText(w, { exact: true }), `CLOCKS its words: ${w}`).toBeVisible();
+    await expect(hero, 'CLOCKS one clock at a time').toHaveCount(0);
+    // its own link turns the switch
+    await page.getByText('Open Halving Clock →').tap();
+    await expect(halving, 'CLOCKS the Cycle Clock\'s link turns the switch').toHaveAttribute('aria-selected', 'true');
+    await expect(hero, 'CLOCKS …to the Halving Clock').toBeVisible();
+    // kept for the session: the Cycle Clock, the grid, the face again
+    await cycle.tap();
+    await toGrid(page).click();
+    expect(await ringed(page), 'CLOCKS the grid rings the one tile').toEqual(['Clocks']);
+    // the header's "‹ Almanac" leaves a frame after the grid arrives: wait for it, or the helper below meets both
+    await expect(toGrid(page), 'CLOCKS on the grid, no way back to itself').toHaveCount(0);
+    await openAlmanacFace(page, 'Clocks');
+    await expect(page.getByRole('tablist', { name: 'Clock' }).getByRole('tab', { name: 'Cycle', exact: true }), 'CLOCKS kept for the session').toHaveAttribute('aria-selected', 'true');
+    // never stored: a reload opens on the Halving Clock
+    expect(await page.evaluate(() => /lastClock|clocksFace|"clock"/i.test(JSON.stringify(localStorage) + JSON.stringify(sessionStorage))), 'CLOCKS nothing stored').toBe(false);
+    await page.reload();
+    await expect(page.getByLabel('Log an event')).toBeVisible({ timeout: 15_000 });
+    await page.getByLabel('Almanac').click();
+    await openAlmanacFace(page, 'Clocks');
+    await expect(page.getByRole('tablist', { name: 'Clock' }).getByRole('tab', { name: 'Halving', exact: true }), 'CLOCKS a reload: Halving again').toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText('Something crashed')).toHaveCount(0);
   });
 
   test('⭐ SWIPE — from a face the edge swipe goes to the grid; from the grid, out to the journal', async ({ page }) => {
     await openAlmanacSimple(page);
-    await openAlmanacFace(page, 'Halving Clock');
+    await openAlmanacFace(page, 'Clocks');
     await expect(page.getByText('Next halving').first()).toBeVisible();
     const h = page.viewportSize()!.height / 2;
     await mouseDragX(page, 8, h, 234);
     await expect(grid(page), 'SWIPE a face → the grid').toBeVisible();
     await expect(page.getByTestId('edge-back-zone'), 'SWIPE still in the Almanac').toBeVisible();
     await expect(page.getByLabel('Log an event'), 'SWIPE not out yet').toHaveCount(0);
-    expect(await ringed(page), 'SWIPE rings the face left, as the header\'s Almanac does').toEqual(['Halving Clock']);
+    expect(await ringed(page), 'SWIPE rings the face left, as the header\'s Almanac does').toEqual(['Clocks']);
     await mouseDragX(page, 8, h, 234);
     await expect(page.getByLabel('Log an event'), 'SWIPE the grid → out').toBeVisible();
     await expect(grid(page), 'SWIPE the grid left').toHaveCount(0);

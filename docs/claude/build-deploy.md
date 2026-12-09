@@ -57,7 +57,7 @@ Settings returns to the journal (drag from x=8 past 50% width); a mid-page drag 
 FORWARDING (a tap over the zone at the header "←" button's 16–20px overlap forwards + navigates — the left 20px isn't
 dead); gate exclusion (the journal never mounts `data-testid="edge-back-zone"`; gates are dev-bypass-unreachable so
 the component-level grep covers them). **Almanac (face nav is TAP-ONLY — the pager was removed):** opening the
-`Cycle Clock` by its tile (the grid since BL45; its pill before) switches face, asserted via `Open Halving Clock` at count **1** (⚠ NOT `Next halving`, which
+`Clocks` by their tile (the grid since BL45; a pill before) and turning the face's switch to Cycle (BL63: one face for the two clocks) swaps the clock, asserted via `Open Halving Clock` at count **1** (⚠ NOT `Next halving`, which
 CycleClock's demoted halving card also carries — the Cycle-only string at count 1 is what proves exactly ONE
 mounted face, no neighbour panes); a committed mid-screen horizontal drag does NOT change face (the pager-removal
 regression pin); gated-face skip (`!hasCbLoan` → no defense tile after opening every face the grid offers but Decision

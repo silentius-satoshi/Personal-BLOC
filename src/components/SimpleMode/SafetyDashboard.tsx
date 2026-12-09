@@ -10,7 +10,7 @@ import { strikeAvailableCredit } from '../../simulation/strikeCredit';
 import { useMorphoRate } from '../../hooks/useMorphoRate';
 import { PriceChart } from './PriceChart';
 import { NumberInput } from '../ui/NumberInput';
-import { ALL_IN, fmtUSDCents, fmtLtvPct, todayLocalISO } from '../../utils/format';
+import { ALL_IN, fmtBufferPct, fmtUSDCents, fmtLtvPct, todayLocalISO } from '../../utils/format';
 import styles from './SafetyDashboard.module.css';
 
 interface SafetyDashboardProps {
@@ -88,7 +88,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   // ── CB bar display (from view) ────────────────────────────────────────
   // P4c-3c — distance-to-liquidation (display-only). From btcPrice → the authoritative activeLiqPrice.
   const liqDropUsd = Math.max(0, btcPrice - activeLiqPrice);                    // $ cushion to liquidation
-  const liqDropPct = btcPrice > 0 ? (btcPrice - activeLiqPrice) / btcPrice : 0; // % drop to liquidation
+  const liqDropPct = btcPrice > 0 ? (btcPrice - activeLiqPrice) / btcPrice : 0; // the buffer: the drop to liquidation, a share of today's price
   const cbFillPct  = Math.max(0, Math.min(100, (cbLtv / cbLiqFrac) * 100));
   const trigMarker = (cbLtvTriggerPct / 100 / cbLiqFrac) * 100;           // trigger as % of the 0..liquidation track
   const cbFillColor = LEVEL_COLOR[cbLevel];
@@ -199,7 +199,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
           {strikeView === 'capacity' ? (
             <span className={styles.cushion}>{fmtUSDCents(advisorActualBlocBalance)} of {fmtUSDCents(cap.limit)} · {fmtUSDCents(cap.available)} available</span>
           ) : (
-            <span className={styles.cushion}>₿{currentBtcHeld.toFixed(5)} · {fmtUSDCents(strikeDropUsd)} above liq ~{fmtUSDCents(strikeLiqPrice)} · {(strikeDropPct * 100).toFixed(0)}% drop away · {fmtUSDCents(advisorActualBlocBalance)} balance</span>
+            <span className={styles.cushion}>₿{currentBtcHeld.toFixed(5)} · {fmtUSDCents(strikeDropUsd)} above liq ~{fmtUSDCents(strikeLiqPrice)} · {fmtBufferPct(strikeDropPct)} buffer · {fmtUSDCents(advisorActualBlocBalance)} balance</span>
           )}
           <span className={styles.flipHint}>
             {strikeEditing ? 'editing…' : strikeView === 'capacity' ? '⇄ liquidation' : '⇄ capacity'}
@@ -256,7 +256,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
         </div>
 
         <div className={styles.cushionRow}>
-          <span className={styles.cushion}>{fmtUSDCents(liqDropUsd)} above liq ~{fmtUSDCents(cbLiqPrice)} · {(liqDropPct * 100).toFixed(0)}% drop away · {fmtUSDCents(accruedBalance)} balance</span>
+          <span className={styles.cushion}>{fmtUSDCents(liqDropUsd)} above liq ~{fmtUSDCents(cbLiqPrice)} · {fmtBufferPct(liqDropPct)} buffer · {fmtUSDCents(accruedBalance)} balance</span>
         </div>
         {/* D7 (Run 4) — Coinbase at today's support against the plan's limit: amber when over, never red. */}
         {cbAtSupport && (
@@ -277,7 +277,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
                   <span className={liqFresh.stale ? styles.freshStale : styles.fresh}>{liqFresh.text}</span>
                 </div>
                 {liqFresh.stale && (
-                  <p className={styles.staleWarn}>liq price may be low — BTC drop to liquidation is smaller than shown</p>
+                  <p className={styles.staleWarn}>liq price may be low — the buffer is smaller than shown</p>
                 )}
               </>
             )}
@@ -287,7 +287,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
                   {fmtUSDCents(liqDropUsd)} <span className={styles.cbDistanceSub}>above liquidation</span>
                 </div>
                 <div className={styles.cbDistanceNote}>
-                  a <b>{(liqDropPct * 100).toFixed(0)}% drop</b> away from {fmtUSDCents(activeLiqPrice)} liquidation price
+                  a <b>{fmtBufferPct(liqDropPct)} buffer</b> to the {fmtUSDCents(activeLiqPrice)} liquidation price
                 </div>
               </div>
             )}

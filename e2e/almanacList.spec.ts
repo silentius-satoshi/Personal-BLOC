@@ -16,7 +16,7 @@ async function hermetic(page: Page): Promise<void> {
   await page.route(/blockchain\.info/, (r) => r.fulfill({ contentType: 'application/json', body: HISTORY }));
 }
 const LOAN = `hasCbLoan: true, cbLoanBalance: 50000, cbLoanBalanceAsOf: null, cbCollateralBtc: 1, btcPriceMode: 'manual', btcPrice: 100000`;
-/** A logged month, so the Ledger's tile shows too — all thirteen faces (the Engine a page of the header, BL67). Round synthetic figures. */
+/** A logged month, so the Ledger's tile shows too — all twelve faces (the Engine a page of the header, BL67; the two Clocks one face, BL63). Round synthetic figures. */
 const LOG = `, advisorStartDate: '2026-10-01', monthBucketReconcileDone: true,
   monthlyLog: [{ month: 1, date: '2026-10-05', btcBought: 0, income: 0, paydown: 0, strikeBal: 0, strikeLtv: 0,
     loggedAt: 1, updatedAt: 1, expensesActual: 500, source: 'daily', confirmed: false }]`;
@@ -30,7 +30,7 @@ const seed = (simple: boolean, loan: boolean): string => `
 `;
 
 const PLAN = ['Decision', 'Strategy', 'Ownership', 'Cycling', 'Ledger', 'Scenario', 'Emergency', 'FIRE'];   // the Engine a page of the header since BL67
-const BITCOIN = ['Halving Clock', 'Cycle Clock', 'Power Law', 'Mining', 'Sats'];
+const BITCOIN = ['Clocks', 'Power Law', 'Mining', 'Sats'];   // the two Clocks, one face (BL63)
 const MOVE_TITLE = "The support policy's move this month";
 const OWNERSHIP = 'Held · owed · yours — never sell.';
 const CYCLING = 'Draw on Strike, refinance to Coinbase, never sell.';
@@ -95,11 +95,11 @@ test.describe('the Almanac on a computer (BL46)', () => {
       await item(page, 'Ownership').click();
       await expect(page.getByText(OWNERSHIP, { exact: true }), 'ONE CLICK the face').toBeVisible({ timeout: 8000 });
       await expect(current(page), 'ONE CLICK marked').toHaveText('Ownership');
-      await item(page, 'Halving Clock').click();
-      await expect(page.getByText('Next halving'), 'ONE CLICK a bitcoin face').toBeVisible();
+      await item(page, 'Clocks').click();
+      await expect(page.getByText('Next halving', { exact: true }), 'ONE CLICK a bitcoin face').toBeVisible();
       await expect(page.getByText(OWNERSHIP, { exact: true }), 'ONE CLICK one face at a time').toHaveCount(0);
-      await expect(current(page), 'ONE CLICK marked again').toHaveText('Halving Clock');
-      await expect(items(page), 'ONE CLICK the list stays').toHaveCount(13);   // thirteen: the Engine a page of the header (BL67)
+      await expect(current(page), 'ONE CLICK marked again').toHaveText('Clocks');
+      await expect(items(page), 'ONE CLICK the list stays').toHaveCount(12);   // twelve: the Engine a page of the header (BL67), the two Clocks one face (BL63)
       await expect(tiles(page), 'ONE CLICK no grid page').toHaveCount(0);
     } finally {
       await done();
@@ -120,7 +120,7 @@ test.describe('the Almanac on a computer (BL46)', () => {
   test('⭐ SWIPE — the edge swipe from a face leaves the Almanac in one stroke: there is no grid to go back to', async ({ browser, baseURL }) => {
     const { page, done } = await onAlmanac(browser, baseURL, 1280, true);
     try {
-      await item(page, 'Halving Clock').click();
+      await item(page, 'Clocks').click();
       await expect(page.getByText('Next halving').first(), 'SWIPE the face').toBeVisible();
       await mouseDragX(page, 8, 450, 234);
       await expect(page.getByLabel('Log an event'), 'SWIPE one stroke, out').toBeVisible();
@@ -148,13 +148,14 @@ test.describe('the Almanac on a computer (BL46)', () => {
   test('⭐ AGAIN — leaving and coming back opens the face last open; a reload forgets it (Decision)', async ({ browser, baseURL }) => {
     const { page, done } = await onAlmanac(browser, baseURL, 1280, true);
     try {
-      await item(page, 'Cycle Clock').click();
+      await item(page, 'Clocks').click();
+      await page.getByRole('tab', { name: 'Cycle', exact: true }).click();   // BL63 — the Clocks' switch: its Cycle Clock
       await expect(page.getByText('Open Halving Clock'), 'AGAIN the face').toBeVisible();
       await page.locator('[data-owner-header]').getByLabel('Journal', { exact: true }).click();   // the owner's way out: his header (BL67)
       await expect(page.getByLabel('Log an event')).toBeVisible();
       await page.getByLabel('Almanac').click();
-      await expect(current(page), 'AGAIN the face last open').toHaveText('Cycle Clock');
-      await expect(page.getByText('Open Halving Clock'), 'AGAIN its face').toBeVisible();
+      await expect(current(page), 'AGAIN the face last open').toHaveText('Clocks');
+      await expect(page.getByText('Open Halving Clock'), 'AGAIN its face, on the clock last shown').toBeVisible();
       await page.reload();
       await expect(page.getByLabel('Log an event')).toBeVisible({ timeout: 15_000 });
       await page.getByLabel('Almanac').click();
@@ -167,10 +168,10 @@ test.describe('the Almanac on a computer (BL46)', () => {
   test('⭐ EDGE — 1199 px keeps the grid, 1200 px the list; crossing it keeps the open face, the same element', async ({ browser, baseURL }) => {
     const { page, done } = await onAlmanac(browser, baseURL, 1199, true);
     try {
-      await expect(tiles(page), 'EDGE the grid at 1199').toHaveCount(13);   // thirteen: the Engine a page of the header (BL67)
+      await expect(tiles(page), 'EDGE the grid at 1199').toHaveCount(12);   // twelve: the Engine a page of the header (BL67), the two Clocks one face (BL63)
       await expect(items(page), 'EDGE no list at 1199').toHaveCount(0);
       await page.setViewportSize({ width: 1200, height: 900 });
-      await expect(items(page), 'EDGE the list at 1200').toHaveCount(13);   // thirteen: the Engine a page of the header (BL67)
+      await expect(items(page), 'EDGE the list at 1200').toHaveCount(12);   // twelve: the Engine a page of the header (BL67), the two Clocks one face (BL63)
       await expect(current(page), 'EDGE Decision first').toHaveText('Decision');
       await expect(page.getByText(MOVE_TITLE, { exact: true })).toBeVisible({ timeout: 8000 });
       await page.setViewportSize({ width: 1199, height: 900 });
@@ -219,7 +220,7 @@ test.describe('the Almanac on a computer (BL46)', () => {
       const heading = faces(page).getByRole('heading', { name: 'Bitcoin' });
       const sw = faces(page).getByRole('region', { name: 'Bitcoin' }).getByRole('button', { name: /^Live block height/ });
       await expect(badge(page), 'BADGE once').toHaveCount(1);
-      const [h, b, first, list] = [await box(heading), await box(sw), await box(item(page, 'Halving Clock')), await box(faces(page))];
+      const [h, b, first, list] = [await box(heading), await box(sw), await box(item(page, 'Clocks')), await box(faces(page))];
       expect(b.top, 'BADGE under the heading').toBeGreaterThanOrEqual(h.bottom - 0.5);
       expect(b.bottom, 'BADGE over the first face').toBeLessThanOrEqual(first.top + 0.5);
       expect(b.right, 'BADGE inside the list').toBeLessThanOrEqual(list.right + 0.5);

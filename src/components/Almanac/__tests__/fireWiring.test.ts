@@ -77,10 +77,10 @@ describe('⭐ the hub', () => {
     for (const f of SOURCES) expect(strip(read(f)), `PUBLIC ${f} reads no env`).not.toContain('import.meta');
   });
 
-  it('⭐ THIRTEEN — the union carries the face and the header counts it (thirteen again: the Engine, BL61, left for the owner\'s header, BL67)', () => {
-    expect(GRID, 'THIRTEEN the union').toMatch(/type Face =[^;]*\| 'fire';/);
-    expect(HUB, 'THIRTEEN the header').toMatch(/for THIRTEEN faces/);
-    expect(HUB, 'THIRTEEN no stale count').not.toMatch(/TWELVE|for FOURTEEN/);
+  it('⭐ TWELVE — the union carries the face and the header counts it (twelve: the Engine, BL61, left for the owner\'s header, BL67; the two Clocks became one face, BL63)', () => {
+    expect(GRID, 'TWELVE the union').toMatch(/type Face =[^;]*\| 'fire';/);
+    expect(HUB, 'TWELVE the header').toMatch(/for TWELVE faces/);
+    expect(HUB, 'TWELVE no stale count').not.toMatch(/THIRTEEN|for FOURTEEN/);
   });
 });
 

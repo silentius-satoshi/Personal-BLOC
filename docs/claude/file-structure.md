@@ -930,6 +930,8 @@ src/
 
   utils/
     format.ts                   # fmtUSD, fmtMining (sats-aware) + DUST_USD / shownUsd — THE one $0.50 dust floor
+                                # + fmtBufferPct (BL64): the room to a liquidation price, "41.8%" — one decimal, rounded
+                                # DOWN; the Engine's bufferPctText and the Safety card's three lines; __tests__/fmtBufferPct.test.ts
                                 # + ALL_IN (Sweep 2c, L5): "all-" U+2060 "in" — every on-screen "all-in", never broken
                                 # after the hyphen (IBM Plex Mono has no U+2011; the word joiner has no glyph); and
                                 # ALL_IN_CAPS, "ALL-" U+2060 "IN", for the capitals
@@ -1080,7 +1082,8 @@ src/
     Almanac/                    # (the faces are documented in § Almanac / CycleClock; listed here: Run 2's files)
       almanacGrid.ts            # BL45 — the grid's ONE catalogue (pure, no store, no env): FACE_TILES (key, name, group,
                                 # gate) in the grid's order, FACE_GROUPS ("Your plan", "Bitcoin"), faceShown, gridGroups,
-                                # and the Face union. The hub passes its three gates in (§ The Almanac grid; BL48 adds
+                                # and the Face union — twelve faces: the Engine left for the owner's header (BL67), and
+                                # the Halving Clock and the Cycle Clock are one, 'clocks' (BL63: bitcoin's five tiles, four). The hub passes its three gates in (§ The Almanac grid; BL48 adds
                                 # `viewer` — FIRE's tile is `ownerOnly`; BL57 B4 drops build 4b's FIRE deploy gate — and
                                 # VIEWER_WHAT_IF_NOTE / viewerWhatIfNoteShown,
                                 # the note a viewer reads over a plan face). BL46's A:
@@ -1093,7 +1096,17 @@ src/
                                 # a trusted viewer) and useSeenAsViewer() = viewerMode || preview — the hub's viewer gates
                                 # read it; a face's data still reads viewerMode. § "Preview as viewer". Tests:
                                 # __tests__/seenAsViewer.test.tsx, viewerAlmanacWiring.test.ts GATES, e2e/viewerAlmanac.spec.ts.
-      FaceIcon.tsx              # BL45 — the grid's line icons, one a face — fourteen with the Engine's (BL61) (24px, stroke 1.75, aria-hidden)
+      FaceIcon.tsx              # BL45 — the grid's line icons, one a face — twelve (the Engine's left with it, BL67; the
+                                # two Clocks share the Halving Clock's since BL63) (24px, stroke 1.75, aria-hidden)
+      ClocksFace.tsx            # BL63 (A) — the Clocks: ONE face for the Halving Clock and the Cycle Clock, a Halving ·
+                                # Cycle switch (role tablist, "Clock") at its top; under it the clock chosen, drawn by
+                                # its own component as before — no figure or word of either moves. The Cycle Clock's
+                                # "Open Halving Clock →" turns the switch. Opens on Halving, then on the clock last
+                                # shown this session (a module variable, as the hub's lastOpenFace: no store, a reload
+                                # forgets). Only the clock shown mounts (the Cycle Clock's 1 s ticker with it).
+                                # ClocksFace.module.css (the switch, tokens only) alongside
+      clocksView.ts             # BL63 — the switch, pure: ClockKey, CLOCKS (Halving, Cycle), CLOCKS_OPEN_ON,
+                                # CLOCKS_SWITCH_LABEL. Tests: __tests__/clocksFace.test.tsx, e2e/almanacGrid.spec.ts CLOCKS
       DecisionFace.tsx          # Decision face (Run B) — the TWELFTH face (+ .module.css, composes the parents'). THE
                                 # MOVE card, the Coinbase-loan line, the chart, the schedule (Copy · Download .txt ·
                                 # Print), the outcome strip, the what-ifs, the tap-through. ONE run, many lenses. 🔴 It
@@ -2804,7 +2817,8 @@ src/
                                 # computeStrikeLtv(advisorActualBlocBalance, getCurrentBtcHeld(), price) — the
                                 # CURRENT position, not the frozen baseline. The liquidation-view cushion row NOW
                                 # mirrors the CB card's own liq-cushion format (superseding the earlier 80%-crash
-                                # stress figure): "₿X.XXXXX · $Y above liq ~$Z · W% drop away · $B balance"
+                                # stress figure): "₿X.XXXXX · $Y above liq ~$Z · W.W% buffer · $B balance" (BL64's
+                                # buffer words: fmtBufferPct, rounded down — "W% drop away" until then)
                                 # (.cushion-styled — muted, matching the CB section's cushion idiom), where
                                 # strikeLiqPrice = advisorActualBlocBalance / (getCurrentBtcHeld() × strikeLiqLtv)
                                 # (0 when collateral is 0) — the EXACT formula safetyView.ts's trusted

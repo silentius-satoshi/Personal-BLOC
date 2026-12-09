@@ -1,4 +1,4 @@
-import { fmtLtvPct, fmtUSD, shownUsd } from '../../utils/format';
+import { fmtBufferPct, fmtLtvPct, fmtUSD, shownUsd } from '../../utils/format';
 import { lineChangePct, lineRange, type PricePoint } from '../../lib/priceMove';
 import { CB_MOVE_BRINGS_WITHIN, cbAtSupportLine, type CbAtSupport, type SafetyLevel } from '../../simulation/safetyView';
 import type { CycleLegView } from '../Almanac/cycleClockView';
@@ -11,7 +11,7 @@ import type { CycleLegView } from '../Almanac/cycleClockView';
  * Its words are the Dashboard's where the Dashboard has them: "Liquidation", the Coinbase bar's level words (Safe · Fair ·
  * Poor) and its at-support line (`cbAtSupportLine`, the same function, with this month's move's clause as the owner's
  * Dashboard adds it — v1.4). The room to Coinbase's liquidation price is the
- * owner's prototype's "buffer", one decimal rounded down (BL64) — the Dashboard's "drop" follows after step 1. Dollars print whole, as on every Almanac face (`fmtUSD`); a loan level prints through `fmtLtvPct`.
+ * owner's prototype's "buffer", one decimal rounded down (BL64) — the Safety card's Coinbase and Strike lines say it in the same word (`fmtBufferPct`). Dollars print whole, as on every Almanac face (`fmtUSD`); a loan level prints through `fmtLtvPct`.
  */
 
 /** The Dashboard's Coinbase badge words (`SafetyDashboard.tsx`'s `cbBadge`). */
@@ -48,9 +48,10 @@ export function usdK(n: number): string {
 }
 
 /** The buffer to Coinbase's liquidation price as the owner's prototype writes it (BL64): one decimal, rounded DOWN, so it
- *  never shows more room than there is ("41.8%", where the Dashboard's whole percent says "42%"). */
+ *  never shows more room than there is ("41.8%"). The app's one buffer formatter (`fmtBufferPct`): the Safety card's
+ *  Coinbase and Strike lines print through it too, in the same word. */
 export function bufferPctText(drop: number): string {
-  return Number.isFinite(drop) ? `${(Math.floor(Math.max(0, drop) * 1000 + 1e-9) / 10).toFixed(1)}%` : '—';
+  return fmtBufferPct(drop);
 }
 
 /** The live feed's state, as the motor's lamp and the tape show it. */

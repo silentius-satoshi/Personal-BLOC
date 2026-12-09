@@ -2511,7 +2511,8 @@ they carry the family's figures. Every figure in it is the app's own — none of
   (`tapeTitle`) and foot (`liqFooter`), coins to two places (`btc2`), short dollars (`usdK`), and the room to the line
   as theirs: "41.8% buffer", one decimal rounded down (`bufferPctText`, v3's `pctDown1` — never more room than there
   is), in the headline over the canvas too ("Today: a 41.8% buffer to Coinbase's liquidation price", BL64). The
-  Dashboard's Coinbase card says "42% drop" until its own follow-up after step 1. Dollars whole (`fmtUSD`), loan levels by
+  Safety card's Coinbase and Strike lines say it in the same word and format since BL64's follow-up (`fmtBufferPct`,
+  utils/format — `bufferPctText` is it): "42% drop away" until then. Dollars whole (`fmtUSD`), loan levels by
   `fmtLtvPct`.
   Each part's card (Price, Liquidation, Coinbase, Strike, Loan level, Cycle, Live price, This month) opens from a tap on
   the picture or its button — on a phone the picture alone: under 640 px the parts' buttons are out of sight (BL67, the
@@ -2607,7 +2608,8 @@ series. Its inputs are one device-local key (`docs/claude/store.md` § FIRE's ow
   `FIRE_ON_THIS_DEPLOY` and the tile's `'fireDeploy'` gate) kept the sell lane alone off the public app and the sandbox
   until the lane shipped (F6); it is gone, and the hub reads no env. A viewer still has none (BL48 — `ownerOnly`).
   ⚠ `renderFace` has an explicit `if (f === 'fire')` branch ABOVE the Converter fallback (the C8 trap); the hub's
-  header counts THIRTEEN faces (fourteen while the Engine was one, BL61 until BL67 — § Engine · Micro).
+  header counts THIRTEEN faces (fourteen while the Engine was one, BL61 until BL67 — § Engine · Micro; TWELVE since
+  the two Clocks became one face, BL63 — § The Clocks).
 - **The files.** `FireFace.tsx` composes: every word, figure and tone comes from `fireFaceView.ts`, and the face writes
   no sentence (I31). `fireReplays.ts` is the replays' one belief crossing (D-3, as `supportPolicyInputs.ts` is the
   support line's). `FireScale.tsx` is wordless. `FireFace.module.css` composes CyclingFace's classes only; its one
@@ -2914,6 +2916,31 @@ badge + an off-mode `~`/`est.` precision marker differ.
   only after consent. Test: `src/hooks/__tests__/useChainTip.test.ts` (PROVIDERS parse per shape + guard range).
   Suite 419 → 425.
 
+### The Clocks (BL63 — the owner's pick A: one face for the two clocks; store unchanged, NO bump)
+
+The Halving Clock and the Cycle Clock were two tiles of the Bitcoin group, the Cycle Clock linking to the other one
+way. They read the same block height and, since step 0 (the Cycle Clock's leg), tell one story, so the owner asked to
+merge them (BL63). Light: navigation only.
+- **One tile, "Clocks"** — first of bitcoin's four (Clocks, Power Law, Mining, Sats); the hub has twelve faces. Its
+  icon is the Halving Clock's.
+- **The switch** — Halving · Cycle, at the face's top (`ClocksFace.tsx`: a tablist named "Clock"; its words in
+  `clocksView.ts`; its form the calendar's Week | Month). Under it, the clock chosen, drawn by `HalvingClock` or
+  `CycleClock` exactly as before: no figure, word or class of either changes (§ P2, § P3 and step 0 still describe
+  them). The Cycle Clock's "Open Halving Clock →" turns the switch.
+- **Which clock** — the Halving Clock first; then the clock last shown in this session, kept in a module variable
+  (nothing stored; a reload opens on Halving). ONE for the page: the hub keeps its last open face a lens (`own`,
+  `seen`), this is not kept so — the owner's preview opens on the clock he last showed. Only the clock shown mounts.
+- **Unchanged**: the live-height badge heads the Bitcoin group (the list's Bitcoin heading on a computer); the two
+  clocks' isolation wall (cycleModel only); a trusted viewer gets the face as he got the two.
+
+⚠ Traps. (1) `getByText('Next halving')` matches BOTH clocks — the Halving Clock's hero and the Cycle Clock's "Next
+halving in ~N days": an e2e that means the Halving Clock asks for it `exact`. (2) A new clock is a row of `CLOCKS` and a
+branch in `ClocksFace`, never a new tile. (3) The clock last shown is a module variable: a test that needs the opening
+clock uses a fresh page.
+
+Pinned by `clocksFace.test.tsx`, `almanacGrid.test.ts` and `e2e/almanacGrid.spec.ts` (CLOCKS) —
+`docs/claude/test-suite.md`, "The Clocks".
+
 ### The Almanac grid (BL40, BL45 — the owner's pick B; store unchanged, NO bump)
 
 The hub opens on its faces as a grid — the owner's ask, "a grid of apps … similar to clicking the apps button on macos"
@@ -2921,7 +2948,8 @@ The hub opens on its faces as a grid — the owner's ask, "a grid of apps … si
 - **The page.** The eyebrow — the live-height badge — as before (since 2026-10-31 the eyebrow is full mode's alone and
   the badge heads the Bitcoin group — § The header); under it, in place of the sub-nav pills, the faces as
   tiles in two groups: **Your plan** (Decision, Strategy, Ownership, Cycling, Ledger, Scenario, Emergency, FIRE), then
-  **Bitcoin** (Halving Clock, Cycle Clock, Power Law, Mining, Sats) — each a 24px line icon over its name. Three to a row
+  **Bitcoin** (Halving Clock, Cycle Clock, Power Law, Mining, Sats — since BL63 the two clocks are one tile, Clocks:
+  § The Clocks) — each a 24px line icon over its name. Three to a row
   on a phone; five where the grid is 520px wide or more (a computer, a tablet); two where three wouldn't fit the longest
   names, "Ownership" and "Emergency", on one line inside a tile — under 293px, a 320px phone. The columns follow the
   grid's own width (a container query, `almanac-grid`), since full mode's padding and a phone's differ. The face just
@@ -2947,12 +2975,13 @@ The hub opens on its faces as a grid — the owner's ask, "a grid of apps … si
 - **The plan's link.** `initialFace` — the "other price paths" link on THIS MONTH, the Advisor tab and the CB Loan tab —
   still opens the Decision face directly, "from outside" (`fromOutside`): its swipe, like "← Back", returns to where the
   owner came from, as before the grid. Any move inside the hub — a tile, "← Almanac" (the header's "Almanac" since
-  2026-10-31), the Decision face's links to Cycling, Ownership or Strategy and its crash row's "→ Emergency Console",
-  the Cycle Clock's to the Halving Clock (`openFace`) — ends that; the swipe then goes to the grid.
+  2026-10-31), the Decision face's links to Cycling, Ownership or Strategy and its crash row's "→ Emergency Console"
+  (`openFace`) — ends that; the swipe then goes to the grid. (The Cycle Clock's link to the Halving Clock was such a
+  move until BL63; it turns the Clocks' switch now, inside the one face.)
 - **Gates.** An open face whose gate closes — the loan switched off, the log emptied, FIRE off this deploy (an
   `initialFace` of 'fire' there) — goes back to the grid, where its tile has gone too: one effect on `faceShown`, in place
   of the five per-face effects that fell back to the Halving Clock.
-- **Icons.** `FaceIcon.tsx` — fourteen drawings (the Engine's since BL61), one a face, decorative (`aria-hidden`; a tile's name is its accessible
+- **Icons.** `FaceIcon.tsx` — twelve drawings (fourteen while the Engine was a face, BL61 until BL67, and each clock had its own, until BL63), one a face, decorative (`aria-hidden`; a tile's name is its accessible
   name). New because the pills' glyphs couldn't serve: ₿ (Cycle Clock, Power Law) and ⚖ (Scenario, Ownership) were
   shared, and ⛏ and 🚨 showed as colour emoji on an iPhone. The Decision face's own links keep their glyphs ("♻ Cycling",
   "⚖ Ownership", "◈ Strategy").
@@ -3199,10 +3228,10 @@ the bar: `viewer.md` § BL50.
   moved, and the stored store, its plan events, the pin, FIRE's inputs and inflation unchanged (e2e PREVIEW SAVES
   NOTHING).
 - **His viewer's hub, text for text.** The preview's faces against a real trusted viewer's handed the owner's
-  snapshot — the phone's grid, twelve faces, the owner's Mining switch on: face for face, line for line and field for
+  snapshot — the phone's grid, eleven faces, the owner's Mining switch on: face for face, line for line and field for
   field, but the preview's label (e2e PREVIEW HUB).
 - **His own Almanac unchanged.** Outside the preview the lens is off — no provider, false — so his grid, faces and
-  controls are as before: after the preview, all fourteen faces, his copies, his Pin and his Mining column, no note
+  controls are as before: after the preview, all twelve faces, his copies, his Pin and his Mining column, no note
   (e2e PREVIEW WAY BACK); the flag set in full mode, with a safe roster or a trusted one, leaves his Almanac tab his
   own (e2e FULL MODE PREVIEW); the full-mode hub never gets a provider — the lens is named in its module and AppShell
   alone, the module exports nothing else to provide it (`viewerAccess.test.ts` PREVIEW WIRING). A computer's list
@@ -3220,8 +3249,8 @@ face pager (Gesture P3/P3.1) is GONE, along with everything that existed to arbi
 data/store change; `SwipeStrip` itself stays (Calendar + MonthlyLogOverlay still page).
 - **`almanacGrid.ts`** is the SINGLE source for the grid's tiles (it replaced `visibleFaces`, the sub-nav pill map, at
   BL45 — § The Almanac grid). Gated faces (defense iff `hasCbLoan`, ledger iff `ledgerFaceAvailable`,
-  cycling and strategy iff `hasCbLoan`; FIRE and the Engine, the owner's only — BL48, BL61) are simply absent from the
-  grid. Fourteen faces in all — the Engine (BL61) first of Your plan's; the FIRE face (batch 1 build 4), last of Your plan's, shows on every deploy since its borrow lane's build 2
+  cycling and strategy iff `hasCbLoan`; FIRE, the owner's only — BL48) are simply absent from the
+  grid. Twelve faces in all (fourteen while the Engine was one, BL61 until BL67, and the two Clocks two, until BL63); the FIRE face (batch 1 build 4), last of Your plan's, shows on every deploy since its borrow lane's build 2
   (B4, BL57 — build 4b's deploy gate is gone). `idx`/`onPage`/`canPage`/`renderPane`/
   `shouldStart` are deleted; the host renders the open face, `{face !== null && renderFace(face)}`, directly (since
   2026-10-31 in the grid's place: `face === null ? <the grid> : renderFace(face)`).
@@ -3246,9 +3275,9 @@ data/store change; `SwipeStrip` itself stays (Calendar + MonthlyLogOverlay still
   no touch-action CSS. See § Chart zoom.
 - ⚠ Do NOT re-introduce a face pager without re-deriving the chart/edge exclusions and the axis-ownership CSS
   above; the reason each existed is recorded here.
-- Tests: `e2e/navigation.spec.ts` (open the Halving Clock, then the Cycle Clock, by their tiles, asserting `Open Halving Clock` has
-  count **1** — ⚠ `Next halving` is NOT Halving-only, CycleClock's demoted halving card carries it too, so the
-  Cycle-only string at count 1 is what proves a single mounted face; a committed mid-screen horizontal drag
+- Tests: `e2e/navigation.spec.ts` (open the Clocks by their tile, then turn the switch to Cycle (BL63), asserting `Open Halving Clock` has
+  count **1** — ⚠ a loose `Next halving` is NOT Halving-only, CycleClock's demoted halving card carries it too, so the
+  Cycle-only string at count 1 is what proves a single mounted clock; a committed mid-screen horizontal drag
   does NOT change face; gated-face skip by opening every face the grid offers but Decision and FIRE while `!hasCbLoan`; a chart scrub stays on the
   Power Law face; edge-swipe back still works on Almanac). `faceHostBox` was deleted from `e2e/helpers.ts`.
 

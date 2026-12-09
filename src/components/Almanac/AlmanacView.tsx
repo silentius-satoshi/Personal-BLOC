@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import HalvingClock from './HalvingClock';
-import CycleClock from './CycleClock';
+import ClocksFace from './ClocksFace';
 import FreshnessBadge from './FreshnessBadge';
 import AlmanacConsentSheet from './AlmanacConsentSheet';
 import { useChainTip } from '../../hooks/useChainTip';
@@ -27,8 +26,9 @@ import { ledgerFaceAvailable } from '../../lib/ledgerCsv';
 import styles from './AlmanacView.module.css';
 
 /**
- * Almanac — a HUB SHELL (the grid + face host; full mode's eyebrow) for THIRTEEN faces: Halving Clock / Cycle Clock
- * (both cycleModel-only, rendered inside the shared `.container`, which now itself `composes: toolContainer`),
+ * Almanac — a HUB SHELL (the grid + face host; full mode's eyebrow) for TWELVE faces: the Clocks (`ClocksFace` — the
+ * Halving Clock and the Cycle Clock behind one Halving · Cycle switch since BL63; two faces until then —
+ * both cycleModel-only, rendered inside the shared `.container`, which now itself `composes: toolContainer`),
  * Mining / Sats (each embeds the REAL tool's main content PLUS its own input panel, stacked in a `.faceStack` in
  * that tool's own mobile DOM order — mining panel-first, sats main-first, mirroring the presence/absence of
  * AppShell's converter-only `order` override; at ≥768px `.faceStack` goes two-column mirroring AppShell's own
@@ -45,7 +45,7 @@ import styles from './AlmanacView.module.css';
  * AlmanacView's own `.container` all compose from the same `toolShell.module.css`; the faces, Power Law's
  * included, compose CyclingFace's 960px `.face`). Holds the local face state (nothing persisted, nothing synced). P3: the
  * single useChainTip lives HERE and feeds the SAME height/mode to the
- * two clock faces, so switching faces is pure presentation and never remounts the data layer (§14.5 by
+ * two clocks (through the Clocks face), so switching faces is pure presentation and never remounts the data layer (§14.5 by
  * construction) — Mining/PowerLaw/Sats/defense don't consume it at all, and no face fetches a block height of
  * its own (D2), so the badge's "live off" holds everywhere. The badge is the live-block-height toggle (device-local;
  * one-time consent on first enable); it heads the grid's Bitcoin group, whose two clocks read the height and say
@@ -78,7 +78,8 @@ import styles from './AlmanacView.module.css';
  * vertical stroke that starts anywhere scrolls the page. Do NOT re-introduce a pager here without re-deriving those
  * exclusions.
  *
- * ISOLATION WALL (restated, unchanged): cycleModel/HalvingClock/CycleClock import nothing from the
+ * ISOLATION WALL (restated, unchanged): cycleModel/HalvingClock/CycleClock — and ClocksFace, the one face that holds the
+ * two since BL63 — import nothing from the
  * risk/position core (§2); emergencyModel imports nothing from cycleModel/power-law (§7). Co-locating the
  * faces under one hub is navigation only — it crosses neither wall.
  */
@@ -189,8 +190,7 @@ export default function AlmanacView({ initialFace, registerBack, registerTitleLi
   // The face content for a face key. Pure presentation — switching faces never remounts the hub's
   // useChainTip (§14.5).
   const renderFace = (f: Face): ReactNode => {
-    if (f === 'halving')  return <div className={styles.container}><HalvingClock height={tip.height} mode={tip.mode} /></div>;
-    if (f === 'cycle')    return <div className={styles.container}><CycleClock height={tip.height} mode={tip.mode} onSwitchToHalving={() => openFace('halving')} /></div>;
+    if (f === 'clocks')   return <div className={styles.container}><ClocksFace height={tip.height} mode={tip.mode} /></div>;
     if (f === 'defense')  return <CbDefenseTool />;
     if (f === 'ledger')   return <LedgerFace />;
     if (f === 'cycling')  return <CyclingFace />;
@@ -259,7 +259,7 @@ export default function AlmanacView({ initialFace, registerBack, registerTitleLi
                 <section key={g.group} className={styles.group} aria-labelledby={`almanac-group-${g.group}`}>
                   <div className={styles.groupHead}>
                     <h2 id={`almanac-group-${g.group}`} className={styles.groupLabel}>{g.label}</h2>
-                    {/* The live block height is bitcoin's — the two clocks read it — so its toggle heads that group. */}
+                    {/* The live block height is bitcoin's — the Clocks read it — so its toggle heads that group. */}
                     {g.group === 'bitcoin' && badge}
                   </div>
                   <div className={styles.tiles}>

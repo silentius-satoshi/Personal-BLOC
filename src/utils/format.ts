@@ -111,6 +111,16 @@ export function fmtLtvPct(fraction: number, decimals = 1): string {
   return `${(fraction * 100).toFixed(decimals)}%`;
 }
 
+/**
+ * The room to a liquidation price, in the Engine's word — "41.8% buffer" (BL64): how far bitcoin would have to fall, as a
+ * share of today's price, one decimal, rounded DOWN, so it never shows more room than there is (41.86% reads "41.8%"; a
+ * whole percent rounded to the nearest said "42%"). At or under the line "0.0%"; a figure that isn't one, "—". ONE
+ * formatter: the Engine (`bufferPctText`) and the Safety card's Coinbase and Strike lines print through it.
+ */
+export function fmtBufferPct(drop: number): string {
+  return Number.isFinite(drop) ? `${(Math.floor(Math.max(0, drop) * 1000 + 1e-9) / 10).toFixed(1)}%` : '—';
+}
+
 /** Sweep 3 (A4-5) — a change in percentage points, signed, one decimal ("+1.2", "-0.4"), with its unit when it is a
  *  number. A change that isn't one (∞ − ∞, an LTV on no collateral both sides) is "—" — never "NaNpp" or "+Infinity". */
 export function fmtPpDelta(delta: number, unit = ''): string {

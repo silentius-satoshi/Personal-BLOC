@@ -17,7 +17,8 @@ const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8');
 /** Code with its comments removed — block, JSX and line comments (a `//` after a `:` is a URL, kept). */
 const strip = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
-const ALL: Face[] = ['halving', 'cycle', 'mining', 'powerlaw', 'sats', 'defense', 'ledger', 'scenario', 'cycling', 'ownership', 'unified', 'decision', 'fire'];   // the Engine left for the owner's header (BL67)
+// the Engine left for the owner's header (BL67); the Halving Clock and the Cycle Clock are one face, the Clocks (BL63)
+const ALL: Face[] = ['clocks', 'mining', 'powerlaw', 'sats', 'defense', 'ledger', 'scenario', 'cycling', 'ownership', 'unified', 'decision', 'fire'];
 /** All eight gate combinations — the owner's four and a viewer's (BL48). The FIRE face's deploy gate is gone with its
  *  borrow lane (BL57 B4): it shows on every deploy. */
 const COMBOS: FaceGates[] = [false, true].flatMap((hasCbLoan) => [false, true].flatMap((ledgerAvailable) =>
@@ -27,11 +28,13 @@ const label = (g: FaceGates): string => `loan ${g.hasCbLoan} · ledger ${g.ledge
 /**
  * The pill row's rule as it stood at `0cc0ecd` (AlmanacView's `visibleFaces`), kept here as the reference: the grid
  * shows exactly the faces the pills showed (BL45's kill criterion — a face no viewer could reach before is no nearer).
- * FIRE as the pills showed it on the owner's deploy — every deploy is that one for it now (BL57 B4).
+ * FIRE as the pills showed it on the owner's deploy — every deploy is that one for it now (BL57 B4). Its two clock
+ * pills are the one face they became (BL63, the owner's call: 5 bitcoin tiles → 4) — never gated, so no nearer or
+ * farther for anyone.
  */
 function pillRow(g: FaceGates): Face[] {
   return [
-    'halving', 'cycle', 'mining', 'powerlaw', 'sats',
+    'clocks', 'mining', 'powerlaw', 'sats',
     ...(g.hasCbLoan ? ['defense' as Face] : []),
     ...(g.ledgerAvailable ? ['ledger' as Face] : []),
     'scenario',
@@ -48,7 +51,7 @@ describe('⭐ the catalogue', () => {
     expect(FACE_TILES.map((t) => t.key).sort(), 'CATALOGUE every face once').toEqual([...ALL].sort());
     expect(Object.fromEntries(FACE_TILES.map((t) => [t.key, t.name])), 'CATALOGUE the names').toEqual({
       decision: 'Decision', unified: 'Strategy', ownership: 'Ownership', cycling: 'Cycling', ledger: 'Ledger',
-      scenario: 'Scenario', defense: 'Emergency', fire: 'FIRE', halving: 'Halving Clock', cycle: 'Cycle Clock',
+      scenario: 'Scenario', defense: 'Emergency', fire: 'FIRE', clocks: 'Clocks',
       powerlaw: 'Power Law', mining: 'Mining', sats: 'Sats',
     });
     expect(FACE_GROUPS, 'CATALOGUE the groups, in order').toEqual([
@@ -61,7 +64,9 @@ describe('⭐ the catalogue', () => {
     expect(all.map((g) => g.label), 'ORDER the groups').toEqual(['Your plan', 'Bitcoin']);
     expect(all[0].tiles.map((t) => t.name), 'ORDER your plan').toEqual(
       ['Decision', 'Strategy', 'Ownership', 'Cycling', 'Ledger', 'Scenario', 'Emergency', 'FIRE']);   // the Engine left (BL67)
-    expect(all[1].tiles.map((t) => t.name), 'ORDER bitcoin').toEqual(['Halving Clock', 'Cycle Clock', 'Power Law', 'Mining', 'Sats']);
+    // BL63 — the two Clocks, one tile: bitcoin's five are four. Mutation: both clock tiles kept → red
+    expect(all[1].tiles.map((t) => t.name), 'ORDER bitcoin').toEqual(['Clocks', 'Power Law', 'Mining', 'Sats']);
+    expect(FACE_TILES.length, 'ORDER twelve faces').toBe(12);
   });
 });
 
@@ -69,7 +74,7 @@ describe('⭐ the gates', () => {
   it('⭐ GATES — the loan, the Ledger\'s data and a viewer\'s device, each on its own faces, in all eight combinations', () => {
     for (const g of COMBOS) {
       const want: Record<Face, boolean> = {
-        decision: true, ownership: true, scenario: true, halving: true, cycle: true, powerlaw: true, mining: true, sats: true,
+        decision: true, ownership: true, scenario: true, clocks: true, powerlaw: true, mining: true, sats: true,
         unified: g.hasCbLoan, cycling: g.hasCbLoan, defense: g.hasCbLoan, ledger: g.ledgerAvailable,
         fire: !g.viewer,   // BL48 (V1) — the owner's only: a viewer has no FIRE face; on every deploy for the owner (BL57 B4)
       };
@@ -116,7 +121,7 @@ describe('⭐ the hub', () => {
       /useEffect\(\(\) => \{\s*if \(face !== null && !faceShown\(face, \{ hasCbLoan, ledgerAvailable, viewer: seenAsViewer \}\)\) setFace\(null\);\s*\}, \[face, hasCbLoan, ledgerAvailable, seenAsViewer\]\);/);
     expect(HUB, 'ONE RULE no pill list').not.toMatch(/visibleFaces|subnav/);
     expect(HUB, 'ONE RULE no gate spread of its own').not.toMatch(/hasCbLoan \?|ledgerAvailable \?/);
-    expect(HUB, 'ONE RULE no face falls back to a face').not.toMatch(/setFace\('halving'\)/);
+    expect(HUB, 'ONE RULE no face falls back to a face').not.toMatch(/setFace\('(clocks|decision|halving)'\)/);
   });
 
   it('⭐ BACK — a face reports its way to the grid; the grid, the link\'s face and the list report none', () => {
@@ -126,7 +131,10 @@ describe('⭐ the hub', () => {
     expect(HUB, 'BACK the one level').toMatch(
       /useEffect\(\(\) => \{\s*registerBack\?\.\(face !== null && !fromOutside && !listMode \? toGrid : null\);\s*return \(\) => registerBack\?\.\(null\);\s*\}, \[face, fromOutside, toGrid, registerBack, listMode\]\);/);
     expect(HUB, 'BACK a face\'s own links are inside').toContain("if (f === 'decision')  return <DecisionFace onNavigate={openFace} />;");
-    expect(HUB, 'BACK the cycle clock\'s link is inside').toContain('onSwitchToHalving={() => openFace(\'halving\')}');
+    // BL63 — the Cycle Clock's "Open Halving Clock →" stays inside its face: it turns the Clocks' switch
+    expect(HUB, 'BACK the two clocks, one branch').toContain("if (f === 'clocks')   return <div className={styles.container}><ClocksFace height={tip.height} mode={tip.mode} /></div>;");
+    expect(strip(read('src/components/Almanac/ClocksFace.tsx')), 'BACK the cycle clock\'s link turns the switch')
+      .toContain("<CycleClock height={height} mode={mode} onSwitchToHalving={() => setClock('halving')} />");
     expect(HUB, 'BACK the ring').toMatch(/className=\{`\$\{styles\.tile\} \$\{t\.key === lastFace \? styles\.tileLast : ''\}`\}/);
   });
 

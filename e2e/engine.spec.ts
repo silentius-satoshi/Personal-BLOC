@@ -218,6 +218,19 @@ test.describe('the Engine · Micro (BL61)', () => {
     expect(await frames(page), 'MOTION no loop under reduced motion').toBeLessThan(3);
   });
 
+  test('⭐ SAME WORDS — the Safety card says the room to liquidation as the Engine does: "buffer", one decimal, rounded down, on Coinbase\'s line and Strike\'s (BL64)', async ({ page }) => {
+    // mutations: the card back on "42% drop away" → red; Strike's line left in the old words → red
+    // The seed: $50,000 on 1 ₿ at Coinbase → liquidation $58,139.53, 41.86% below $100,000; $10,000 on 0.5 ₿ at Strike
+    // (85%) → $23,529.41, 76.47% below.
+    await start(page);
+    await expect(page.getByText('$41,860.47 above liq ~$58,139.53 · 41.8% buffer · $50,000.00 balance', { exact: true }), 'SAME WORDS Coinbase\'s line').toBeVisible();
+    await page.getByText('⇄ liquidation', { exact: true }).click();
+    await expect(page.getByText('₿0.50000 · $76,470.59 above liq ~$23,529.41 · 76.4% buffer · $10,000.00 balance', { exact: true }), 'SAME WORDS Strike\'s line').toBeVisible();
+    await expect(page.getByText(/drop away/), 'SAME WORDS the old words gone').toHaveCount(0);
+    await openEngine(page);
+    await expect(status(page), 'SAME WORDS the Engine\'s').toBeVisible();   // "41.8% buffer to the liquidation price"
+  });
+
   test('⭐ LIVE FEED — open, the Engine asks the feed for each second and rides it; closed, the feed goes back to its 5 s (BL64)', async ({ page }) => {
     // mutations: the Engine on the 5 s feed (no per-second hold) → red; the picture on the saved price while live → red
     // BL65 — the journal's chart opens on its LIVE strip, which holds the per-second channel too (`liveChart.spec.ts`), so

@@ -2424,7 +2424,7 @@ goes red.)
   - `e2e/viewerAlmanac.spec.ts` (9, new — the first viewer e2e: an owner's context builds the real trusted and safe
     payloads, the viewer's page applies them through the relay path's own `applyViewerSnapshot`; round synthetic
     figures, live prices aborted, the history stubbed, a fixed day): PARITY (a phone, the loan and a logged month:
-    twelve faces — the owner's thirteen less FIRE — field for field and line for line but BL48's own lines; the
+    eleven faces — the owner's twelve less FIRE — field for field and line for line but BL48's own lines; the
     Ledger's "→ Cold" the owner's) · PARITY LIST (a computer's list, no loan and no log: the same, face for face; FIRE's
     entry the owner's alone) · WAY IN · SAFE (and trusted-shaped snapshots that can't apply — settings not an object, and the independent check's
     `settings: null`, which threw nothing: wiped, never trusted) ·
@@ -2497,11 +2497,11 @@ goes red.)
     `backPlace.test.ts` ORDER (Branches I and J).
   - `e2e/viewerAlmanac.spec.ts` 10 → 16 (a describe of its own): PREVIEW BAR (Trusted: Home · Almanac · Settings; Safe:
     Home · Settings; the ⚙ and Settings disabled, a forced tap stays) · PREVIEW HUB (the owner's preview — his Mining
-    switch on — against a real trusted viewer handed his snapshot: twelve faces, field for field and line for line but
+    switch on — against a real trusted viewer handed his snapshot: eleven faces, field for field and line for line but
     the label) · PREVIEW SAVES NOTHING (five plan faces' sliders, Decision's dock Line, Scenario's lever: the faces move;
     the stored store, `planEvents`, the pin, FIRE's inputs and inflation unchanged; no FIRE, Pin or copies) · PREVIEW WAY
     BACK ("← Preview" and the swipe — its under-layer the preview — keep the choice; no Mining column in the preview's
-    Ledger; on a long face scrolled away, the label still on screen; Exit; his own Almanac: thirteen faces, copies, Pin,
+    Ledger; on a long face scrolled away, the label still on screen; Exit; his own Almanac: twelve faces, copies, Pin,
     his Mining column, no note; the choice ends with the preview) · SAFE PREVIEW (no way in; the Almanac tab put back; a
     roster turned safe with the grid open → the preview; Settings opened inside the hub, then the roster turned safe →
     "← Preview", never "← Almanac") · FULL MODE PREVIEW (the flag set in full mode, a safe roster and a trusted one:
@@ -3134,6 +3134,34 @@ goes red.)
   - `e2e/planOfRecord.spec.ts` STALL: the chart opens on its strip, so a history that never answers shows there —
     `data-empty` "Waiting for prices" while the request is open, "No prices right now" past the limit — and on a range
     in the chart's own words, "price history unavailable", as before.
+- **The buffer words (BL64's call 3 A, its follow-up; 2026-12-04)** (Light; no store change; +1 unit file, +3 unit
+  tests, +1 e2e): the Safety card says the room to liquidation as the Engine does.
+  - `src/utils/__tests__/fmtBufferPct.test.ts` (3, new): ⭐ BUFFER (the round loan's 41.86% is "41.8%"; rounded down;
+    "0.0%" at or under the line; "—" for a figure that isn't one) · ⭐ NEVER MORE ROOM (7,300 buffers from none to all:
+    never above the true figure, never a tenth below) · ⭐ ONE FORMATTER (the Engine's `bufferPctText` is it; the Safety
+    card's three lines print through it with the word "buffer"; no "drop away" left on the card, and its stale-price
+    warning in the same word — "the buffer is smaller than shown" (v1.2); a grep of
+    `src/components/` finds no `(…DropPct * 100).toFixed(…)`).
+  - `e2e/engine.spec.ts` ⭐ SAME WORDS (Daily: Coinbase's line "· 41.8% buffer ·", Strike's after its flip "· 76.4%
+    buffer ·", no "drop away"; then the Engine's status). `e2e/planOfRecord.spec.ts` SAFETY reads Coinbase's line on
+    THIS MONTH.
+- **The Clocks (BL63; 2026-12-04)** (Light; no store change; +1 unit file, +3 unit tests, +1 e2e): the Halving Clock
+  and the Cycle Clock, one face with a switch.
+  - `src/components/Almanac/__tests__/clocksFace.test.tsx` (3, new; a static render, as `cycleClocks.test.tsx`):
+    ⭐ ONE TILE (bitcoin's four, "Clocks" first, ungated) · ⭐ SWITCH with ⭐ UNCHANGED (the face's markup is the switch
+    — a tablist "Clock", Halving chosen — followed by the Halving Clock's own markup, byte for byte; no Cycle Clock
+    under it) · ⭐ CYCLE (one clock or the other, each its own component; the Cycle Clock's link turns the switch; the
+    clock last shown in a module variable; no store, no storage; the switch's CSS in tokens).
+  - Moved on purpose: `almanacGrid.test.ts` (twelve faces; `clocks` in the catalogue, the order, the gates and the
+    pill-row reference; BACK reads the link in `ClocksFace`), `fireWiring.test.ts` (⭐ THIRTEEN is ⭐ TWELVE).
+  - `e2e/almanacGrid.spec.ts` ⭐ CLOCKS (one tile; the badge still heads Bitcoin — counted inside the Bitcoin group,
+    v1.2: a page-wide count stayed green with the badge under Your plan; the switch over the clock; each
+    clock's own words; one clock at a time; the Cycle Clock's link; kept across the grid; nothing stored; a reload opens
+    on Halving). The lines that named the two tiles name "Clocks": `almanacGrid`, `almanacList` (twelve items; AGAIN
+    reopens the face on its Cycle Clock), `navigation` (the Clocks swap by their switch; "Next halving" asked `exact`),
+    `backPlace`, `viewerAlmanac` (twelve faces, a viewer's eleven). With one tile, `readFace` reads the clock the
+    face opens on, so PARITY, PARITY LIST and PREVIEW HUB turn the switch and compare the Cycle Clock too (v1.2:
+    `readCycleClock`, its premise the Cycle Clock's own link — without the tap it is red); v1.1 had let it out of all three.
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

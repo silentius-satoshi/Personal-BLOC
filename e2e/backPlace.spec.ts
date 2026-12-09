@@ -56,8 +56,8 @@ test.describe('the header\'s way out, named (BL47)', () => {
     await page.getByLabel('Almanac').click();
     await expect(grid(page), 'DASH the grid').toBeVisible();
     await expect(anyBack(page), 'DASH the grid: no "←" row').toHaveCount(0);
-    await openAlmanacFace(page, 'Halving Clock');
-    await expect(page.getByText('Next halving'), 'DASH a face').toBeVisible();
+    await openAlmanacFace(page, 'Clocks');
+    await expect(page.getByText('Next halving', { exact: true }), 'DASH a face').toBeVisible();
     await expect(anyBack(page), 'DASH on a face: no "←" row').toHaveCount(0);
     await page$(page, 'Dashboard').click();
     await expect(dashboard(page), 'DASH the Almanac → the Dashboard').toHaveAttribute('aria-current', 'page');
@@ -73,8 +73,8 @@ test.describe('the header\'s way out, named (BL47)', () => {
     await expect(tab(page, 'Daily'), 'JOURNAL Settings → Daily').toHaveAttribute('aria-selected', 'true');
     await page.getByLabel('Almanac').click();
     await expect(anyBack(page), 'JOURNAL the grid: no "←" row').toHaveCount(0);
-    await openAlmanacFace(page, 'Halving Clock');
-    await expect(page.getByText('Next halving'), 'JOURNAL a face').toBeVisible();
+    await openAlmanacFace(page, 'Clocks');
+    await expect(page.getByText('Next halving', { exact: true }), 'JOURNAL a face').toBeVisible();
     await page$(page, 'Journal').click();
     await expect(tab(page, 'Daily'), 'JOURNAL the Almanac → Daily').toHaveAttribute('aria-selected', 'true');
   });

@@ -26,6 +26,11 @@ export const toCents = (n) => (Number.isFinite(n) ? Math.round((n + Number.EPSIL
 Which screen prints through which formatter: § Critical Constraints ("THIS MONTH, Daily and Daily's sheets print dollars
 to the cent").
 
+**Percents that carry a promise go through their one formatter** (`utils/format.ts`): a loan level through `fmtLtvPct`
+(an infinite one is "∞", never "Infinity%"), and the room to a liquidation price through `fmtBufferPct` — "41.8%
+buffer", one decimal, rounded DOWN, so it never shows more room than there is (BL64: the Engine's word, the Safety
+card's Coinbase and Strike lines too).
+
 ---
 
 ## Date Formatting — `todayLocalISO()` / `toLocalISO()` (`src/utils/format.ts`)

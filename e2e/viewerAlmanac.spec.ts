@@ -130,6 +130,11 @@ async function readFace(page: Page, name: string): Promise<{ lines: string[]; fi
   const nav = page.getByRole('navigation', { name: 'Faces' });
   if (!(await nav.isVisible())) await back.click();
   await nav.getByRole('button', { name, exact: true }).click();
+  return settled(page);
+}
+
+/** The open face's text and fields once they stop changing — `readFace`'s reading, of the face as it stands. */
+async function settled(page: Page): Promise<{ lines: string[]; fields: string[] }> {
   // BL67 — the owner's header heads his pages, a viewer's "←" row his: neither is the face, so both are left out
   const read = () => page.evaluate(() => ({
     text: ((): string => {
@@ -156,20 +161,35 @@ async function readFace(page: Page, name: string): Promise<{ lines: string[]; fi
   return { lines, fields: last.fields };
 }
 
+/** The Clocks are one face for two clocks (BL63), and `readFace` reads the clock the face opens on — the Halving Clock.
+ *  The Cycle Clock was a face of its own and in every comparison here; it stays in them by the switch. */
+const CYCLE = 'Clocks · Cycle';
+async function readCycleClock(page: Page, tag: string): Promise<{ lines: string[]; fields: string[] }> {
+  await page.getByRole('tablist', { name: 'Clock' }).getByRole('tab', { name: 'Cycle', exact: true }).click();
+  const r = await settled(page);
+  // Mutation: the tap left out → the Halving Clock read twice → red here
+  expect(r.lines.filter((l) => l.includes('Open Halving Clock')), `${tag} premise: the Cycle Clock is the one read`).toHaveLength(1);
+  return r;
+}
+
 /** Every face the owner's hub offers, read on his device; then the same faces on a trusted viewer's, handed the real
  *  snapshot: the owner's less FIRE (V1), field for field and line for line but BL48's own lines — and, in the list,
  *  their entries (the Engine, a page of the owner's header since BL67, is no face). A phone with the loan and a logged
- *  month (all thirteen), or a computer's list with
+ *  month (all twelve — the two Clocks one face, BL63), or a computer's list with
  *  neither. */
 async function parity(page: Page, browser: Browser, c: { loan: boolean; width: number; tag: string }): Promise<void> {
   const owner = await ownerDevice(browser, ownerState(true, c.loan), c.width);
   await owner.page.getByLabel('Almanac').click();
   const ownerFaces = await faceNames(owner.page, `${c.tag} premise:`);
-  if (c.loan) expect(ownerFaces, `${c.tag} premise: the owner gets all thirteen`).toHaveLength(13);
+  if (c.loan) expect(ownerFaces, `${c.tag} premise: the owner gets all twelve`).toHaveLength(12);
   else expect(ownerFaces, `${c.tag} premise: no loan, no log — fewer faces, FIRE among them`).toEqual(expect.arrayContaining(['FIRE']));
   if (!c.loan) expect(ownerFaces, `${c.tag} premise: the gates closed`).not.toContain('Ledger');
   const ownerRead: Record<string, { lines: string[]; fields: string[] }> = {};
-  for (const f of ownerFaces) ownerRead[f] = await readFace(owner.page, f);
+  expect(ownerFaces, `${c.tag} premise: the Clocks among them`).toContain('Clocks');
+  for (const f of ownerFaces) {
+    ownerRead[f] = await readFace(owner.page, f);
+    if (f === 'Clocks') ownerRead[CYCLE] = await readCycleClock(owner.page, `${c.tag} the owner's`);
+  }
 
   if (c.width > 390) await page.setViewportSize({ width: c.width, height: 900 });
   await viewerDevice(page, owner.trusted);
@@ -178,8 +198,7 @@ async function parity(page: Page, browser: Browser, c: { loan: boolean; width: n
   expect(viewerFaces, `${c.tag} the owner's faces, less the Engine and FIRE (BL61, V1)`).toEqual(
     ownerFaces.filter((f) => f !== 'FIRE' && f !== 'Engine'));
   const ownerOnly = c.width >= 1200 ? [...OWNER_ONLY, 'FIRE', 'Engine'] : OWNER_ONLY;   // the list draws its faces' names
-  for (const f of viewerFaces) {
-    const v = await readFace(page, f);
+  const same = (f: string, v: { lines: string[]; fields: string[] }): void => {
     const o = ownerRead[f];
     expect(v.fields, `${c.tag} ${f}: every field's value and lock`).toEqual(o.fields);
     const missing = o.lines.filter((l) => !v.lines.includes(l));
@@ -189,6 +208,10 @@ async function parity(page: Page, browser: Browser, c: { loan: boolean; width: n
     expect(v.lines.filter((l) => !VIEWER_ONLY.includes(l)), `${c.tag} ${f}: the same text, in order`)
       .toEqual(o.lines.filter((l) => !ownerOnly.includes(l)));
     if (f === 'Ledger') expect(v.lines.some((l) => l.includes('₿0.10000')), `${c.tag} Ledger: the owner's → Cold (V2)`).toBe(true);
+  };
+  for (const f of viewerFaces) {
+    same(f, await readFace(page, f));
+    if (f === 'Clocks') same(CYCLE, await readCycleClock(page, c.tag));
   }
   await owner.close();
 }
@@ -469,18 +492,25 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     await expect(owner.page.getByRole('button', { name: '← Preview', exact: true }), 'PREVIEW HUB "← Preview" back').toBeVisible();
     await expect(owner.page.getByText(LABEL('Trusted')), 'PREVIEW HUB the label over it').toBeVisible();
     const faces = await faceNames(owner.page, 'PREVIEW HUB the preview\'s');
-    expect(faces, 'PREVIEW HUB premise: twelve faces, no FIRE (V1)').toHaveLength(12);
+    expect(faces, 'PREVIEW HUB premise: eleven faces, no FIRE (V1)').toHaveLength(11);
     const previewRead: Record<string, { lines: string[]; fields: string[] }> = {};
-    for (const f of faces) previewRead[f] = await readFace(owner.page, f);
+    expect(faces, 'PREVIEW HUB premise: the Clocks among them').toContain('Clocks');
+    for (const f of faces) {
+      previewRead[f] = await readFace(owner.page, f);
+      if (f === 'Clocks') previewRead[CYCLE] = await readCycleClock(owner.page, 'PREVIEW HUB the preview\'s');
+    }
     await viewerDevice(page, owner.trusted);
     await openAlmanac(page, 'PREVIEW HUB the viewer\'s');
     expect(await faceNames(page, 'PREVIEW HUB the viewer\'s'), 'PREVIEW HUB face for face').toEqual(faces);
-    for (const f of faces) {
-      const v = await readFace(page, f);
+    const same = (f: string, v: { lines: string[]; fields: string[] }): void => {
       const p = previewRead[f];
       expect(p.fields, `PREVIEW HUB ${f}: every field's value and lock`).toEqual(v.fields);
       expect(p.lines.filter((l) => LABEL('Trusted').test(l)), `PREVIEW HUB ${f}: the label, once`).toHaveLength(1);
       expect(p.lines.filter((l) => !LABEL('Trusted').test(l)), `PREVIEW HUB ${f}: line for line`).toEqual(v.lines);
+    };
+    for (const f of faces) {
+      same(f, await readFace(page, f));
+      if (f === 'Clocks') same(CYCLE, await readCycleClock(page, 'PREVIEW HUB the viewer\'s'));
     }
     await owner.close();
   });
@@ -568,7 +598,7 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     await page.getByLabel('Almanac').click();
     await expect(page.locator('[data-owner-header]'), 'WAY BACK his Almanac: his own header (BL67)').toBeVisible();
     await expect(page.getByText(LABEL('Trusted')), 'WAY BACK his Almanac: no label').toHaveCount(0);
-    expect(await faceNames(page, 'WAY BACK his own'), 'WAY BACK his own: all thirteen, FIRE among them').toHaveLength(13);
+    expect(await faceNames(page, 'WAY BACK his own'), 'WAY BACK his own: all twelve, FIRE among them').toHaveLength(12);
     await readFace(page, 'Decision');
     await expect(page.getByRole('button', { name: 'Download .txt' }), 'WAY BACK his copies').toBeVisible();
     await expect(page.getByRole('note'), 'WAY BACK no note').toHaveCount(0);

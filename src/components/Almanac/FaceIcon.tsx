@@ -3,7 +3,7 @@ import type { Face } from './almanacGrid';
 
 /**
  * The grid's line icons (BL45) — one per face, drawn for the grid the owner picked (B): a 24px box, a 1.75 stroke in the
- * tile's own colour, round ends. One a face — thirteen (the Engine's left with it for the owner's header, BL67) — since the pills' glyphs couldn't serve — two faces shared one (₿ Cycle Clock
+ * tile's own colour, round ends. One a face — twelve (the Engine's left with it for the owner's header, BL67; the two Clocks share one since BL63) — since the pills' glyphs couldn't serve — two faces shared one (₿ Cycle Clock
  * and ₿ Power Law; ⚖ Scenario and ⚖ Ownership) and two showed as colour emoji on an iPhone (⛏, 🚨). Decorative: the
  * tile's name is its accessible name.
  */
@@ -24,10 +24,9 @@ const PATHS: Record<Face, ReactNode> = {
   defense: <><path d="M12 3.5l9 16H3z" /><path d="M12 10v4.5" /><path d="M12 17.5v.01" /></>,
   // a target — the number to stop working
   fire: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1.5" /></>,
-  // a clock with its quarter shaded — the halving countdown
-  halving: <><path d="M12 3a9 9 0 0 1 9 9h-9z" style={{ fill: 'currentColor', fillOpacity: 0.25, stroke: 'none' }} /><circle cx="12" cy="12" r="9" /><path d="M12 12V3" /><path d="M12 12h9" /></>,
-  // a circle coming round — the four-year cycle
-  cycle: <><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4h-4" /><circle cx="12" cy="12" r="1.5" /></>,
+  // a clock with its quarter shaded — the Clocks: the halving countdown and the four-year cycle (one face since BL63;
+  // the Halving Clock's icon, the face it opens on)
+  clocks: <><path d="M12 3a9 9 0 0 1 9 9h-9z" style={{ fill: 'currentColor', fillOpacity: 0.25, stroke: 'none' }} /><circle cx="12" cy="12" r="9" /><path d="M12 12V3" /><path d="M12 12h9" /></>,
   // a curve on its axes — price against its trend
   powerlaw: <><path d="M4 4v16h16" /><path d="M7 17c4-1 7-4 9-8s3-4 4-5" /></>,
   // a block — mining
