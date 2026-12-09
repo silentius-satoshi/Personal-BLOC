@@ -6,7 +6,8 @@
 
 .head {
   display: flex;
-  flex-wrap: wrap;   /* BL65: four pills now — where the price and the pills can't share a line, the pills go under it */
+  flex-wrap: wrap;   /* BL65: four pills now — where the price and the pills can't share a line, the pills go under it
+                        (BL71: at the Engine's 32px that is every phone — or they keep the line and the change goes under) */
   align-items: center;
   justify-content: space-between;
   gap: 6px 8px;
@@ -22,10 +23,28 @@
 }
 
 .price {
-  font-size: 15px;
+  /* BL71 — the Engine's price, figure for figure (EngineFace.module.css `.tkPrice`, on its page's type): the size, the
+     weight, the spacing, the typeface (`enginePalette.ts` ENGINE_FONT) and the flash the way it moved. The green and
+     the red are this page's own tokens, as the Engine's are its page's. `priceChart.test.ts` ONE PRICE holds the two
+     rules together. */
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 24px;
   font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
   color: var(--text-primary);
-  font-family: 'IBM Plex Mono', monospace;
+  transition: color 0.6s;
+}
+.price.up { color: var(--green); transition: none; }
+.price.down { color: var(--red); transition: none; }
+/* …and the Engine's two other rules for it: bigger on a phone, and no ease under reduced motion */
+@media (max-width: 720px) {
+  .price { font-size: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .price { transition: none; }
 }
 
 .change {

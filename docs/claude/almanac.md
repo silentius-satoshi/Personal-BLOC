@@ -2437,7 +2437,7 @@ name, "Engine", then the price bar — whose line "Coinbase · time · 24h range
 `fitFontLoop` shrinks its type just enough, measuring again after each step until it fits — v1.1: Apple's system font
 loosens as it shrinks, so one straight-line step, `fitFontPx`, left it 1–5 px over at 280–320 px on the owner's Mac), the
 status (whole, at any width: no line limit — v1.1, Claude Code's m3) (`engineStatus`: the Dashboard's level in a pill — Safe · Fair ·
-Poor, in v2's shades — then v2's sentence, "41.8% buffer to the liquidation price", and the line under it; the
+Poor, in v2's shades — then v2's sentence, "41.86% buffer to the liquidation price", and the line under it; the
 at-support line stays under them), the picture, and v2's month panel, **"One month, one stroke"** (`monthStroke`):
 interest in — and the draws and a refinance's fee, named when there are any (`monthInLabel`, v1.1 D11) — payments out
 with what is logged so far, the loans' net — the pipes' own figures (`engineFlows`), the logged one THIS MONTH's "paid"
@@ -2508,9 +2508,14 @@ they carry the family's figures. Every figure in it is the app's own — none of
   never "nothing owed"; with one entered, the buffer to it, as the Dashboard. On the
   canvas, the prototypes' own — "Price", "Test
   price", "↕ drag", "↺ back to live", "Top", "Price motor", "INTEREST DRIPS IN", "PAYMENTS FLOW OUT", the tape's titles
-  (`tapeTitle`) and foot (`liqFooter`), coins to two places (`btc2`), short dollars (`usdK`), and the room to the line
-  as theirs: "41.8% buffer", one decimal rounded down (`bufferPctText`, v3's `pctDown1` — never more room than there
-  is), in the headline over the canvas too ("Today: a 41.8% buffer to Coinbase's liquidation price", BL64). The
+  (`tapeTitle`) and foot (`liqFooter`, by the tape's width as theirs; drawn through `liqFooterFit` since BL71 v1.1 — where
+  the wording its width names is wider than the tape's box it is drawn a step smaller (10 px for 11), or the next
+  shorter one is, down to the price alone; measured with steady digits, so the words never change with the figure: the foot is
+  drawn from its right end inside the box's clip, so a wider one lost its first letters, and two decimals made each
+  wording a figure longer — on a 393 px phone "$58,140 · 41.86% below ↓" was cut at its "$"), coins to two places
+  (`btc2`), short dollars (`usdK`), and the room to the line as theirs: "41.86% buffer", rounded down (`bufferPctText`;
+  two decimals since BL71 — v3's `pctDown1` printed one — never more room than there
+  is), in the headline over the canvas too ("Today: a 41.86% buffer to Coinbase's liquidation price", BL64). The
   Safety card's Coinbase and Strike lines say it in the same word and format since BL64's follow-up (`fmtBufferPct`,
   utils/format — `bufferPctText` is it): "42% drop away" until then. Dollars whole (`fmtUSD`), loan levels by
   `fmtLtvPct`.

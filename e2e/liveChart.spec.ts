@@ -4,7 +4,7 @@ import { STORE_VERSION, subscribedChannels as subscribed } from './helpers';
 /**
  * LIVE on the price chart (BL65): the Dashboard's chart opens on the live strip — the Engine's tape, the market's price
  * second by second — its pill before 1H · 1D · 1W, wherever the chart stands (THIS MONTH, Daily, a viewer's home). The
- * per-second channel is held only while the strip is on screen. A tap goes between the last 5 and the last 30 minutes; a
+ * per-second channel is held only while the strip is on screen. It opens on the last 30 minutes (BL71); a tap goes between that and the last 5; a
  * mouse, or a finger sliding sideways, reads the tape. The feed here is fake (page.routeWebSocket): playwright.config.ts
  * resolves Coinbase's hosts nowhere, so no test reaches the real one. Synthetic, round prices. Each assertion carries
  * its tag; a finger's stroke is a real touch (CDP, as `engine.spec.ts`), so the page takes an up-and-down one as a phone
@@ -47,13 +47,15 @@ const KEEP_OBSERVERS = `
   })();
 `;
 
-/** The history, a REST price of $100,000 and a fake feed; then the page (`state`'s), at its `landmark`. */
-async function open(page: Page, o: { state?: string; landmark?: Locator; observers?: boolean } = {}): Promise<Feed> {
+/** The history, a REST price of $100,000 and a fake feed; then the page (`state`'s), at its `landmark`. `historyAfterMs`
+ *  holds each history answer that long, so a copy this device already has is on screen first. */
+async function open(page: Page, o: { state?: string; landmark?: Locator; observers?: boolean; historyAfterMs?: number } = {}): Promise<Feed> {
   const feed: Feed = { sockets: [], sent: [], tick: (price) => {
     feed.sockets[feed.sockets.length - 1].send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price }));
   } };
-  await page.route(/\/api\/btc-candles/, (route) => {
+  await page.route(/\/api\/btc-candles/, async (route) => {
     const g = Number(new URL(route.request().url()).searchParams.get('granularity')) || 900;
+    if (o.historyAfterMs) await new Promise((r) => setTimeout(r, o.historyAfterMs));
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(candleRows(g)) });
   });
   await page.route(/blockchain\.info/, (r) => r.fulfill({ contentType: 'application/json', body: HISTORY }));
@@ -116,6 +118,53 @@ const fling = (page: Page): Promise<boolean> => strip(page).evaluate((cv) => {
   kept.cb([entry(true, now - 16), entry(false, now)], kept.io);
   return true;
 });
+/** How many minutes back the strip's readout stands: its moment (`data-read`) against the page's own clock. NaN while it
+ *  reads nothing. */
+const backMin = (page: Page): Promise<number> => strip(page).evaluate((c) => {
+  const m = /^(\d{1,2}):(\d\d):(\d\d) ([AP])M/.exec(c.getAttribute('data-read') ?? '');
+  if (m === null) return NaN;
+  const now = new Date();
+  const at = new Date(now);
+  at.setHours((Number(m[1]) % 12) + (m[4] === 'P' ? 12 : 0), Number(m[2]), Number(m[3]), 0);
+  const back = (now.getTime() - at.getTime()) / 60_000;
+  return back < -1 ? back + 24 * 60 : back;   // a moment before midnight, read after it
+});
+/** Init script: this device's copies of the day's and the week's histories (lib/btcCandlesCache's key and shape), landed
+ *  at `at`, every close an invented `last`. */
+const oldCopies = (at: number, last: number): string => {
+  const line = (g: number) => Array.from({ length: 6 }, (_, i) => ({ t: (Math.floor(at / 1000 / g) - (5 - i)) * g * 1000, price: last }));
+  return `localStorage.setItem('bloc-btc-candles', ${JSON.stringify(JSON.stringify({ v: 1, ranges: { '1D': { at, candles: line(900) }, '1W': { at, candles: line(3600) } } }))});`;
+};
+/** Init script (TICKS ONLY): every colour the headline's price takes, frame by frame, from before the app draws — and
+ *  whether the chart was ever drawn old (muted, "as of …"). */
+const WATCH_PRICE = `
+  (() => {
+    const seen = { colours: [], old: false };
+    window.__price = seen;
+    const step = () => {
+      const el = document.querySelector('[data-price]');
+      if (el) {
+        const c = getComputedStyle(el).color;
+        if (seen.colours[seen.colours.length - 1] !== c) seen.colours.push(c);
+      }
+      if (document.querySelector('[data-old="true"]')) seen.old = true;
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  })();
+`;
+interface Watched { colours: string[]; old: boolean }
+const watched = (page: Page): Promise<Watched> => page.evaluate(() => {
+  const w = (window as unknown as { __price: Watched }).__price;
+  return { colours: [...w.colours], old: w.old };
+});
+const watchAgain = (page: Page): Promise<void> => page.evaluate(() => {
+  const w = (window as unknown as { __price: Watched }).__price;
+  w.colours = []; w.old = false;
+});
+/** The page's green and red — the flash's two colours (the tokens `--green` and `--red`, as the browser computes them). */
+const GREEN = 'rgb(78, 203, 130)';
+const RED = 'rgb(232, 80, 74)';
 /** The readout's words: a moment to the second, and a price to the cent (Daily's dollars). */
 const READ = /^\d{1,2}:\d\d:\d\d [AP]M · BTC : \$\d{2,3},\d{3}\.\d\d$/;
 
@@ -128,8 +177,16 @@ test.describe('LIVE on the price chart (BL65)', () => {
     await expect(pill(page, '1D'), 'LIVE OPENS not on 1D').toHaveAttribute('aria-pressed', 'false');
     await expect(strip(page), 'LIVE OPENS the strip').toBeVisible();
     await expect(strip(page), 'LIVE OPENS the feed, live').toHaveAttribute('data-feed', 'live');
-    await expect(strip(page), 'LIVE OPENS the last 5 minutes').toHaveAttribute('data-window', '5');
-    await expect(strip(page), 'LIVE OPENS what it says').toHaveAttribute('aria-label', "Bitcoin's live price, the last 5 minutes. Press to show the last 30 minutes.");
+    await expect(strip(page), 'LIVE OPENS the last 30 minutes (BL71)').toHaveAttribute('data-window', '30');
+    await expect(strip(page), 'LIVE OPENS what it says').toHaveAttribute('aria-label', "Bitcoin's live price, the last 30 minutes. Press to show the last 5 minutes.");
+    // …and the tape drawn is that long: a mouse at its left end reads a moment about half an hour back (v1.1: the words
+    // alone were held, so a strip that said 30 and drew 5 passed). Mutation: the frame drawn on 5 minutes whatever the window → red
+    const s0 = (await strip(page).boundingBox())!;
+    await page.mouse.move(s0.x + 4, s0.y + 60);
+    await expect.poll(() => backMin(page), { message: 'LIVE OPENS the tape\'s left end: about half an hour back' }).toBeGreaterThan(26);
+    expect(await backMin(page), 'LIVE OPENS …and no further back than the window').toBeLessThan(31);
+    await page.mouse.move(0, 0);
+    await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'LIVE OPENS premise: the mouse\'s readout gone with it' }).toBe('');
     const [s, c] = [(await strip(page).boundingBox())!, (await chart(page).boundingBox())!];
     expect([Math.round(s.height), Math.round(s.width)], 'LIVE OPENS as tall as the chart, as wide').toEqual([120, Math.round(c.width)]);
     await expect.poll(() => orange(page), { message: 'LIVE OPENS drawn: the line and the pen' }).toBeGreaterThan(200);
@@ -214,6 +271,9 @@ test.describe('LIVE on the price chart (BL65)', () => {
   test('⭐ AWAY — prices that land while the strip is scrolled away are on the tape when it comes back', async ({ page }) => {
     // mutation: prices heard in frames alone (a straight line across the time away) → red
     const feed = await open(page);
+    // the last 5 minutes (it opens on 30, BL71): three prices a second apart are three places a mouse can tell apart there
+    await strip(page).tap({ position: { x: 150, y: 60 } });
+    await expect(strip(page), 'AWAY premise: on the last 5 minutes').toHaveAttribute('data-window', '5');
     await expect.poll(() => subscribed(feed.sent), { message: 'AWAY premise: on screen, the per-second channel' }).toEqual(['ticker']);
     await expect(strip(page), 'AWAY premise: the feed, live').toHaveAttribute('data-feed', 'live');
     await page.evaluate(() => { const room = document.createElement('div'); room.style.height = '1200px'; document.body.appendChild(room); });
@@ -243,6 +303,9 @@ test.describe('LIVE on the price chart (BL65)', () => {
   test('⭐ TICKS — the strip follows the feed second by second: the pen\'s price is the last one heard, the headline with it', async ({ page }) => {
     // mutation: the strip on its history alone → red
     const feed = await open(page);
+    // the last 5 minutes (it opens on 30, BL71), where the pen's place and the left end's are the ones measured below
+    await strip(page).tap({ position: { x: 150, y: 60 } });
+    await expect(strip(page), 'TICKS premise: on the last 5 minutes').toHaveAttribute('data-window', '5');
     await expect.poll(() => subscribed(feed.sent), { message: 'TICKS premise: the per-second channel' }).toEqual(['ticker']);
     await expect(strip(page), 'TICKS premise: the feed, live').toHaveAttribute('data-feed', 'live');
     const s = (await strip(page).boundingBox())!;
@@ -259,34 +322,41 @@ test.describe('LIVE on the price chart (BL65)', () => {
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'TICKS the history behind it' }).toMatch(/ · BTC : \$99,000\.00$/);
   });
 
-  test('⭐ WINDOW — a tap goes between the last 5 and the last 30 minutes, a key too; the window is not remembered', async ({ page }) => {
+  test('⭐ WINDOW — it opens on the last 30 minutes (BL71); a tap goes between that and the last 5, a key too; the window is not remembered', async ({ page }) => {
     // mutations: a tap does nothing → red; the window kept across a reload or a range → red
     await open(page);
-    await expect(strip(page), 'WINDOW premise: it opens on 5').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'WINDOW it opens on 30').toHaveAttribute('data-window', '30');
     await strip(page).tap({ position: { x: 150, y: 60 } });
-    await expect(strip(page), 'WINDOW a tap: 30 minutes').toHaveAttribute('data-window', '30');
-    await expect(strip(page), 'WINDOW it says so').toHaveAttribute('aria-label', "Bitcoin's live price, the last 30 minutes. Press to show the last 5 minutes.");
+    await expect(strip(page), 'WINDOW a tap: 5 minutes').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'WINDOW it says so').toHaveAttribute('aria-label', "Bitcoin's live price, the last 5 minutes. Press to show the last 30 minutes.");
     expect(await strip(page).getAttribute('data-read'), 'WINDOW a tap reads nothing').toBe('');
+    // the tape drawn is five minutes long: a mouse at its left end reads a moment about five minutes back (v1.1)
+    const s5 = (await strip(page).boundingBox())!;
+    await page.mouse.move(s5.x + 4, s5.y + 60);
+    await expect.poll(() => backMin(page), { message: 'WINDOW the tape\'s left end on 5: about five minutes back' }).toBeLessThan(6);
+    expect(await backMin(page), 'WINDOW …and no nearer than four').toBeGreaterThan(3.5);
+    await page.mouse.move(0, 0);
+    await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'WINDOW premise: the mouse\'s readout gone with it' }).toBe('');
     await strip(page).tap({ position: { x: 150, y: 60 } });
-    await expect(strip(page), 'WINDOW a tap again: 5').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'WINDOW a tap again: 30').toHaveAttribute('data-window', '30');
     // a keyboard: it is in the tab order, a button by name; Enter and Space press it
     await strip(page).focus();
-    await expect(page.getByRole('button', { name: /^Bitcoin's live price, the last 5 minutes\./ }), 'WINDOW a button by name').toBeFocused();
+    await expect(page.getByRole('button', { name: /^Bitcoin's live price, the last 30 minutes\./ }), 'WINDOW a button by name').toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(strip(page), 'WINDOW Enter').toHaveAttribute('data-window', '30');
+    await expect(strip(page), 'WINDOW Enter').toHaveAttribute('data-window', '5');
     await page.keyboard.press('Space');
-    await expect(strip(page), 'WINDOW Space').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'WINDOW Space').toHaveAttribute('data-window', '30');
     expect(await scrolled(page), 'WINDOW Space scrolls nothing').toBe(0);
-    // not remembered: a range and back, or a reload, opens on 5 again
+    // not remembered: a range and back, or a reload, opens on 30 again
     await page.keyboard.press('Enter');
-    await expect(strip(page), 'WINDOW premise: on 30 before the range').toHaveAttribute('data-window', '30');
+    await expect(strip(page), 'WINDOW premise: on 5 before the range').toHaveAttribute('data-window', '5');
     await pill(page, '1W').click();
     await pill(page, 'LIVE').click();
-    await expect(strip(page), 'WINDOW a range and back: 5 again').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'WINDOW a range and back: 30 again').toHaveAttribute('data-window', '30');
     await strip(page).tap({ position: { x: 150, y: 60 } });
-    await expect(strip(page), 'WINDOW premise: on 30 before the reload').toHaveAttribute('data-window', '30');
+    await expect(strip(page), 'WINDOW premise: on 5 before the reload').toHaveAttribute('data-window', '5');
     await page.reload();
-    await expect(strip(page), 'WINDOW a reload: 5 again, on LIVE again').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'WINDOW a reload: 30 again, on LIVE again').toHaveAttribute('data-window', '30');
     expect(await page.evaluate(() => JSON.stringify(localStorage).includes('window')), 'WINDOW nothing kept').toBe(false);
   });
 
@@ -308,19 +378,19 @@ test.describe('LIVE on the price chart (BL65)', () => {
     await page.waitForTimeout(300);
     const kept = await strip(page).getAttribute('data-read');
     expect(kept, 'READ it stays where the finger let go').toMatch(READ);
-    await expect(strip(page), 'READ a readout is no tap: the window stays').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'READ a readout is no tap: the window stays').toHaveAttribute('data-window', '30');
     // pinned to its moment: a second on, the same words
     await page.waitForTimeout(1_200);
     expect(await strip(page).getAttribute('data-read'), 'READ pinned to its moment').toBe(kept);
     // the next touch only takes it away
     await page.touchscreen.tap(c.x + 250, c.y + 60);
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'READ the next touch takes it away' }).toBe('');
-    await expect(strip(page), 'READ …and changes nothing else').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'READ …and changes nothing else').toHaveAttribute('data-window', '30');
     // and the one after is a tap again
     await page.touchscreen.tap(c.x + 250, c.y + 60);
-    await expect(strip(page), 'READ premise: a tap, once the readout is gone').toHaveAttribute('data-window', '30');
+    await expect(strip(page), 'READ premise: a tap, once the readout is gone').toHaveAttribute('data-window', '5');
     await page.touchscreen.tap(c.x + 250, c.y + 60);
-    await expect(strip(page), 'READ premise: back on 5').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'READ premise: back on 30').toHaveAttribute('data-window', '30');
     // a short slide — 12 px, which a browser still ends with a click — reads too, and letting go is no tap
     await touch('touchStart', 60, 60);
     await touch('touchMove', 66, 60);
@@ -328,7 +398,7 @@ test.describe('LIVE on the price chart (BL65)', () => {
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'READ a short slide reads' }).toMatch(READ);
     await touch('touchEnd');
     await page.waitForTimeout(400);
-    await expect(strip(page), 'READ a short slide\'s release is no tap').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'READ a short slide\'s release is no tap').toHaveAttribute('data-window', '30');
     expect(await strip(page).getAttribute('data-read'), 'READ …and its readout stays').toMatch(READ);
     await page.touchscreen.tap(c.x + 250, c.y + 60);
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'READ taken away again' }).toBe('');
@@ -343,14 +413,14 @@ test.describe('LIVE on the price chart (BL65)', () => {
     await touch2('touchEnd');
     await expect.poll(() => scrolled(page), { message: 'READ an up-and-down stroke scrolls the page' }).toBeGreaterThan(40);
     expect(await strip(page).getAttribute('data-read'), 'READ …and reads nothing').toBe('');
-    await expect(strip(page), 'READ …and is no tap').toHaveAttribute('data-window', '5');
+    await expect(strip(page), 'READ …and is no tap').toHaveAttribute('data-window', '30');
     await toTop(page);
     // a mouse: over the strip it reads; off it, gone; a click changes the window and the readout goes on
     const c3 = (await strip(page).boundingBox())!;
     await page.mouse.move(c3.x + 100, c3.y + 60);
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'READ a mouse over it reads it' }).toMatch(READ);
     await page.mouse.click(c3.x + 100, c3.y + 60);
-    await expect(strip(page), 'READ a mouse\'s click: the window').toHaveAttribute('data-window', '30');
+    await expect(strip(page), 'READ a mouse\'s click: the window').toHaveAttribute('data-window', '5');
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'READ …its readout goes on' }).toMatch(READ);
     await page.mouse.move(c3.x + 100, c3.y + 260);
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'READ off it, gone' }).toBe('');
@@ -383,36 +453,60 @@ test.describe('LIVE on the price chart (BL65)', () => {
     await expect.poll(() => pixels(page), { message: 'STILL reduced motion: the tape keeps the time with no price', timeout: 8_000 }).not.toBe(rest);
   });
 
-  test('⭐ NARROW — four pills never cover the price: on a 280 px phone they go under it, at the right; the strip follows its slot narrower and wider; nothing runs past the screen', async ({ page }) => {
+  test('⭐ NARROW — four pills never cover the price or the day\'s change: on a phone, with the price at the Engine\'s size (BL71), the head row is two lines — the pills under the price, or beside it with the change under — and one where there is room; the strip follows its slot narrower and wider; nothing runs past the screen', async ({ page }) => {
     // mutation: the head row unwrapped (the LIVE pill over a six-figure price to the cent) → red
     await open(page);
     const price = chart(page).getByText('$100,000.00', { exact: true });
+    const change = chart(page).getByText(/\(1D\)$/);
     await expect(price, 'NARROW premise: the headline').toBeVisible();
-    const box = (l: Locator) => l.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
+    await expect(change, 'NARROW premise: the day\'s change').toBeVisible();
+    interface Box { left: number; right: number; top: number; bottom: number }
+    const box = (l: Locator): Promise<Box> => l.evaluate((el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; });
     const past = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     const stripFits = async (): Promise<boolean> => {
       const [s, w] = [await box(strip(page)), await box(chart(page))];
       const px = await strip(page).evaluate((c: HTMLCanvasElement) => c.width / (window.devicePixelRatio || 1));
       return Math.round(s.left) === Math.round(w.left) && Math.round(s.right) === Math.round(w.right) && Math.abs(px - (w.right - w.left)) <= 1;
     };
-    // at 390 they share the price's line
-    expect((await box(pill(page, 'LIVE'))).top, 'NARROW at 390: one line').toBeLessThan((await box(price)).bottom);
-    expect((await box(pill(page, 'LIVE'))).left, 'NARROW at 390: clear of the price').toBeGreaterThan((await box(price)).right);
+    const over = (a: Box, b: Box): boolean => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    /** The four pills as one box, and whether it lies over the price or the day's change. */
+    const pills = async (): Promise<Box> => { const [first, last] = [await box(pill(page, 'LIVE')), await box(pill(page, '1W'))]; return { left: first.left, right: last.right, top: first.top, bottom: first.bottom }; };
+    const covered = async (): Promise<boolean> => { const p = await pills(); return over(p, await box(price)) || over(p, await box(change)); };
+    const under = async (): Promise<boolean> => (await pills()).top >= (await box(price)).bottom;
+    const beside = async (): Promise<boolean> => { const [l, p] = [await pills(), await box(price)]; return l.top < p.bottom && l.left > p.right; };
+    const oneLine = async (): Promise<boolean> => { const [l, c] = [await pills(), await box(change)]; return (await beside()) && c.left > (await box(price)).right && l.left > c.right; };
+    // at 390 the price to the cent is at the Engine's phone size (32px, BL71) and the row no longer holds everything.
+    // Which of the two gives way turns on the typeface's width — Apple's system face is narrower than this workspace's
+    // — so what is held is what matters on either: nothing over anything, the pills at the right and inside the chart
+    // (v1.0 held "the pills under the price at 390": true of one typeface)
+    const twoLines = async (): Promise<boolean> => !(await covered()) && ((await under()) || (await beside())) && !(await oneLine());
+    await expect.poll(twoLines, { message: 'NARROW at 390: two lines — the pills under the price, or beside it with the change under; nothing covered' }).toBe(true);
+    expect(Math.round((await pills()).right), 'NARROW at 390: at the right').toBe(Math.round((await box(chart(page))).right));
+    expect((await pills()).left, 'NARROW at 390: inside the chart').toBeGreaterThanOrEqual((await box(chart(page))).left);
+    expect((await box(price)).left, 'NARROW at 390: the price at the chart\'s left, whole').toBe((await box(chart(page))).left);
+    expect(await past(), 'NARROW at 390: nothing past the screen').toBe(0);
     await expect.poll(stripFits, { message: 'NARROW at 390: the strip, the chart\'s width, drawn at it' }).toBe(true);
-    // narrower: the pills under the price, the strip with its slot
+    // where there is room they share one line: the price, the change, the pills — each clear of the next
+    await page.setViewportSize({ width: 600, height: 844 });
+    await expect.poll(oneLine, { message: 'NARROW at 600: one line, each clear of the next' }).toBe(true);
+    expect(await covered(), 'NARROW at 600: nothing covered').toBe(false);
+    await expect.poll(stripFits, { message: 'NARROW at 600: the strip widened with its slot' }).toBe(true);
+    // narrower: the price alone is wider than what the pills would leave it, on any typeface — the pills under it
     await page.setViewportSize({ width: 280, height: 700 });
-    await expect.poll(async () => (await box(pill(page, 'LIVE'))).top >= (await box(price)).bottom, { message: 'NARROW at 280: the pills under the price' }).toBe(true);
-    const [last, live, wrap] = [await box(pill(page, '1W')), await box(pill(page, 'LIVE')), await box(chart(page))];
+    await expect.poll(under, { message: 'NARROW at 280: the pills under the price' }).toBe(true);
+    expect(await covered(), 'NARROW at 280: nothing covered').toBe(false);
+    const [row, wrap] = [await pills(), await box(chart(page))];
     expect(Math.round(wrap.right - wrap.left), 'NARROW premise: the chart narrowed with the phone').toBe(248);
-    expect(Math.round(last.right), 'NARROW at the right').toBe(Math.round(wrap.right));
-    expect(live.left, 'NARROW inside the chart').toBeGreaterThanOrEqual(wrap.left);
+    expect(Math.round(row.right), 'NARROW at the right').toBe(Math.round(wrap.right));
+    expect(row.left, 'NARROW inside the chart').toBeGreaterThanOrEqual(wrap.left);
+    expect((await box(price)).right, 'NARROW at 280: the price whole, inside the chart').toBeLessThanOrEqual(wrap.right);
     await expect.poll(stripFits, { message: 'NARROW at 280: the strip narrowed with its slot' }).toBe(true);
     expect(await past(), 'NARROW nothing past the screen').toBe(0);
     // and wider again
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(async () => (await box(pill(page, 'LIVE'))).top < (await box(price)).bottom, { message: 'NARROW back at 390: one line' }).toBe(true);
-    await expect.poll(stripFits, { message: 'NARROW back at 390: the strip widened' }).toBe(true);
-    expect(await past(), 'NARROW back at 390: nothing past the screen').toBe(0);
+    await page.setViewportSize({ width: 600, height: 844 });
+    await expect.poll(oneLine, { message: 'NARROW back at 600: one line' }).toBe(true);
+    await expect.poll(stripFits, { message: 'NARROW back at 600: the strip widened' }).toBe(true);
+    expect(await past(), 'NARROW back at 600: nothing past the screen').toBe(0);
   });
 
   test('⭐ VIEWER — a viewer\'s home opens on LIVE too, the market\'s price in whole dollars; the per-second channel is held there as well', async ({ page }) => {
@@ -426,5 +520,113 @@ test.describe('LIVE on the price chart (BL65)', () => {
     const s = (await strip(page).boundingBox())!;
     await page.mouse.move(s.x + s.width - 22, s.y + 60);
     await expect.poll(() => strip(page).getAttribute('data-read'), { message: 'VIEWER the readout, whole dollars' }).toMatch(/^\d{1,2}:\d\d:\d\d [AP]M · BTC : \$100,000$/);
+  });
+
+  test('⭐ PRICE — the headline is the Engine\'s price (BL71): its size, weight and typeface, on the Journal and the Dashboard; it flashes the way each price moved, never under reduced motion; cents stay', async ({ page }) => {
+    // mutations: the headline left small, or in its mono face → red; no flash → red; a flash that is the wrong way → red;
+    // a flash under reduced motion → red
+    const feed = await open(page);
+    const pages = page.locator('[data-owner-header]');
+    const head = () => chart(page).locator('[data-price]');
+    const look = (l: Locator): Promise<string> => l.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return [s.fontSize, s.fontWeight, s.letterSpacing, s.lineHeight, s.fontVariantNumeric, s.fontFamily].join(' | ');
+    });
+    const colour = (): Promise<string> => head().evaluate((e) => getComputedStyle(e).color);
+    await pages.getByLabel('Journal', { exact: true }).click();
+    await expect(strip(page), 'PRICE premise: the feed, live').toHaveAttribute('data-feed', 'live');
+    await expect(head(), 'PRICE to the cent on the Journal (BL19)').toHaveText('$100,000.00');
+    const journal = await look(head());
+    // a phone: the Engine's price is 32px there (24 on a computer, below)
+    expect(journal, 'PRICE the Journal\'s on a phone: 32px, bold, tight, digits of one width, the system face').toMatch(/^32px \| 700 \| -0\.64px \| 36\.8px \| tabular-nums \| -apple-system, /);
+    expect(journal, 'PRICE no mono face').not.toContain('Mono');
+    // the way it moved: up is the page's green, at once; then it eases back to the text's colour
+    const rest = await colour();
+    await page.waitForTimeout(1_100);
+    feed.tick('100250.00');
+    await expect(head(), 'PRICE flashes up').toHaveCSS('color', 'rgb(78, 203, 130)', { timeout: 600 });
+    await expect(head(), 'PRICE then settles').toHaveCSS('color', rest, { timeout: 3_000 });
+    await expect(head(), 'PRICE the price it flashed for, to the cent').toHaveText('$100,250.00');
+    await page.waitForTimeout(1_100);
+    feed.tick('100180.00');
+    await expect(head(), 'PRICE flashes down').toHaveCSS('color', 'rgb(232, 80, 74)', { timeout: 600 });
+    await expect(head(), 'PRICE settles again').toHaveCSS('color', rest, { timeout: 3_000 });
+    // the Dashboard's is the same headline — in whole dollars there, as the Engine's (each page keeps its own dollars, BL19)
+    await pages.getByLabel('Dashboard', { exact: true }).click();
+    await expect(head(), 'PRICE on the Dashboard, whole').toHaveText('$100,180');
+    expect(await look(head()), 'PRICE the Dashboard\'s, as the Journal\'s').toBe(journal);
+    // …and the Engine's own price, on its own page: the same six
+    await pages.getByLabel('Engine', { exact: true }).click();
+    const engine = page.getByRole('group', { name: "Bitcoin's price" }).locator('b');
+    await expect(engine, 'PRICE premise: the Engine\'s price (this seed\'s typed one)').toHaveText('$100,000');
+    expect(await look(engine), 'PRICE the Engine\'s price, figure for figure').toBe(journal);
+    // on a computer both are 24px
+    const phone = page.viewportSize()!;
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const wide = await look(engine);
+    expect(wide, 'PRICE premise: the Engine\'s on a computer').toMatch(/^24px \| 700 \| -0\.48px \| 27\.6px \| tabular-nums \| -apple-system, /);
+    await pages.getByLabel('Journal', { exact: true }).click();
+    expect(await look(head()), 'PRICE the Journal\'s on a computer, as the Engine\'s').toBe(wide);
+    await page.setViewportSize(phone);
+    // under reduced motion the price jumps to the new one and never flashes
+    await pages.getByLabel('Journal', { exact: true }).click();
+    await expect(head(), 'PRICE premise: back on the Journal').toHaveText('$100,180.00');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.waitForTimeout(1_100);
+    feed.tick('100900.00');
+    await expect(head(), 'PRICE reduced motion: the new price at once').toHaveText('$100,900.00');
+    expect(await colour(), 'PRICE reduced motion: no flash').toBe(rest);
+    await page.waitForTimeout(250);
+    expect(await colour(), 'PRICE reduced motion: nor a moment later').toBe(rest);
+  });
+
+  test('⭐ TICKS ONLY — the headline flashes from one live price to the next and for nothing else (BL71, v1.1): not when this device\'s old copy hands over to the live history, not when a range is tapped', async ({ page }) => {
+    // mutation: a flash whenever the figure changes while a live price is in hand (v1.0) → red, at the hand-over and at the range
+    // this device's copies of the day and the week, six minutes old, closing at $98,000 — under the live $100,000
+    await page.addInitScript(oldCopies(Date.now() - 6 * 60_000, 98_000));
+    await page.addInitScript(WATCH_PRICE);
+    const feed = await open(page, { historyAfterMs: 400 });
+    const head = chart(page).locator('[data-price]');
+    // the hand-over: the old copy was drawn, muted; the live history took its place, and the figure counted to the live price
+    await expect(head, 'TICKS ONLY the live price, after the copy').toHaveText('$100,000.00');
+    await expect(chart(page).getByText(/^as of /), 'TICKS ONLY premise: the label gone').toHaveCount(0);
+    await page.waitForTimeout(900);
+    let w = await watched(page);
+    expect(w.old, 'TICKS ONLY premise: the old copy was drawn first').toBe(true);
+    expect(w.colours.filter((c) => c === GREEN || c === RED), 'TICKS ONLY the hand-over: no flash').toEqual([]);
+    // a range whose copy is old: its figure goes to the copy's and back to the live price — counted, never flashed
+    await watchAgain(page);
+    await pill(page, '1W').click();
+    await expect(chart(page).getByText(/\(1W\)$/), 'TICKS ONLY the week, live').toBeVisible();
+    await expect(head, 'TICKS ONLY the live price again').toHaveText('$100,000.00');
+    await page.waitForTimeout(900);
+    w = await watched(page);
+    expect(w.old, 'TICKS ONLY premise: the week\'s old copy was drawn first').toBe(true);
+    expect(w.colours.filter((c) => c === GREEN || c === RED), 'TICKS ONLY a range tapped: no flash').toEqual([]);
+    // …and a live price still flashes — the watch can see one
+    await page.waitForTimeout(300);
+    await watchAgain(page);
+    feed.tick('100250.00');
+    await expect(head, 'TICKS ONLY a live price: the figure').toHaveText('$100,250.00');
+    await expect.poll(async () => (await watched(page)).colours.includes(GREEN), { message: 'TICKS ONLY premise: a live price flashes, and the watch sees it' }).toBe(true);
+  });
+
+  test('⭐ FLASH ENDS — a flash under way ends when its figure goes: a range with no history yet, tapped mid-flash, never leaves the colour standing (v1.1)', async ({ page }) => {
+    // mutation: a run of the flash's effect that starts none leaves the one under way (v1.0: its timer already cleared) → red
+    const feed = await open(page);
+    const head = chart(page).locator('[data-price]');
+    await expect(strip(page), 'FLASH ENDS premise: the feed, live').toHaveAttribute('data-feed', 'live');
+    await expect(head, 'FLASH ENDS premise: the headline').toHaveText('$100,000.00');
+    const rest = await head.evaluate((e) => getComputedStyle(e).color);
+    await page.waitForTimeout(1_100);
+    feed.tick('100250.00');
+    await expect(head, 'FLASH ENDS premise: flashing up').toHaveCSS('color', GREEN, { timeout: 600 });
+    // the week has no history on this device yet: the figure goes ("BTC") and comes back with it, inside the flash's 650 ms
+    await pill(page, '1W').click();
+    await expect(chart(page).getByText(/\(1W\)$/), 'FLASH ENDS the week').toBeVisible();
+    await expect(head, 'FLASH ENDS the figure back').toHaveText('$100,250.00');
+    await expect(head, 'FLASH ENDS the colour settles').toHaveCSS('color', rest, { timeout: 2_000 });
+    await page.waitForTimeout(800);
+    expect(await head.evaluate((e) => getComputedStyle(e).color), 'FLASH ENDS …and stays settled').toBe(rest);
   });
 });

@@ -27,9 +27,29 @@ Which screen prints through which formatter: § Critical Constraints ("THIS MONT
 to the cent").
 
 **Percents that carry a promise go through their one formatter** (`utils/format.ts`): a loan level through `fmtLtvPct`
-(an infinite one is "∞", never "Infinity%"), and the room to a liquidation price through `fmtBufferPct` — "41.8%
-buffer", one decimal, rounded DOWN, so it never shows more room than there is (BL64: the Engine's word, the Safety
-card's Coinbase and Strike lines too).
+(an infinite one is "∞", never "Infinity%"), and the room to a liquidation price through `fmtBufferPct` — "41.86%
+buffer", two decimals (BL71; one until then), rounded DOWN, so it never shows more room than there is (BL64: the Engine's
+word, the Safety card's Coinbase and Strike lines too).
+
+**The price that ticks is ONE price (BL71).** The price chart's headline — on the Dashboard (whole dollars), on THIS
+MONTH and Daily (to the cent) and on a viewer's home — is the Engine's price, figure for figure: `PriceChart.module.css`'s
+`.price` carries `EngineFace.module.css`'s `.tkPrice` declarations (24px, 32px on a phone, bold, -0.02em, 1.15; the
+Engine's typeface, `ENGINE_FONT`; tabular digits), counts to each new figure through `useCountTo`, and flashes the way
+it moved through `hooks/useTickFlash.ts` — the page's own green or red at once, eased back over 0.6 s, for
+`FLASH_MS` (650 ms) — never under reduced motion. The Engine's price bar flashes through the same hook. Each page
+keeps its own dollars (BL19).
+
+*The chart flashes from one live price to the next, and for nothing else (v1.1).* Its figure is the feed's price only
+while the line ends in it (`isTick`: `withLivePoint` adds the live price after a fresh history); any other figure — this
+device's old copy before the live history lands, a close newer than the last price, the "BTC" placeholder — is "no
+figure" to the flash (`null`). So the hand-over from an old copy, and a range tapped, count to the live price as they
+always did and never flash (v1.0 flashed at each: `e2e/liveChart.spec.ts` TICKS ONLY). *A flash under way ends on any
+run of the effect that starts none* (`tickFlashOf`, pure; the effect sets its answer every run): the cleanup has
+already cleared the flash's timer, so a run that returned first would leave the colour standing — v1.0 did, when the
+figure went: a range with no history yet, tapped mid-flash, kept the price green until the next one (FLASH ENDS).
+⚠ A second flash written in a component, or the chart's price restyled alone, turns `priceChart.test.ts` ONE PRICE
+red; `e2e/liveChart.spec.ts` PRICE reads both prices' computed type in a browser — which is how the Engine's phone
+size (a media rule) was found.
 
 ---
 
@@ -408,15 +428,18 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
 - **What LIVE shows**: the market's price second by second, as the Engine's tape draws it — an orange line price to
   price, the pen resting at the live price with its glow and the ring a fresh price sends out, how much the last price
   moved floating off it ("+$21"), sparks thrown up or down with the move, two faint price levels and the times along
-  the bottom, a dashed line at today's level, and the window named in the corner ("Live · last 5 min"). No loan figure,
+  the bottom, a dashed line at today's level, and the window named in the corner ("Live · last 30 min"). No loan figure,
   no plan figure: it reads no store, so a viewer sees what the owner sees.
 - **The headline is unchanged on LIVE**: the price (counting to each new one, to the cent on THIS MONTH and Daily) and
   the DAY's change, "+0.52% (1D)" — `LIVE_HEADLINE_RANGE`; the history behind it is the 1D one, so "as of 2:05 PM" and
   the muted old state (5e, F12) work as before. The strip itself needs no history: it draws from this device's copy of
   the last hour (`useBtcHistory('1H')`) and from the live prices alone if that is all there is.
-- **The window**: the last 5 minutes, or the last 30 after a tap on the chart (a tap again goes back; Enter and Space
-  do the same — the canvas is a button, "Bitcoin's live price, the last 5 minutes. Press to show the last 30
-  minutes."). It opens on 5, eases between the two, and is never remembered: a reload, or a range and back, is 5 again.
+- **The window**: the last 30 minutes, or the last 5 after a tap on the chart (a tap again goes back; Enter and Space
+  do the same — the canvas is a button, "Bitcoin's live price, the last 30 minutes. Press to show the last 5
+  minutes."). It opens on 30 (`LIVE_OPENS_ON` — BL71, the owner's call at the Light batch's look: as much as the
+  Engine's own tape holds; it opened on 5 until then), eases between the two, and is never remembered: a reload, or a
+  range and back, is 30 again. `e2e/liveChart.spec.ts` reads the tape's left end under a mouse — about half an hour
+  back on opening (LIVE OPENS), about five minutes after a tap (WINDOW) — so the window drawn is the one named.
 - **The readout** — the chart's tooltip, on the tape: under a mouse, or a finger sliding along it, the nearest price
   the tape holds — a line down the chart, a dot on the price line, and a box with its moment to the second and
   "BTC : $100,011.40" in the chart's own dollars. A finger reads only when it goes clearly sideways (more than 8 px and
@@ -448,13 +471,21 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
   no pen — never an old price as today's; once its history's load has failed with nothing to draw (BL23: a request that
   never answers ends as failed) it says "No prices right now" until a retry is under way or a price lands (a range
   keeps the chart's own "loading…" and "price history unavailable"). With a history but no live price the line is the
-  paint's faint grey and the corner says "Last 5 min"; a last price more than 5 minutes old (`STALE_MS`) reads "Last
-  price 7 min ago". A live price older than the window (and 90 s more — the closes' own line) sets no pen either
+  paint's faint grey and the corner says "Last 30 min" ("Last 5 min" on the other window); a last price more than 5
+  minutes old (`STALE_MS`) reads "Last price 7 min ago". A live price older than the window (and 90 s more — the closes' own line) sets no pen either
   (v1.1): with the feed down ten minutes and the app open, the 5-minute strip says "Last price 10 min ago" in its
   corner and waits in its box, where v1.0 drew a pen and two levels beside "Waiting for prices"; on 30 minutes that
   price is still inside the window and is drawn, faint.
-- **The head row wraps**: four pills and a six-figure price to the cent no longer share a line under about 290 px, so
-  there the pills go under the price, at the right (`.head { flex-wrap: wrap }`, `.readout { min-width: min-content }`).
+- **The head row wraps** (`.head { flex-wrap: wrap }`, `.readout { min-width: min-content }`, the pills
+  `margin-left: auto`): where the price, the day's change and the four pills can't share a line, something goes under
+  the price — never over it. Since BL71 the price is the Engine's size (32px on a phone), so on a phone the row is two
+  lines: on the narrower ones the pills go under the price, at the right; where the price and the pills still fit one
+  line, they keep it and the day's change goes under the price instead. Which, at a given width, turns on the
+  typeface's width (measured in this workspace's sans, to the cent on the Journal: the pills under up to 393 px, the
+  change under from 402; in whole dollars on the Dashboard the change goes under from 375 and all is one line from
+  440) — so `e2e/liveChart.spec.ts` NARROW holds what is true on any typeface: at 390 two lines with nothing covered
+  and the pills at the right, at 280 the pills under the price, at 600 one line. (v1.0 held "the pills under the price
+  at 390", which Apple's narrower system face need not give.) Until BL71 the row wrapped only under about 290 px.
 
 ⚠ Traps. (1) The tape is drawn at 60 frames a second while it is on screen: keep `drawStrip` light, and never start
 the loop off screen or under reduced motion. (2) `canvas.dataset.read` / `.feed` / `.empty` are what the frame drew —

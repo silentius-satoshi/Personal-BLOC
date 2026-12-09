@@ -3,7 +3,7 @@ import { LEVEL_COLOR, deriveSafetyView, type SafetyViewInputs } from '../../../s
 import { MAT, wh } from '../enginePalette';
 import { TAPE_MS, engineScene, type EngineFacts, type EngineMonthRow, type TapePoint } from '../engineScene';
 import { drawFrame, gaugeTone, needleAt, newMotion, readBoxX, readPoint, type Tones } from '../engineDraw';
-import { readoutPrice, readoutTime } from '../engineView';
+import { liqFooter, liqFooters, readoutPrice, readoutTime } from '../engineView';
 
 /**
  * ⚠ The Engine · Micro's drawing (BL61, step 1; v1.5). It computes no figure of the loans (engineWiring LAYERS), but two
@@ -54,7 +54,7 @@ interface Call { k: string; args: readonly unknown[]; fill: unknown; stroke: unk
 
 /** A canvas that draws nothing and notes every call: a number that isn't finite, or a colour made of one, is a fault;
  *  with a log, each call is kept with the fill, stroke and line width it was made under. */
-function recorder(faults: string[], count: { n: number }, log?: Call[]): CanvasRenderingContext2D {
+function recorder(faults: string[], count: { n: number }, log?: Call[], measure?: (text: string, font: string) => number): CanvasRenderingContext2D {
   const props: Record<string, unknown> = {};
   const note = (k: string, args: readonly unknown[]): void => {
     count.n++;
@@ -71,7 +71,7 @@ function recorder(faults: string[], count: { n: number }, log?: Call[]): CanvasR
     get(target, k) {
       if (typeof k !== 'string') return undefined;
       if (k in target) return target[k];
-      if (k === 'measureText') return (text: string) => ({ width: String(text).length * 6 });
+      if (k === 'measureText') return (text: string) => ({ width: measure ? measure(String(text), String(target.font ?? '')) : String(text).length * 6 });
       if (k.startsWith('create')) return (...a: unknown[]) => { note(k, a); return gradient; };
       return (...a: unknown[]): void => note(k, a);
     },
@@ -166,6 +166,54 @@ describe('⭐ the drawing\'s two choices and its numbers', () => {
         }
       }
     }
+  });
+
+  it('⭐ FOOT — the tape\'s foot is never cut: at every width it is drawn inside the tape\'s box — the wording its width names, a step smaller where it must be, or the next shorter one that fits (BL71 v1.1)', () => {
+    // The foot is drawn from 8 px inside the box's right end, inside the box's clip: a wording wider than the box loses
+    // its first letters. This canvas measures 6 px a letter at 11 px, less at a smaller size.
+    // Mutation: the width's wording whatever its room (v1.0) → red; nothing kept clear at the box's ends → red
+    const sizeOf = (font: string): number => Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 11);
+    const wide = (text: string, font: string): number => text.length * 6 * sizeOf(font) / 11;
+    const drawn = new Set<number>();
+    let stepped = 0;
+    let smaller = 0;
+    for (let W = 300; W <= 760; W += 2) {
+      const sc = engineScene(facts(), W, null);
+      const box = sc.regions.find((r) => r.id === 'tape')!;   // the tape's box: its left edge and its width
+      const all = liqFooters(sc.labels.liqText, sc.labels.bufferText);
+      const faults: string[] = [];
+      const count = { n: 0 };
+      offscreen(faults, count);
+      const m = newMotion();
+      let log: Call[] = [];
+      for (let f = 0; f < 3; f++) {
+        log = [];
+        drawFrame(recorder(faults, count, log, wide), sc, m, TONES, { ts: 1_000 + f * 17, now: NOW + 60_000, dpr: 2, reduce: false, openPart: null });
+      }
+      const at = log.map((c, n) => (c.k === 'fillText' && all.includes(String(c.args[0])) ? n : -1)).filter((n) => n >= 0);
+      expect(at.length, `FOOT premise at ${W}: one foot drawn`).toBe(1);
+      const text = String(log[at[0]].args[0]);
+      const right = log[at[0]].args[1] as number;
+      const fonts = log.slice(0, at[0]).filter((c) => c.k === 'font =');
+      const size = sizeOf(String(fonts[fonts.length - 1].args[0]));
+      const i = all.indexOf(text);
+      const from = all.indexOf(liqFooter(box.w, sc.labels.liqText, sc.labels.bufferText));
+      const left = (k: number, q: number): number => right - all[k].length * 6 * q / 11;
+      drawn.add(i);
+      if (i !== from) stepped++;
+      if (size === 10) smaller++;
+      expect([10, 11], `FOOT at ${W}: its type at its size, or a step smaller`).toContain(size);
+      expect(String(fonts[fonts.length - 1].args[0]), `FOOT at ${W}: in the foot's weight`).toMatch(/^600 1[01]px /);
+      expect(right, `FOOT at ${W}: drawn from 8 px inside the box's right end`).toBe(box.x + box.w - 8);
+      // inside the box, 4 px clear of its left edge — or the price alone, the last resort
+      expect(i === 3 || left(i, size) >= box.x + 4 - 1e-9, `FOOT at ${W}: "${text}" at ${size} px starts inside the box (${box.w} px wide)`).toBe(true);
+      // the first that fits, from the width's own wording at its size
+      const before: [number, number][] = [];
+      for (let k = from; k <= i && k < 3; k++) for (const q of [11, 10]) if (k < i || q > size) before.push([k, q]);
+      expect(i >= from && before.every(([k, q]) => left(k, q) < box.x + 4 - 1e-9), `FOOT at ${W}: the first that fits, from the width's own`).toBe(true);
+    }
+    expect([...drawn].sort(), 'FOOT premise: every wording is drawn somewhere').toEqual([0, 1, 2, 3]);
+    expect([stepped > 5, smaller > 5], 'FOOT premise: widths where the width\'s own wording gave way, and where it went a step smaller').toEqual([true, true]);
   });
 
   it('⭐ READOUT — the tape reads out as the Dashboard\'s chart: the nearest price, a line, a dot and a box beside it; a finger\'s stays on its moment as the tape moves on (2026-11-25)', () => {

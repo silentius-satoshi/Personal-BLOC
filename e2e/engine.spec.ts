@@ -7,7 +7,7 @@ import { STORE_VERSION, subscribedChannels } from './helpers';
  * stubbed with a synthetic hour, the long price history aborted. Round synthetic figures: $50,000 on 1 ₿ at Coinbase
  * (10% APR, no as-of date, so nothing accrues), $10,000 on 0.5 ₿ at Strike. Every word asserted here was worked out first
  * from the face's own view on this seed (`engineView` — Playwright can't import src/): the liquidation price $50,000 ÷
- * (1 ₿ × 86%) = $58,140, a 41.8% buffer at $100,000; Coinbase's interest $50,000 × 10% ÷ 12 = $417 a month. Each assertion
+ * (1 ₿ × 86%) = $58,140, a 41.86% buffer at $100,000; Coinbase's interest $50,000 × 10% ÷ 12 = $417 a month. Each assertion
  * carries its tag. A trusted viewer's hub has no Engine: `viewerAlmanac.spec.ts` (WAY IN, PARITY).
  *
  * The hand (the owner's look, 2026-11-25): a part's card pops up on the screen as the prototypes' does — a sheet on a
@@ -56,8 +56,8 @@ function dayLine(endMs: number): number[][] {
 }
 
 /** The status over the machine (BL68): v2's sentence, the buffer in the Dashboard's level colour. */
-const STATUS = '41.8% buffer to the liquidation price';
-const ARIA = "The Engine, right now. Bitcoin $100,000. Coinbase's liquidation price is $58,140, a 41.8% buffer. Coinbase's loan level 50.0%, Safe.";
+const STATUS = '41.86% buffer to the liquidation price';
+const ARIA = "The Engine, right now. Bitcoin $100,000. Coinbase's liquidation price is $58,140, a 41.86% buffer. Coinbase's loan level 50.0%, Safe.";
 const TRIED_NOTE = "A price you're trying: nothing is saved, and the plan doesn't change.";
 
 async function start(page: Page): Promise<void> {
@@ -89,6 +89,27 @@ const stored = (page: Page) => page.evaluate(() => {
 });
 /** The canvas as an image, to see whether it moved. */
 const pixels = (page: Page) => canvas(page).evaluate((c: HTMLCanvasElement) => c.toDataURL());
+/** Init script (FOOT): the tape's foot as the canvas drew it last — its words, where its right end is, its width in its
+ *  own type, and the red band drawn just before it, which spans the tape's box (its left edge and width). The foot is
+ *  the 600-weight line, 11 px or a step smaller, that ends in "↓". */
+const FOOT_WATCH = `
+  (() => {
+    window.__foot = null;
+    const P = CanvasRenderingContext2D.prototype;
+    const fillText = P.fillText, fillRect = P.fillRect;
+    let band = null;
+    P.fillRect = function (x, y, w, h) { band = { x, w, h }; return fillRect.apply(this, arguments); };
+    P.fillText = function (t, x) {
+      const s = String(t);
+      if (s.endsWith('↓') && /^600 1[01]px /.test(this.font) && this.textAlign === 'right' && band) {
+        window.__foot = { text: s, font: this.font, right: x, width: this.measureText(s).width, boxX: band.x, boxW: band.w, boxH: band.h, canvasW: this.canvas.clientWidth };
+      }
+      return fillText.apply(this, arguments);
+    };
+  })();
+`;
+interface Foot { text: string; font: string; right: number; width: number; boxX: number; boxW: number; boxH: number; canvasW: number }
+const foot = (page: Page): Promise<Foot | null> => page.evaluate(() => (window as unknown as { __foot: Foot | null }).__foot);
 /** The frames asked for in half a second — the frame loop's own pace (nothing else on the face asks for frames). */
 const frames = (page: Page) => page.evaluate(() => new Promise<number>((res) => {
   let n = 0;
@@ -107,7 +128,7 @@ test.describe('the Engine · Micro (BL61)', () => {
     await expect(status(page), 'OPENS the status').toBeVisible();
     // the Dashboard's level in the pill, in v2's words for the rest (BL68 call 1)
     await expect(page.locator('[data-engine-status]'), 'OPENS the pill, then the line under it (and the Dashboard\'s at-support line)').toHaveText(
-      /^Safe41\.8% buffer to the liquidation priceCoinbase sells coins to repay the loan only if bitcoin falls below \$58,140\. The loan is 50\.0% of the coins' value; its limit is 86\.0%\.(If BTC were at support .*)?$/);
+      /^Safe41\.86% buffer to the liquidation priceCoinbase sells coins to repay the loan only if bitcoin falls below \$58,140\. The loan is 50\.0% of the coins' value; its limit is 86\.0%\.(If BTC were at support .*)?$/);
     // the price bar where the framing sentence was (BL67): the seed's typed price, said to be his
     const bar = page.getByRole('group', { name: "Bitcoin's price" });
     await expect(bar, 'OPENS the bar, all of it on the screen').toBeInViewport({ ratio: 1 });
@@ -132,7 +153,7 @@ test.describe('the Engine · Micro (BL61)', () => {
     await tryBtn(page, '−10%');
     await tryBtn(page, '−10%');
     await expect(tryRow(page), 'TRIED the price tried').toContainText('Test price $81,000');
-    await expect(status(page, '28.2% buffer to the liquidation price'), 'TRIED the status follows').toBeVisible();
+    await expect(status(page, '28.22% buffer to the liquidation price'), 'TRIED the status follows').toBeVisible();
     await expect(page.locator('[data-engine-status]'), 'TRIED said to be tried').toContainText("This is a price you're trying, not the live one.");
     await expect(page.getByText(TRIED_NOTE, { exact: true }), 'TRIED nothing saved, said').toBeVisible();
     expect(await stored(page), 'TRIED nothing saved').toEqual(before);
@@ -218,17 +239,54 @@ test.describe('the Engine · Micro (BL61)', () => {
     expect(await frames(page), 'MOTION no loop under reduced motion').toBeLessThan(3);
   });
 
-  test('⭐ SAME WORDS — the Safety card says the room to liquidation as the Engine does: "buffer", one decimal, rounded down, on Coinbase\'s line and Strike\'s (BL64)', async ({ page }) => {
+  test('⭐ SAME WORDS — the Safety card says the room to liquidation as the Engine does: "buffer", two decimals (BL71), rounded down, on Coinbase\'s line and Strike\'s (BL64)', async ({ page }) => {
     // mutations: the card back on "42% drop away" → red; Strike's line left in the old words → red
     // The seed: $50,000 on 1 ₿ at Coinbase → liquidation $58,139.53, 41.86% below $100,000; $10,000 on 0.5 ₿ at Strike
     // (85%) → $23,529.41, 76.47% below.
     await start(page);
-    await expect(page.getByText('$41,860.47 above liq ~$58,139.53 · 41.8% buffer · $50,000.00 balance', { exact: true }), 'SAME WORDS Coinbase\'s line').toBeVisible();
+    await expect(page.getByText('$41,860.47 above liq ~$58,139.53 · 41.86% buffer · $50,000.00 balance', { exact: true }), 'SAME WORDS Coinbase\'s line').toBeVisible();
     await page.getByText('⇄ liquidation', { exact: true }).click();
-    await expect(page.getByText('₿0.50000 · $76,470.59 above liq ~$23,529.41 · 76.4% buffer · $10,000.00 balance', { exact: true }), 'SAME WORDS Strike\'s line').toBeVisible();
+    await expect(page.getByText('₿0.50000 · $76,470.59 above liq ~$23,529.41 · 76.47% buffer · $10,000.00 balance', { exact: true }), 'SAME WORDS Strike\'s line').toBeVisible();
     await expect(page.getByText(/drop away/), 'SAME WORDS the old words gone').toHaveCount(0);
     await openEngine(page);
-    await expect(status(page), 'SAME WORDS the Engine\'s').toBeVisible();   // "41.8% buffer to the liquidation price"
+    await expect(status(page), 'SAME WORDS the Engine\'s').toBeVisible();   // "41.86% buffer to the liquidation price"
+  });
+
+  test('⭐ FOOT — the tape\'s foot is never cut (BL71 v1.1): at every width its words start inside the tape\'s box — where the wording its width names is too wide it is drawn a step smaller, or the next shorter one is', async ({ page }) => {
+    // mutation: v1.0's wording by the tape's width alone → red here at 392–395 (its "$") and 445–470 (up to ~25 px of
+    // "Liquidation $58,140 · …" outside the box); on another face, at 445 for any over 0.875 times as wide as this one
+    await page.addInitScript(FOOT_WATCH);
+    await start(page);
+    await openEngine(page);
+    await expect(canvas(page), 'FOOT premise: the canvas').toBeVisible();
+    const texts: string[] = [];
+    const sizes: number[] = [];
+    let before = -1;   // the canvas's width at the width before: each new width must redraw it
+    for (const width of [390, 392, 393, 395, 402, 430, 440, 445, 450, 470]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => { (window as unknown as { __foot: unknown }).__foot = null; });
+      const drawnAtThisWidth = async (): Promise<number | null> => {
+        const [f, wide] = [await foot(page), await canvas(page).evaluate((c: HTMLCanvasElement) => c.clientWidth)];
+        return f !== null && f.canvasW === wide && wide !== before ? wide : null;
+      };
+      await expect.poll(drawnAtThisWidth, { message: `FOOT premise at ${width}: a foot drawn on the canvas as it now is` }).not.toBeNull();
+      const f = (await foot(page))!;
+      before = f.canvasW;
+      texts.push(f.text);
+      const size = Number(/(\d+(?:\.\d+)?)px/.exec(f.font)?.[1]);
+      sizes.push(size);
+      expect([10, 11], `FOOT at ${width}: its type at its size, or a step smaller`).toContain(size);
+      expect(f.boxH, `FOOT premise at ${width}: the box read is the foot's own band`).toBe(46);
+      // drawn from its right end, 8 px inside the box; its left end inside the box too
+      expect(Math.round(f.right - (f.boxX + f.boxW - 8)), `FOOT at ${width}: drawn from 8 px inside the box's right end`).toBe(0);
+      expect(f.right - f.width, `FOOT at ${width}: "${f.text}" (${Math.round(f.width)} px) starts inside the box (${Math.round(f.boxW)} px wide)`).toBeGreaterThanOrEqual(f.boxX + 1);
+    }
+    // the walk reaches the price alone, the short wording with its buffer, and the long one
+    expect([texts[0], sizes[0]], 'FOOT premise at 390: the price alone, at its size').toEqual(['$58,140 ↓', 11]);
+    // somewhere on the walk a wording kept its words by going a step smaller. Mutation: no smaller step → red
+    expect(sizes.includes(10), 'FOOT a step smaller before shorter words').toBe(true);
+    expect(texts.filter((t) => t === '$58,140 · 41.86% below ↓').length, 'FOOT premise: the short wording, where it fits').toBeGreaterThan(1);
+    expect(texts[texts.length - 1], 'FOOT premise at 470: a wording with the buffer').toMatch(/^(Liquidation )?\$58,140 · 41\.86% below ↓$/);
   });
 
   test('⭐ LIVE FEED — open, the Engine asks the feed for each second and rides it; closed, the feed goes back to its 5 s (BL64)', async ({ page }) => {
@@ -264,7 +322,7 @@ test.describe('the Engine · Micro (BL61)', () => {
     expect((await stored(page)).btcPrice, 'LIVE FEED the saved price stays').toBe(100_000);
     await page.waitForTimeout(1_100);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '90000.00' }));
-    await expect(status(page, '35.4% buffer to the liquidation price'), 'LIVE FEED the status rides it').toBeVisible();
+    await expect(status(page, '35.40% buffer to the liquidation price'), 'LIVE FEED the status rides it').toBeVisible();
     await almanac.click();   // leaving the Engine page (BL67: the header's way)
     await expect.poll(() => subscribedChannels(sent), { message: 'LIVE FEED closed: back to 5 s' }).toEqual(['ticker_batch']);
   });

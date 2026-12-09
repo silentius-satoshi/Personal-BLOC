@@ -13,8 +13,9 @@ export const LIVE_PILL = 'LIVE';
 
 /** How much of the tape the strip shows, in minutes: a tap on the chart goes from one to the other. */
 export type LiveWindow = 5 | 30;
-/** It opens on the last 5 minutes, every time: the window is not remembered. */
-export const LIVE_OPENS_ON: LiveWindow = 5;
+/** It opens on the last 30 minutes, every time — as much as the Engine's tape holds (BL71; 5 until then, BL65): the window is
+ *  not remembered. */
+export const LIVE_OPENS_ON: LiveWindow = 30;
 export const otherWindow = (w: LiveWindow): LiveWindow => (w === 5 ? 30 : 5);
 
 /** The strip is as tall as the chart it stands in for. */

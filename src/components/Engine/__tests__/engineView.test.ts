@@ -8,7 +8,7 @@ import { fmtUSD } from '../../../utils/format';
 import { engineScene, type EngineFacts } from '../engineScene';
 import {
   LEVEL_WORD, MONTH_TITLE, PART_NAMES, PART_ORDER, PLATE_ASSET, PLATE_DAY, PLATE_LABEL, PLATE_SOURCE, TAPE_READ_NOTE, TRIED_NOTE,
-  atSupportNote, atSupportText, btc2, btcText, bufferPctText, engineAria, engineStatus, FIT_FLOOR_PX, fitFontLoop, fitFontPx, liqFooter, liqShift, partCard,
+  atSupportNote, atSupportText, btc2, btcText, bufferPctText, engineAria, engineStatus, FIT_FLOOR_PX, fitFontLoop, fitFontPx, FOOT_PX, FOOT_SMALL_PX, liqFooter, liqFooterFit, liqFooters, liqShift, partCard,
   monthInLabel, monthOf, monthStroke, plateView, platePill, readoutPrice, readoutTime, sparkPoints, statusText, tapePriceText, tapeTitle,
   tickDelta, turnDate, usdK,
 } from '../engineView';
@@ -35,8 +35,8 @@ const facts = (s: Partial<SafetyViewInputs> = {}, o: Partial<EngineFacts> = {}):
 describe('⭐ the Dashboard\'s words', () => {
   it('⭐ WORDS — the level words and the at-support line, the Dashboard\'s own; the buffer, the prototype\'s (BL64)', () => {
     expect(LEVEL_WORD, 'WORDS the Coinbase badge\'s words').toEqual({ safe: 'Safe', watch: 'Fair', act: 'Poor' });
-    expect([0.4186, 0.005, 0.995, 0, -0.2].map(bufferPctText), 'WORDS the buffer, one decimal').toEqual(['41.8%', '0.5%', '99.5%', '0.0%', '0.0%']);
-    expect([0.41899, 0.4199999, 0.0999].map(bufferPctText), 'WORDS rounded down, as v3\'s pctDown1').toEqual(['41.8%', '41.9%', '9.9%']);
+    expect([0.4186, 0.005, 0.995, 0, -0.2].map(bufferPctText), 'WORDS the buffer, two decimals (BL71)').toEqual(['41.86%', '0.50%', '99.50%', '0.00%', '0.00%']);
+    expect([0.418699, 0.4199999, 0.09999].map(bufferPctText), 'WORDS rounded down, as v3\'s pctDown1 a place on').toEqual(['41.86%', '41.99%', '9.99%']);
     for (let x = 0; x <= 1; x += 0.00137) expect(parseFloat(bufferPctText(x)), `WORDS never more room than there is (${x})`).toBeLessThanOrEqual(x * 100 + 1e-9);
     const sc = engineScene(facts(), 390, null);
     const v = deriveSafetyView(INPUTS);
@@ -62,12 +62,12 @@ describe('⭐ the Dashboard\'s words', () => {
   it('⭐ STATUS — v2\'s readout in the app\'s figures: the Dashboard\'s level in the pill, the buffer, the line under it; tried, under it, no loan, said (BL68)', () => {
     const today = engineStatus(engineScene(facts(), 390, null).card);
     expect(today, 'STATUS today').toEqual({
-      level: 'safe', chip: 'Safe', head: { pre: '', strong: '41.8%', post: ' buffer to the liquidation price' },
+      level: 'safe', chip: 'Safe', head: { pre: '', strong: '41.86%', post: ' buffer to the liquidation price' },
       sub: "Coinbase sells coins to repay the loan only if bitcoin falls below $58,140. The loan is 50.0% of the coins' value; its limit is 86.0%.",
     });
-    expect(statusText(today), 'STATUS the sentence, whole').toBe('41.8% buffer to the liquidation price');
+    expect(statusText(today), 'STATUS the sentence, whole').toBe('41.86% buffer to the liquidation price');
     const tried = engineStatus(engineScene(facts(), 390, 80_000).card);
-    expect([tried.chip, tried.head.strong, tried.sub], 'STATUS tried').toEqual(['Safe', '27.3%',
+    expect([tried.chip, tried.head.strong, tried.sub], 'STATUS tried').toEqual(['Safe', '27.32%',
       "Coinbase sells coins to repay the loan only if bitcoin falls below $58,140. The loan is 62.5% of the coins' value; its limit is 86.0%. This is a price you're trying, not the live one."]);
     // The level is the Dashboard's (BL68 call 1): past the owner's trigger, Fair. Mutation: the pill on v2's zones → red
     const watch = engineScene(facts(), 390, 64_000).card;
@@ -169,7 +169,7 @@ describe('⭐ the canvas\'s words — the prototype\'s', () => {
   it('⭐ CANVAS WORDS — the tags, the names, the motor, the wheel, the pipes, as the prototype writes them, its buffer too (BL64)', () => {
     const l = engineScene(facts(), 390, null).labels;
     expect([l.priceTitle, l.priceText, l.dragHint, l.liqTitle, l.liqText, l.bufferText, l.bufferWord], 'CANVAS WORDS the tags')
-      .toEqual(['Price', '$100,000', '↕ drag', 'Liquidation', '$58,140', '41.8%', 'buffer']);
+      .toEqual(['Price', '$100,000', '↕ drag', 'Liquidation', '$58,140', '41.86%', 'buffer']);
     expect([l.cbName, l.cbCoins, l.cbOwe, l.skName, l.skCoins, l.skOwe], 'CANVAS WORDS the names')
       .toEqual(['Coinbase', '₿1.00', 'owe $50.0K', 'Strike', '₿0.50', 'owe $10.0K']);
     expect([l.motorName, l.wheelTop, l.gaugeText, l.gaugeLiqMark], 'CANVAS WORDS the motor, the wheel, the gauge').toEqual(['Price motor', 'Top', '50%', '86']);
@@ -192,8 +192,49 @@ describe('⭐ the canvas\'s words — the prototype\'s', () => {
     expect([tapeTitle('stale', 30, 4, true), tapeTitle('stale', 30, 0, true)], 'TAPE WORDS stale').toEqual(['Last price 4 min ago', 'Last price 1 min ago']);
     expect([tapeTitle('manual', 30, 0, true), tapeTitle('off', 30, 0, false), tapeTitle('manual', 1, 0, true)], 'TAPE WORDS held or off')
       .toEqual(['Last 30 min', 'Price · last 30 minutes', 'Price']);
-    expect([400, 250, 160, 120].map((w) => liqFooter(w, '$58,140', '41.8%')), 'TAPE WORDS the foot').toEqual([
-      'Liquidation price $58,140 · 41.8% below ↓', 'Liquidation $58,140 · 41.8% below ↓', '$58,140 · 41.8% below ↓', '$58,140 ↓']);
+    expect([400, 250, 160, 120].map((w) => liqFooter(w, '$58,140', '41.86%')), 'TAPE WORDS the foot').toEqual([
+      'Liquidation price $58,140 · 41.86% below ↓', 'Liquidation $58,140 · 41.86% below ↓', '$58,140 · 41.86% below ↓', '$58,140 ↓']);
+    // the foot as drawn (BL71 v1.1): the wording the width names — at its 11 px, or a step smaller (10) where it is
+    // wider than its room — or the next shorter one that fits the same way; the price alone always may. Two decimals
+    // made each wording a figure longer; at the narrow end of a width's band it no longer fitted, and the tape's clip cut
+    // its first letters (a 393 px phone: "$58,140 · 41.86% below ↓" at its "$").
+    // Mutation: the width's wording whatever its room (v1.0) → red; no smaller step → red
+    const six = (w: string, px: number): number => w.length * 6 * px / 11;   // 6 px a letter at 11 px: 252, 216, 144, 54
+    const all = liqFooters('$58,140', '41.86%');
+    expect(all, 'FOOT FIT the four wordings, longest first').toEqual([400, 250, 160, 120].map((w) => liqFooter(w, '$58,140', '41.86%')));
+    expect(all.map((w) => six(w, 11)), 'FOOT FIT premise: their widths').toEqual([252, 216, 144, 54]);
+    expect([FOOT_PX, FOOT_SMALL_PX], 'FOOT FIT its type, and one step smaller').toEqual([11, 10]);
+    const fit = (tapeW: number, room: number, buf = '41.86%', by = six): [number, number] => {
+      const f = liqFooterFit(tapeW, '$58,140', buf, room, by);
+      return [liqFooters('$58,140', buf).indexOf(f.text), f.px];
+    };
+    expect([fit(400, 252), fit(250, 216), fit(160, 144), fit(120, 54)], 'FOOT FIT room enough: the width\'s own, at its size').toEqual([[0, 11], [1, 11], [2, 11], [3, 11]]);
+    expect([fit(400, 251), fit(400, 230), fit(250, 197), fit(160, 131)], 'FOOT FIT a little short: the same words, a step smaller').toEqual([[0, 10], [0, 10], [1, 10], [2, 10]]);
+    expect([fit(400, 229), fit(250, 196), fit(160, 130)], 'FOOT FIT too short for the smaller step: the next wording, at its size').toEqual([[1, 11], [2, 11], [3, 11]]);
+    expect([fit(400, 200), fit(400, 100), fit(250, 100)], 'FOOT FIT …or the first one down that fits').toEqual([[1, 10], [3, 11], [3, 11]]);
+    expect([fit(400, 0), fit(120, 0)], 'FOOT FIT the price alone always may').toEqual([[3, 11], [3, 11]]);
+    expect([fit(250, 999), fit(160, 999), fit(120, 999)], 'FOOT FIT never longer than its width names').toEqual([[1, 11], [2, 11], [3, 11]]);
+    // measured with steady digits: where a "1" is narrow, "41.11%" (132 px here) and "40.00%" (141) fit alike — the
+    // words must not change from one live price to the next. Mutation: measured as shown → red (the first at 11, the second at 10)
+    const own = (w: string, px: number): number => [...w].reduce((n, c) => n + (c === '1' ? 3 : 6), 0) * px / 11;
+    expect([own(liqFooters('$58,140', '41.11%')[2], 11), own(liqFooters('$58,140', '40.00%')[2], 11)], 'FOOT FIT premise: digits of their own widths').toEqual([132, 141]);
+    expect([fit(160, 135, '41.11%', own), fit(160, 135, '40.00%', own)], 'FOOT FIT the same words and size whichever digits show').toEqual([[2, 10], [2, 10]]);
+    // every width and room: what is drawn fits, or is the price alone; and it is the first that fits, from the width's own
+    let stepped = 0;
+    let smaller = 0;
+    for (let tapeW = 100; tapeW <= 420; tapeW += 3) {
+      for (let room = 0; room <= 420; room += 7) {
+        const from = all.indexOf(liqFooter(tapeW, '$58,140', '41.86%'));
+        const [got, px] = fit(tapeW, room);
+        if (got !== from) stepped++;
+        if (px === 10) smaller++;
+        expect(got === 3 || six(all[got], px) <= room, `FOOT FIT ${tapeW}/${room}: fits, or the price alone`).toBe(true);
+        const before: [number, number][] = [];
+        for (let k = from; k <= got && k < 3; k++) for (const q of [11, 10]) if (k < got || q > px) before.push([k, q]);
+        expect(got >= from && before.every(([k, q]) => six(all[k], q) > room), `FOOT FIT ${tapeW}/${room}: the first that fits, from the width's own`).toBe(true);
+      }
+    }
+    expect([stepped > 500, smaller > 100], 'FOOT FIT premise: the sweep reaches wordings that stepped down, and ones a step smaller').toEqual([true, true]);
     expect([tickDelta(21), tickDelta(-7), tickDelta(1234.4)], 'TAPE WORDS a tick').toEqual(['+$21', '−$7', '+$1,234']);
     expect([liqShift(-1240), liqShift(15_000)], 'TAPE WORDS a shift').toEqual(['▼ $1,240', '▲ $15.0K']);
     // the tape's dollars, the app's one format — never the drawing's own (v1.4)

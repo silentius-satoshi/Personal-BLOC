@@ -169,6 +169,7 @@ describe('⭐ the frame loop', () => {
 
 describe('⭐ the price bar, and the parts on a phone (BL67)', () => {
   const PLATE = strip(read(`${DIR}/EnginePlate.tsx`));
+  const FLASH = strip(read('src/hooks/useTickFlash.ts'));
   const CSS = strip(read(`${DIR}/EngineFace.module.css`));
 
   it('⭐ PLATE — the bar where the framing sentence was, on the face\'s own figures; the price counts and flashes only while live; never a live region', () => {
@@ -181,9 +182,12 @@ describe('⭐ the price bar, and the parts on a phone (BL67)', () => {
     expect(PLATE, 'PLATE prints it whole, as the Almanac').toContain('{fmtUSD(shown ?? price)}');
     // Mutation: the flash under reduced motion, or while not live, or one under way left on when either stops (v1.0's:
     // the re-run's cleanup cleared its timer and returned before clearing it) → red
-    expect(PLATE, 'PLATE flashes only while live, never under reduced motion; a flash under way ends when either stops').toContain("if (feed !== 'live' || reducedMotion) { setFlash(null); return; }");
-    expect(PLATE, 'PLATE no flash without a move').toContain('if (from === price) return;');
-    expect(PLATE, 'PLATE the way it moved').toContain("setFlash(price > from ? 'up' : 'down');");
+    // (BL71: the rule is `hooks/useTickFlash.ts` — the Dashboard's and the Journal's price flash by it too; the bar says when)
+    expect(PLATE, 'PLATE flashes only while live, never under reduced motion').toContain("const flash = useTickFlash(price, feed === 'live' && !reducedMotion);");
+    expect(FLASH, 'PLATE no flash while off, without a move, nor from or to no figure').toContain('if (!on || from === null || price === null || from === price) return null;');
+    expect(FLASH, 'PLATE the way it moved').toContain("return price > from ? 'up' : 'down';");
+    expect(FLASH, 'PLATE a flash under way ends when either stops: the way is set on every run').toMatch(/const way = tickFlashOf\(before\.current, price, on\);\s*before\.current = price;\s*setFlash\(way\);\s*if \(way === null\) return;/);
+    expect(PLATE, 'PLATE no flash of its own left').not.toMatch(/setFlash|FLASH_MS/);
     // the price moves each second: a screen reader reads it when asked, never on each move
     expect(PLATE, 'PLATE never a live region').not.toMatch(/aria-live|role="status"|role="alert"/);
     expect(PLATE, 'PLATE a group with a name').toContain('role="group" aria-label={PLATE_LABEL}');

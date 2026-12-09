@@ -382,8 +382,8 @@ test.describe('the plan of record — Run 4', () => {
     await expect(line, 'SAFETY amber over the limit').toHaveAttribute('style', /var\(--amber\)/);
     // Today's bar is green; the verdict takes the worse reading and says which.
     await expect(page.getByText('50.0% LTV', { exact: true }), 'SAFETY premise: today\'s bar').toBeVisible();
-    // the room to liquidation, in the Engine's word and rounding (BL64): 41.86% is "41.8% buffer" — never "42%"
-    await expect(page.getByText('$41,860.47 above liq ~$58,139.53 · 41.8% buffer · $50,000.00 balance', { exact: true }), 'SAFETY the buffer, rounded down').toBeVisible();
+    // the room to liquidation, in the Engine's word and rounding (BL64): 41.86% is "41.86% buffer" — never "42%"
+    await expect(page.getByText('$41,860.47 above liq ~$58,139.53 · 41.86% buffer · $50,000.00 balance', { exact: true }), 'SAFETY the buffer, rounded down').toBeVisible();
     await expect(page.getByText("Watch — Coinbase is over the plan's limit at support", { exact: true }), 'SAFETY the verdict').toBeVisible();
     // THIS MONTH's card agrees: the same over-the-limit fact, after the month's move (nothing moves here).
     await expect(page.getByText("Coinbase is $20,885.10 over your plan's limit"), 'SAFETY the card agrees').toBeVisible();

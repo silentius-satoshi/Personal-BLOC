@@ -112,13 +112,15 @@ export function fmtLtvPct(fraction: number, decimals = 1): string {
 }
 
 /**
- * The room to a liquidation price, in the Engine's word — "41.8% buffer" (BL64): how far bitcoin would have to fall, as a
- * share of today's price, one decimal, rounded DOWN, so it never shows more room than there is (41.86% reads "41.8%"; a
- * whole percent rounded to the nearest said "42%"). At or under the line "0.0%"; a figure that isn't one, "—". ONE
+ * The room to a liquidation price, in the Engine's word — "41.86% buffer": how far bitcoin would have to fall, as a
+ * share of today's price, TWO decimals (BL71, the owner's word: "a more accurate reading"; one until then, BL64),
+ * rounded DOWN, so it never shows more room than there is (41.8604…% reads "41.86%"; a whole percent rounded to the
+ * nearest said "42%"). The `1e-9` keeps a drop that floating point leaves a hair under its hundredth on it (0.57 ×
+ * 10000 is 5699.999…: "57.00%", not "56.99%"). At or under the line "0.00%"; a figure that isn't one, "—". ONE
  * formatter: the Engine (`bufferPctText`) and the Safety card's Coinbase and Strike lines print through it.
  */
 export function fmtBufferPct(drop: number): string {
-  return Number.isFinite(drop) ? `${(Math.floor(Math.max(0, drop) * 1000 + 1e-9) / 10).toFixed(1)}%` : '—';
+  return Number.isFinite(drop) ? `${(Math.floor(Math.max(0, drop) * 10000 + 1e-9) / 100).toFixed(2)}%` : '—';
 }
 
 /** Sweep 3 (A4-5) — a change in percentage points, signed, one decimal ("+1.2", "-0.4"), with its unit when it is a

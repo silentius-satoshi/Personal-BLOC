@@ -1,13 +1,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useBtcHistory } from '../../hooks/useBtcHistory';
 import { useCountTo } from '../../hooks/useCountTo';
+import { useTickFlash } from '../../hooks/useTickFlash';
 import { withLivePoint } from '../../lib/liveFeed';
 import { fmtUSD } from '../../utils/format';
 import { PLATE_ASSET, PLATE_DAY, PLATE_LABEL, fitFontLoop, plateView, type FeedState } from './engineView';
 import styles from './EngineFace.module.css';
-
-/** How long the price shows the way it moved, as the prototypes' does. */
-const FLASH_MS = 650;
 
 /**
  * The Engine's price bar (BL67) — the owner's prototypes' nameplate, where the face's framing sentence was: Bitcoin and
@@ -42,19 +40,9 @@ export default function EnginePlate({ feed, price, livePrice, liveAt, reducedMot
   const view = plateView(feed, liveAt, day);
   const shown = useCountTo(price);
 
-  // The price shows the way it moved, a moment — while it is the market's live price, and never under reduced motion. A
-  // flash under way ends at once when either stops: the re-run's cleanup has cleared its timer, so it would stay (v1.1).
-  const before = useRef(price);
-  const [flash, setFlash] = useState<'up' | 'down' | null>(null);
-  useEffect(() => {
-    const from = before.current;
-    before.current = price;
-    if (feed !== 'live' || reducedMotion) { setFlash(null); return; }
-    if (from === price) return;
-    setFlash(price > from ? 'up' : 'down');
-    const id = setTimeout(() => setFlash(null), FLASH_MS);
-    return () => clearTimeout(id);
-  }, [price, feed, reducedMotion]);
+  // The price shows the way it moved, a moment — while it is the market's live price, and never under reduced motion
+  // (`useTickFlash`: the Dashboard's and the Journal's price flash by the same rule, BL71).
+  const flash = useTickFlash(price, feed === 'live' && !reducedMotion);
 
   // The line's fit: measured at the stylesheet's size, then shrunk and measured again until it fits — before it is painted,
   // again when its words change (each second while live) and when its width does.

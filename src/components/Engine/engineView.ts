@@ -11,7 +11,7 @@ import type { CycleLegView } from '../Almanac/cycleClockView';
  * Its words are the Dashboard's where the Dashboard has them: "Liquidation", the Coinbase bar's level words (Safe · Fair ·
  * Poor) and its at-support line (`cbAtSupportLine`, the same function, with this month's move's clause as the owner's
  * Dashboard adds it — v1.4). The room to Coinbase's liquidation price is the
- * owner's prototype's "buffer", one decimal rounded down (BL64) — the Safety card's Coinbase and Strike lines say it in the same word (`fmtBufferPct`). Dollars print whole, as on every Almanac face (`fmtUSD`); a loan level prints through `fmtLtvPct`.
+ * owner's prototype's "buffer", rounded down (BL64) to two decimals (BL71) — the Safety card's Coinbase and Strike lines say it in the same word (`fmtBufferPct`). Dollars print whole, as on every Almanac face (`fmtUSD`); a loan level prints through `fmtLtvPct`.
  */
 
 /** The Dashboard's Coinbase badge words (`SafetyDashboard.tsx`'s `cbBadge`). */
@@ -47,8 +47,8 @@ export function usdK(n: number): string {
   return `${sign}${fmtUSD(a)}`;
 }
 
-/** The buffer to Coinbase's liquidation price as the owner's prototype writes it (BL64): one decimal, rounded DOWN, so it
- *  never shows more room than there is ("41.8%"). The app's one buffer formatter (`fmtBufferPct`): the Safety card's
+/** The buffer to Coinbase's liquidation price as the owner's prototype writes it (BL64), a decimal on (BL71): two
+ *  decimals, rounded DOWN, so it never shows more room than there is ("41.86%"). The app's one buffer formatter (`fmtBufferPct`): the Safety card's
  *  Coinbase and Strike lines print through it too, in the same word. */
 export function bufferPctText(drop: number): string {
   return fmtBufferPct(drop);
@@ -65,12 +65,53 @@ export function tapeTitle(feed: FeedState, minutes: number, agoMin: number, narr
   return narrow ? `Last ${minutes} min` : `Price · ${live ? 'live, ' : ''}last ${minutes} minutes`;
 }
 
-/** The tape's foot while Coinbase's liquidation price is under its window, as wide as the tape allows. */
+/** The tape's foot while Coinbase's liquidation price is under its window: its four wordings, longest first — the
+ *  prototypes' three, then the price alone. */
+export function liqFooters(liqText: string, bufferText: string): [string, string, string, string] {
+  return [
+    `Liquidation price ${liqText} · ${bufferText} below ↓`,
+    `Liquidation ${liqText} · ${bufferText} below ↓`,
+    `${liqText} · ${bufferText} below ↓`,
+    `${liqText} ↓`,
+  ];
+}
+
+/** Which wording the tape's width names, by the prototypes' rule: 0 the longest … 3 the price alone. */
+function liqFooterBand(tapeW: number): number {
+  return tapeW > 300 ? 0 : tapeW > 190 ? 1 : tapeW > 150 ? 2 : 3;
+}
+
+/** The tape's foot, as wide as the tape allows — by its width alone (the prototypes' rule). */
 export function liqFooter(tapeW: number, liqText: string, bufferText: string): string {
-  if (tapeW > 300) return `Liquidation price ${liqText} · ${bufferText} below ↓`;
-  if (tapeW > 190) return `Liquidation ${liqText} · ${bufferText} below ↓`;
-  if (tapeW > 150) return `${liqText} · ${bufferText} below ↓`;
-  return `${liqText} ↓`;
+  return liqFooters(liqText, bufferText)[liqFooterBand(tapeW)];
+}
+
+/** The foot's type: its size, and the one step smaller it takes before its words get shorter. */
+export const FOOT_PX = 11;
+export const FOOT_SMALL_PX = 10;
+
+/** A wording with every digit as "0", to measure by. What the foot says must not turn on which digits it shows: a live
+ *  price moves the buffer's every few seconds, and where digits keep their own widths "41.11%" is narrower than "40.00%"
+ *  — measured as shown, the foot would change its words from one price to the next at a width near the fit. */
+const steadyDigits = (s: string): string => s.replace(/\d/g, '0');
+
+/**
+ * The foot the tape draws (BL71, v1.1): the wording its width names — at its size or, where it is wider than `room`
+ * (the width it has inside the tape's box), a step smaller — or the next shorter wording that fits the same way; the
+ * price alone always may. `widthAt` measures a wording in the foot's own type at a size. The foot is drawn inside the
+ * box's clip, from its right end: a wording wider than the box lost its first letters. Two decimals made each a figure
+ * longer, and at the narrow end of a width's band — a 393 px phone — the foot no longer fitted (v1.0 cut
+ * "$58,140 · 41.86% below ↓" at its "$"); there it now keeps its words, a pixel smaller.
+ */
+export function liqFooterFit(tapeW: number, liqText: string, bufferText: string, room: number,
+  widthAt: (text: string, px: number) => number): { text: string; px: number } {
+  const all = liqFooters(liqText, bufferText);
+  for (let i = liqFooterBand(tapeW); i < all.length - 1; i++) {
+    for (const px of [FOOT_PX, FOOT_SMALL_PX]) {
+      if (widthAt(steadyDigits(all[i]), px) <= room) return { text: all[i], px };
+    }
+  }
+  return { text: all[all.length - 1], px: FOOT_PX };
 }
 
 /** What a live tick moved the price by, floating off the tape's pen ("+$21", "−$7"). */

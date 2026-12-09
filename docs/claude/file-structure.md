@@ -524,6 +524,11 @@ src/
     useAppUpdate.ts             # BL51 — the session's update state (lib/appUpdate) through useSyncExternalStore: the home's card and Settings → About read it. No store field
     usePageVisibility.ts        # !document.hidden, SELF-CORRECTING (iOS-PWA resume fix): updates on visibilitychange + window focus/pageshow + a 20s interval re-read (one shared sync = setIsVisible(!document.hidden); the primitive bail-out adds no re-renders). visibilitychange ALONE misfires on iOS PWA launch/resume → isVisible could stick false → consumer polls (useBtcHistory, useChainTip; lib/liveBtc.ts and hooks/useClock.ts read the same signals themselves) died forever; the extra signals recover it. Still genuinely pauses when backgrounded (NOT hardcoded true)
     useBtcHistory.ts            # BTC candle history (1H/1D/1W) via same-origin /api/btc-candles proxy; usePageVisibility gate + slow 60s refresh (NOT a tight poll); NEVER written to the store; pure parseCandles (Coinbase [t,low,high,open,close,vol] newest-first → asc close series, s→ms) + RANGE_CFG. BL23 (the plan of record's Run 4): the request AND its body run inside utils/timeLimit's withTimeLimit (15 s), so a stall ends as failed; a range change or an unmount aborts the request in flight. 5e (F12): it draws the range's history from this device's copy (lib/btcCandlesCache, through useSyncExternalStore — every mounted chart redraws when any fetch lands) at ANY age and refreshes behind it; `asOf` is the history's time once it is more than 5 minutes old (the chart labels it), and a timer labels a history on screen the moment it crosses (offline, nothing renews it); a landing goes through the cache's newer-wins rule; a range draws only its own history; a load that fails keeps whatever it can draw, and only with nothing to draw sets `error` (the chart's "price history unavailable"). Run 4's `shownRange` is gone
+    useTickFlash.ts             # BL67, BL71 — a price shows the way it moved, a moment: ONE rule for the Engine's price bar and the price
+                                # chart's headline (FLASH_MS 650; tickFlashOf, pure: up or down while `on`; none for the same
+                                # price, none from or to no figure). The effect sets its answer on EVERY run, so a flash under
+                                # way ends when `on` stops or the figure goes (v1.1 — its cleanup has cleared the timer; a run
+                                # that returned first left the colour standing). Pinned: priceChart.test.ts, engineWiring PLATE
     useCountTo.ts               # 5e (F12) — the chart's headline counts to a new figure over COUNT_MS (400 ms), easing out (pure countFrame, + − ×): the device's copy handing over to the live history, and every refresh that moves the price. Never on the first draw, from no figure (the "BTC" placeholder) or with reduced motion (useReducedMotion); frames on requestAnimationFrame's timestamps, never Date.now (the e2e fixes Date.now); the figure on screen in a ref (StrictMode-safe). Tested in src/hooks/__tests__/useCountTo.test.ts (COUNT)
     useSimulation.ts            # Smart BLOC tab simulation hook
     useLivingSimulation.ts      # Living on Bitcoin tab hook
@@ -930,8 +935,9 @@ src/
 
   utils/
     format.ts                   # fmtUSD, fmtMining (sats-aware) + DUST_USD / shownUsd — THE one $0.50 dust floor
-                                # + fmtBufferPct (BL64): the room to a liquidation price, "41.8%" — one decimal, rounded
-                                # DOWN; the Engine's bufferPctText and the Safety card's three lines; __tests__/fmtBufferPct.test.ts
+                                # + fmtBufferPct (BL64): the room to a liquidation price, "41.86%" — two decimals (BL71;
+                                # one until then), rounded DOWN; the Engine's bufferPctText and the Safety card's three
+                                # lines; __tests__/fmtBufferPct.test.ts
                                 # + ALL_IN (Sweep 2c, L5): "all-" U+2060 "in" — every on-screen "all-in", never broken
                                 # after the hyphen (IBM Plex Mono has no U+2011; the word joiner has no glyph); and
                                 # ALL_IN_CAPS, "ALL-" U+2060 "IN", for the capitals
@@ -1636,7 +1642,7 @@ src/
                                 # sentence was: Bitcoin and the feed's pill (Live · Last seen · Your price · Not live),
                                 # the price the Engine draws (scene.realPrice; useCountTo, the Dashboard's count; a 650 ms
                                 # flash the way it moved, while live, never under reduced motion — one under way ends when
-                                # either stops), the day's move as a pill and a 58 × 18 line, and "Coinbase · time · 24h
+                                # either stops: `hooks/useTickFlash.ts` since BL71, the chart's headline's too), the day's move as a pill and a 58 × 18 line, and "Coinbase · time · 24h
                                 # range" (plateView). Its day is the Dashboard chart's 1D: useBtcHistory('1D') and
                                 # withLivePoint, the live price last, while fresh. The face's feed and live price, no feed
                                 # of its own; a named group, never a live region; writes nothing
@@ -1660,7 +1666,8 @@ src/
                                 # drawFlows, drawCylLabels, drawTags, drawBanner, drawRings, embers, particles;
                                 # the tape itself — its line, pen, levels, times, readout, sparks — is tapeDraw.ts's
                                 # since BL65 (drawLiveTape hands it the Engine's place, words, liquidation foot and
-                                # title; the price chart's LIVE strip draws the same);
+                                # title; the price chart's LIVE strip draws the same); the foot is the wording that fits
+                                # the tape's box (liqFooterFit, measured in its own type — BL71 v1.1);
                                 # EngineMotion (what moves between scenes, never saved). Computes no figure of the loans
                                 # or the month: draws the scene's, in the Dashboard's three levels (BL61), never the
                                 # prototypes' five zones; every dollar through engineView (v1.4). Its two choices the
@@ -1708,8 +1715,10 @@ src/
                                 # floor — v1.1: Apple's font loosens as it shrinks), the
                                 # at-support note (atSupportText: cbAtSupportLine and THIS MONTH's move's clause, as the
                                 # owner's Dashboard — v1.4), each part's card, the screen reader's line; the Dashboard's words
-                                # where it has them (Liquidation, Safe · Fair · Poor); the prototype's "41.8% buffer" (bufferPctText, one
-                                # decimal rounded down — BL64); TAPE_READ_NOTE and CARD_CLOSE (BL66); the price bar's
+                                # where it has them (Liquidation, Safe · Fair · Poor); the prototype's word, "41.86% buffer"
+                                # (bufferPctText: rounded down — BL64 — to two decimals, BL71); the tape's foot (liqFooters,
+                                # liqFooter by the tape's width, liqFooterFit — that wording a step smaller, or the next shorter, where it is
+                                # wider than its room; measured with steady digits: BL71 v1.1); TAPE_READ_NOTE and CARD_CLOSE (BL66); the price bar's
                                 # words (BL67): platePill, plateView (the day's move "▲ 2.3%" and range from
                                 # lib/priceMove, the note), sparkPoints. fmtUSD whole, fmtLtvPct; btc2, usdK on the
                                 # canvas and in the bar's range
@@ -2761,9 +2770,14 @@ src/
                                 # one more than 5 minutes old is drawn muted (`data-old`, `.old`) with its time in place
                                 # of the %Δ ("as of 2:05 PM", asOfLabel) until a fresh one lands; the headline counts to a
                                 # new figure (useCountTo) and prints `money(shown ?? last)` — cents on THIS MONTH and
-                                # Daily. The readout wraps on a narrow phone, never past the edge; with four pills
-                                # (BL65) the head row wraps too: where the price and the pills can't share a line (a
-                                # 280 px phone), the pills go under it, at the right — never over it.
+                                # Daily. BL71: the headline is the Engine's price, figure for figure — `.price` carries
+                                # `.tkPrice`'s declarations (24px, 32 on a phone; ENGINE_FONT) and flashes the way it moved
+                                # (useTickFlash) from one live price to the next, never under reduced motion: its figure
+                                # is the feed's price only while the line ends in it (`isTick`); an old copy handing over
+                                # or a range tapped counts and never flashes (v1.1). The readout wraps on a narrow phone, never past the edge; with four pills
+                                # (BL65) the head row wraps too: where the price, the day's change and the pills can't
+                                # share a line — every phone, since the price is 32px there (BL71) — the pills go under
+                                # the price at the right, or stay beside it with the change under it; never over it.
                                 # PriceChart.module.css alongside
       LiveStrip.tsx             # BL65 — the chart's LIVE strip (LiveStripCanvas, memoized: the headline's count
                                 # re-renders the chart ~25 times a price, the strip once): the canvas, its frame loop and its hand. The Engine's
@@ -2775,7 +2789,7 @@ src/
                                 # one callback is off); a price that lands off screen is still heard (hearStrip). The
                                 # loop only while visible, on screen and in motion; reduced
                                 # motion: a still frame a price and a frame a second. A tap (Enter, Space) goes between
-                                # the last 5 and the last 30 minutes — opens on 5, not remembered; a mouse, or a finger
+                                # the last 30 and the last 5 minutes — opens on 30 (BL71), not remembered; a mouse, or a finger
                                 # clearly sideways (the Engine's rule; `touch-action: pan-y`), reads the tape, a
                                 # finger's readout pinned where it lets go until the next touch, which only takes it
                                 # away. `data-live-strip`, `data-window`, and what the frame drew: `data-feed`,
@@ -2792,10 +2806,11 @@ src/
                                 # drawing): a price heard in a frame or between frames (scrolled away — it joins the
                                 # tape unanswered); after STRIP_GAP_MS with none, the tape starts over from the closes
       liveStripView.ts          # BL65 — the strip's words and numbers, pure: LIVE_PILL, LiveWindow (5 | 30),
-                                # LIVE_OPENS_ON, otherWindow, stripFeed (STALE_MS), stripTitle, stripAria,
+                                # LIVE_OPENS_ON (30 since BL71; 5 before), otherWindow, stripFeed (STALE_MS), stripTitle, stripAria,
                                 # stripReadPrice ("BTC : $…" in the chart's dollars), stripEmpty (STRIP_WAITING,
                                 # STRIP_NO_PRICES), STRIP_GAP_MS, STRIP_H and its pads
       __tests__/liveStrip.test.ts   # docs/claude/test-suite.md, "LIVE on the price chart"
+      __tests__/priceChart.test.ts  # docs/claude/test-suite.md, "The look's three" — ONE PRICE, TICK FLASH (BL71)
       SafetyDashboard.tsx       # Top-of-SimpleMode safety read (reads store directly, recomputes on price tick):
                                 # the Safe/Watch/Act .stateLine VERDICT is the FIRST child — a prominent 15px/700
                                 # headline at the very top (moved up from the buried last child; render-position +

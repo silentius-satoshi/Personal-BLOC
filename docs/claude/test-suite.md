@@ -3162,6 +3162,55 @@ goes red.)
     `backPlace`, `viewerAlmanac` (twelve faces, a viewer's eleven). With one tile, `readFace` reads the clock the
     face opens on, so PARITY, PARITY LIST and PREVIEW HUB turn the switch and compare the Cycle Clock too (v1.2:
     `readCycleClock`, its premise the Cycle Clock's own link — without the tap it is red); v1.1 had let it out of all three.
+- **The look's three (BL71; 2026-12-08; v1.1 the same night)** (spec `pbloc-spec-look-three-v1`; Standard; no store
+  change; the owner's three words at the Light batch's look, built on its branch before the merge; +1 unit file,
+  +4 unit tests, +4 e2e). Round figures: the Light batch's loan — $50,000 on 1 ₿ at $100,000. v1.1 is the review of
+  Claude Code's plan for v1.0, before any run: the chart's flash from one live price to the next only, a flash that
+  ends with its figure, the tape's foot fitted, the opening window read off the tape.
+  - `utils/__tests__/fmtBufferPct.test.ts` ⭐ BUFFER (two decimals, rounded down: "41.86%"; the formatter's `1e-9` held by
+    1 − 0.9 and 0.57 — "10.00%" and "57.00%", not "9.99%" and "56.99%"; "0.00%" at or under the line) · ⭐ NEVER MORE ROOM
+    (never above the true figure, never a hundredth below it).
+  - `SimpleMode/__tests__/priceChart.test.ts` (3, new): ⭐ ONE PRICE ×2 (the chart's `.price` carries the Engine's
+    `.tkPrice` declarations, its phone size and its reduced-motion rule, the Engine's typeface and tabular digits, the
+    same two flash rules; both prices count through `useCountTo` and flash through `useTickFlash`; the chart's figure
+    is the feed's price only while the line ends in it — `isTick` — and anything else is no figure to the flash, v1.1;
+    a flash is made in the hook alone) · ⭐ TICK FLASH (v1.1: `tickFlashOf` by a table — up, down, the same price, from
+    or to no figure, off; and the effect sets its answer on every run, before either return. Mutation: an early return
+    before the flash is cleared → red).
+  - `Engine/__tests__/engineView.test.ts` TAPE WORDS gains FOOT FIT (v1.1: `liqFooterFit` — the width's own wording
+    at 11 px when it fits, the same words at 10 px a little short, the next shorter after that, the price alone
+    always; measured with steady digits, so "41.11%" and "40.00%" fit alike; a sweep of widths and rooms, with the
+    counts that stepped down and that went smaller as its premise) · `engineDraw.test.ts` ⭐ FOOT (v1.1, new: every canvas width from
+    300 to 760 — the foot drawn from 8 px inside the box's right end and 4 px clear of its left, or the price alone; at
+    11 px or 10, the first that fits from the width's own wording; every wording drawn somewhere, both sizes reached.
+    Mutations: the width's wording whatever its room, v1.0; nothing kept clear at the box's ends; no smaller step;
+    straight to the price alone → red).
+  - Moved on purpose: `engineView.test.ts` WORDS, STATUS, CANVAS WORDS, TAPE WORDS (the buffer's figures, two decimals);
+    `engineWiring.test.ts` ⭐ PLATE (the flash's lines are the hook's; the bar says when); `liveStrip.test.ts` STRIP
+    WORDS (it opens on 30), WINDOW (v1.1: a first frame on the window it opens on, 30 minutes, at once — its words said
+    "opens on 5" of the test's own frame) and LIVE FIRST (v1.1: the frame is drawn on the strip's own window).
+  - `e2e/liveChart.spec.ts` ⭐ PRICE (new: the headline's computed type on the Journal and the Dashboard is the Engine's
+    own price's — 32px on a phone, 24px on a computer; it flashes the page's green on a higher price and its red on a
+    lower one, then settles; under reduced motion it jumps and never flashes; to the cent on the Journal, whole on the
+    Dashboard) · ⭐ TICKS ONLY (v1.1, new: with this device's copies of the day and the week six minutes old, every
+    colour the price takes is watched frame by frame — no green or red at the hand-over, none at a range tapped; a
+    live price then flashes and the watch sees it. Red on v1.0, at the hand-over) · ⭐ FLASH ENDS (v1.1, new: a range
+    with no history yet, tapped mid-flash — the colour settles and stays. Red on v1.0: green for the whole wait).
+    Moved on purpose: LIVE OPENS, WINDOW and READ (the strip opens on 30: the same taps, from the other window) —
+    and, v1.1, LIVE OPENS and WINDOW read the tape's left end under a mouse (`backMin`: about half an hour back on
+    opening, about five minutes after a tap), since the words alone passed a strip that said 30 and drew 5; AWAY and
+    TICKS tap to the last 5 minutes first — three prices a second apart are three places there; NARROW (the price to
+    the cent at 32px: on a phone the head row is two lines. v1.0 held "the pills under the price at 390" — true of
+    this workspace's sans, not of a narrower face, where the pills keep the price's line and the day's change goes
+    under it; v1.1 holds what is true on any: at 390 two lines, nothing over the price or the change, the pills at
+    the right; at 280 the pills under; at 600 one line);
+    `e2e/engine.spec.ts` ⭐ FOOT (v1.1, new: the tape's foot as the canvas drew it — `fillText` watched — at ten widths
+    from 390 to 470: its left end inside the tape's box at each, at 11 px or 10; the price alone at 390, the short
+    wording where it fits, and the 10 px step somewhere on the walk — true of any typeface 0.86 to 1.1 times as wide
+    as this workspace's, and of most up to 1.5; a face narrower than 0.86 never needs the step. Red on v1.0 at 392 in this workspace: "$58,140 ·
+    41.86% below ↓", 145 px in a 151 px box; red with no smaller step) and SAME WORDS' title (it said "one
+    decimal"); `e2e/engine.spec.ts` and `planOfRecord.spec.ts` SAFETY (the buffer's figures: 41.86%, 76.47%, 28.22%,
+    35.40%).
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

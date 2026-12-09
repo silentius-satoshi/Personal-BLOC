@@ -559,9 +559,9 @@ changed** (one read-only local added). Merges the loose stack into a single card
   computeStrikeLtv(advisorActualBlocBalance, currentBtcHeld, btcPrice * 0.2)` (the ONE new read-only
   value — feeds nothing else); CB → "$X above liq · Y% drop away" (short form; the full "…from $Z
   liquidation price" stays in the expansion's `cbDistance`). The now-dead `ltvGapToLiq` local was removed.
-  **Since the buffer words (BL64's follow-up):** "Y% drop away" is "Y.Y% buffer" on Coinbase's line, its `cbDistance`
-  headline ("a 41.8% buffer to the $Z liquidation price") and Strike's liquidation line — one decimal, rounded down,
-  through `fmtBufferPct`, the Engine's word and format.
+  **Since the buffer words (BL64's follow-up):** "Y% drop away" is "Y.YY% buffer" on Coinbase's line, its `cbDistance`
+  headline ("a 41.86% buffer to the $Z liquidation price") and Strike's liquidation line — two decimals (BL71; one
+  until then), rounded down, through `fmtBufferPct`, the Engine's word and format.
 - **Polish:** `.markerLabelRight` `transform: translateX(0)` → `translateX(-4px)` so the "85% liq"/"86%"
   edge labels sit fully inside the card.
 - **CSS (additive + one fix):** `.safetyCard`/`.barRow`/`.barDiv`/`.eyebrow`/`.eyebrowLabel`/

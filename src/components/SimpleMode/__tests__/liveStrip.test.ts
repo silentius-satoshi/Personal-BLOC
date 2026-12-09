@@ -109,8 +109,8 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
 
   it('⭐ STRIP WORDS — the pill, the window in the corner by the feed\'s state, what a press does, the readout\'s price in the chart\'s dollars', () => {
     expect(LIVE_PILL, 'STRIP WORDS the pill').toBe('LIVE');
-    // Mutation: opening on 30 → red; a third window → red
-    expect([LIVE_OPENS_ON, otherWindow(5), otherWindow(30)], 'STRIP WORDS it opens on 5; a tap goes to the other').toEqual([5, 30, 5]);
+    // Mutation: opening on 5 again (BL65's default, until BL71) → red; a third window → red
+    expect([LIVE_OPENS_ON, otherWindow(5), otherWindow(30)], 'STRIP WORDS it opens on 30; a tap goes to the other').toEqual([30, 30, 5]);
     expect([stripTitle('live', 5, 0), stripTitle('live', 30, 0), stripTitle('off', 5, 0), stripTitle('off', 30, 3)], 'STRIP WORDS the window, named')
       .toEqual(['Live · last 5 min', 'Live · last 30 min', 'Last 5 min', 'Last 30 min']);
     expect([stripTitle('stale', 5, 7), stripTitle('stale', 30, 0)], 'STRIP WORDS a last price that is old says so, whatever the window')
@@ -260,10 +260,15 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     expect(said.filter((s) => /^\d{1,2}:\d\d$/.test(s)), 'PEN the times, 12-hour').toEqual(['2:04', '2:06']);
   });
 
-  it('⭐ WINDOW — the tape spans the window chosen: the last 5 minutes, the last 30 after a tap, easing there; at once under reduced motion', () => {
+  it('⭐ WINDOW — the tape spans the window it is given: a first frame at once — the last 30 minutes it opens on (BL71), or the last 5 — another window eased to, and back; at once under reduced motion', () => {
+    // the frame is handed its window (the strip's state, opened on LIVE_OPENS_ON: STRIP WORDS, LIVE FIRST; in a browser,
+    // e2e LIVE OPENS reads the tape's left end). A first frame spans it at once, whichever it is
+    const first = newStripMotion();
+    shoot(first, NOW, { windowMin: LIVE_OPENS_ON });
+    expect([LIVE_OPENS_ON, first.chart?.span], 'WINDOW a first frame on the window it opens on: the last 30 minutes, at once').toEqual([30, 30 * 60_000]);
     const m = newStripMotion();
-    shoot(m, NOW);
-    expect(m.chart?.span, 'WINDOW it opens on 5 minutes, at once').toBe(5 * 60_000);
+    shoot(m, NOW);   // this file's frames are on the last 5 minutes unless they say otherwise (`shoot`)
+    expect(m.chart?.span, 'WINDOW a first frame on 5 minutes, at once').toBe(5 * 60_000);
     expect([m.chart?.x0, m.chart?.x1], 'WINDOW the chart, edge to pen').toEqual([0, X1]);
     // Mutation: the Engine's half hour whatever the window → red
     shoot(m, NOW + 16, { windowMin: 30 });
@@ -440,14 +445,18 @@ describe('⭐ the LIVE strip\'s wiring (BL65), read off the source', () => {
     const users = sources('src').filter((p) => /<PriceChart\b/.test(strip(read(p)))).sort();
     expect(users, 'LIVE FIRST premise: where the chart stands').toEqual(['src/components/SimpleMode/SafetyDashboard.tsx', 'src/components/Viewer/ViewerHomeView.tsx']);
     expect(CHART, 'LIVE FIRST no way to turn it off').toMatch(/export function PriceChart\(\{ money = fmtUSD \}: \{ money\?: \(n: number\) => string \} = \{\}\) \{/);
-    // four pills now: where the price and the pills can't share a line (a 280 px phone, a six-figure price to the cent)
-    // the pills go under it, at the right — never over it (the e2e NARROW measures it). Mutation: the head row unwrapped → red
+    // four pills now: where the price, the day's change and the pills can't share a line (every phone, since the price
+    // is the Engine's 32px there — BL71) the pills go under the price, at the right, or keep its line with the change
+    // under it — never over it (the e2e NARROW measures it). Mutation: the head row unwrapped → red
     const css = strip(read(`${DIR}/PriceChart.module.css`));
     expect(css, 'LIVE FIRST the head row wraps').toMatch(/\.head \{[^}]*flex-wrap: wrap;/);
     expect(css, 'LIVE FIRST the price never narrower than itself').toMatch(/\.readout \{[^}]*flex: 1 1 0;[^}]*min-width: min-content;/);
     expect(css, 'LIVE FIRST the pills at the right, on either line').toMatch(/\.pills \{[^}]*flex-shrink: 0;[^}]*margin-left: auto;/);
     // Mutation: the window kept (a store field, a storage key) → red
-    expect(STRIP, 'LIVE FIRST the window: the strip\'s own state, opened on 5').toContain('const [windowMin, setWindowMin] = useState<LiveWindow>(LIVE_OPENS_ON);');
+    expect(STRIP, 'LIVE FIRST the window: the strip\'s own state, opened on LIVE_OPENS_ON (30, BL71: STRIP WORDS)').toContain('const [windowMin, setWindowMin] = useState<LiveWindow>(LIVE_OPENS_ON);');
+    // …and the frame is drawn on that same state. Mutation: the frame on a window of its own (the words say 30, the tape draws 5) → red
+    expect(STRIP, 'LIVE FIRST the frame drawn on the strip\'s window').toMatch(/const \{ points: p, windowMin: w, money: usd, width: W, failed: none \} = facts\.current;[\s\S]*failed: none, windowMin: w,/);
+    expect(STRIP.match(/windowMin: /g)?.length, 'LIVE FIRST premise: the window handed on twice — the facts\' own, and the frame\'s').toBe(2);
     expect(CHART, 'LIVE FIRST the chart keeps nothing either').not.toMatch(/localStorage|sessionStorage|useStore/);
   });
 

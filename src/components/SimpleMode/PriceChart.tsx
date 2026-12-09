@@ -3,6 +3,8 @@ import { AreaChart, Area, XAxis, YAxis, ResponsiveContainer, Tooltip } from 'rec
 import { useBtcHistory, type ChartRange } from '../../hooks/useBtcHistory';
 import { useCountTo } from '../../hooks/useCountTo';
 import { useLivePrice } from '../../hooks/useLivePrice';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { useTickFlash } from '../../hooks/useTickFlash';
 import { asOfLabel } from '../../lib/btcCandlesCache';
 import { withLivePoint } from '../../lib/liveFeed';
 import { lineChangePct } from '../../lib/priceMove';
@@ -47,6 +49,15 @@ export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string }
   const hasData  = series.length >= 2;
   const last     = hasData ? series[series.length - 1].price : 0;
   const shown    = useCountTo(hasData ? last : null);
+  // BL71 — the headline is the Engine's price, figure for figure: it flashes the way it moved, a moment, from one live
+  // price to the next — the Engine's own rule (`useTickFlash`) — while the figure shown is the feed's price (the line's
+  // last point after a fresh history, `withLivePoint`) and motion is allowed. A figure that changes any other way — this
+  // device's old copy handing over to the live history, a range tapped, a close newer than the last price — counts
+  // there, as it always did, and never flashes: it is "no figure" to the flash (v1.1).
+  const reducedMotion = useReducedMotion();
+  const isTick   = series.length > candles.length;
+  const flash    = useTickFlash(isTick ? last : null, !reducedMotion);
+  const priceTone = flash === 'up' ? styles.up : flash === 'down' ? styles.down : '';
   // the Engine's price bar reads the same expression for its 24-hour pill (BL67)
   const changePct = lineChangePct(series) ?? 0;
   const up       = changePct >= 0;
@@ -59,7 +70,7 @@ export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string }
         <div className={styles.readout}>
           {hasData ? (
             <>
-              <span className={styles.price}>{money(shown ?? last)}</span>
+              <span className={`${styles.price} ${priceTone}`} data-price="">{money(shown ?? last)}</span>
               {asOf !== null ? (
                 <span className={styles.asOf}>{asOfLabel(asOf, Date.now())}</span>
               ) : (

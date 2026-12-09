@@ -3,7 +3,7 @@ import { ENGINE_FONT as FONT, MAT, al, bk, tri, wh } from './enginePalette';
 import {
   RING_IDS, TAPE_MS, bayOf, cylLabelX, priceScale, rotorDims, tagHeights, type Bay, type EngineScene, type MotorLamp, type Rect,
 } from './engineScene';
-import { liqFooter, liqShift, readoutPrice, readoutTime, tapeClock, tapePriceText, tapeTitle, tickDelta, type EnginePart } from './engineView';
+import { liqFooterFit, liqShift, readoutPrice, readoutTime, tapeClock, tapePriceText, tapeTitle, tickDelta, type EnginePart } from './engineView';
 import { clamp, drawPen, drawSparks, drawTape, hearTick, rr, sparkBurst, type Spark, type TapeMotion } from './tapeDraw';
 
 export { readBoxX, readPoint } from './tapeDraw';
@@ -331,6 +331,9 @@ export function drawFrame(ctx: CanvasRenderingContext2D, s: EngineScene, m: Engi
 /** The Engine's tape, in the Engine's words: its levels in whole dollars, its clock along the bottom, its readout as the
  *  Dashboard chart's tooltip. */
 const TAPE_WORDS = { level: tapePriceText, clock: tapeClock, readTime: readoutTime, readPrice: readoutPrice, waiting: 'Waiting for prices' };
+/** The tape's foot keeps this much of the box clear at each end: it is drawn from the right, and fitted to the left. */
+const FOOT_PAD_RIGHT = 8;
+const FOOT_PAD_LEFT = 4;
 
 /** The live tape: the last half hour, price by price, sliding left as time passes, in its own scale — `tapeDraw`'s
  *  drawing (the Dashboard chart's LIVE strip draws the same — BL65), in the Engine's place, with the Engine's own two
@@ -349,8 +352,14 @@ function drawLiveTape(ctx: CanvasRenderingContext2D, s: EngineScene, m: EngineMo
       if (s.cb.owes && s.cb.liq > 0 && s.cb.liq < lo) {
         const gr = ctx.createLinearGradient(0, T.y + T.h - 46, 0, T.y + T.h); gr.addColorStop(0, al(t.red, 0)); gr.addColorStop(1, al(t.red, 0.14));
         ctx.fillStyle = gr; ctx.fillRect(x0, T.y + T.h - 46, TW, 46);
-        ctx.textAlign = 'right'; ctx.font = `600 11px ${FONT}`; ctx.fillStyle = al(t.red, 0.95);
-        ctx.fillText(liqFooter(TW, s.labels.liqText, s.labels.bufferText), x1 - 8, T.y + T.h - 26);
+        ctx.textAlign = 'right'; ctx.fillStyle = al(t.red, 0.95);
+        // the wording the tape's width names — a step smaller where it must be — or the next shorter that fits the box:
+        // 8 px from its right end, never nearer than 4 px to its left (BL71 v1.1 — drawn inside the box's clip, a wider
+        // one lost its first letters)
+        const foot = liqFooterFit(TW, s.labels.liqText, s.labels.bufferText, TW - FOOT_PAD_RIGHT - FOOT_PAD_LEFT,
+          (w, px) => { ctx.font = `600 ${px}px ${FONT}`; return ctx.measureText(w).width; });
+        ctx.font = `600 ${foot.px}px ${FONT}`;
+        ctx.fillText(foot.text, x1 - FOOT_PAD_RIGHT, T.y + T.h - 26);
       }
     },
   });
