@@ -284,7 +284,8 @@ export default function CyclingFace() {
     setOverlay((o) => ({ ...o, supportPolicy: { ...o.supportPolicy, ...patch } }));
   const resetPolicy = () => setOverlay(({ supportPolicy: _dropped, ...rest }) => rest);
 
-  // ⚠ DECLARED ABOVE `pricePath` ON PURPOSE. The spot poll rewrites `s.btcPrice` every few seconds;
+  // ⚠ DECLARED ABOVE `pricePath` ON PURPOSE. The live feed rewrites `s.btcPrice` on a 0.1% move or a minute,
+  // as often as about every 10 s (lib/liveFeed.ts);
   // feeding that straight into the path rebuilt it under an engaged lens and tripped the reset effect
   // below, so a stress scenario could not outlive one quote. `anchorPrice` holds still while stressed.
   const { lens, setLens, anchorPrice, priceHeld, livePrice, drift } = useStressLens(s.btcPrice, s.btcPriceMode);

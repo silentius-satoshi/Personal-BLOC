@@ -30,6 +30,7 @@ import { isBackupGateSatisfied } from '../../lib/backupGate';
 import { downloadPlanBackup } from '../../lib/backup/exportPlan';
 import { RestoreBackupFlow } from './RestoreBackupFlow';
 import { useNostrSync } from '../../hooks/useNostrSync';
+import { useNow } from '../../hooks/useClock';
 import { SyncTooLargeNotice } from './SyncTooLargeNotice';
 import { PlanNotLoadedNotice } from './PlanNotLoadedNotice';
 import { useNostr } from '@nostrify/react';
@@ -62,9 +63,12 @@ const EMPTY_RELAYS: string[] = [];
 // unsynced and no "updated" prefix (the row already reads "Plan synced · …").
 // ts is unix SECONDS — matches event.created_at stored by sync.ts; store units must not change (the
 // watermark gate in sync.ts compares in seconds too).
-function relativeSync(ts: number | null): string {
+// Pure: `nowMs` is the screen's own minute clock (`useNow(60_000)` in SettingsMain, bound there as `relativeSync`), so
+// the rows age while Settings stays open — a `Date.now()` read here kept the minute they first drew until some other
+// re-render (syncTick.test.ts).
+export function syncAge(ts: number | null, nowMs: number): string {
   if (!ts) return 'never';
-  const mins = Math.floor((Date.now() / 1000 - ts) / 60);
+  const mins = Math.floor((nowMs / 1000 - ts) / 60);
   if (mins <= 0) return 'just now';
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
@@ -310,6 +314,10 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
   const nostrReconnectNeeded = useStore((s) => s.nostrReconnectNeeded);
   const lastPlanEventsSyncAt = useStore((s) => s.lastPlanEventsSyncAt);   // Phase 4e — the plan's channel (was settings:v1)
   const lastRecordsSyncAt   = useStore((s) => s.lastRecordsSyncAt);
+  // The SYNC rows' clock: a re-render each minute and when the app is shown again, so "Nm ago" keeps time while
+  // Settings stays open (the store's sync stamps change only on a sync).
+  const now = useNow(60_000);
+  const relativeSync = (ts: number | null): string => syncAge(ts, now);
   // Viewer/sharing config now lives in <SharingPage/> (extracted). Only npubCopied stays here (the
   // Identity page's tap-to-copy also uses it).
 
