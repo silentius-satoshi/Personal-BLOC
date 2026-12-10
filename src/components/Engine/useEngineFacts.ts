@@ -10,7 +10,7 @@ import { planMoveBringsCbWithin } from '../Almanac/planMonthView';
 import { useBtcHistory } from '../../hooks/useBtcHistory';
 import { useLivePrice } from '../../hooks/useLivePrice';
 import { useNow } from '../../hooks/useClock';
-import { STALE_MS } from '../../lib/liveFeed';
+import { feedStateOf } from '../../lib/shownPrice';
 import { todayLocalISO } from '../../utils/format';
 import { buildMonthRollup } from '../Daily/calendarModel';
 import { getCurrentStrategyMonth } from '../../simulation/runAdvisor';
@@ -54,8 +54,7 @@ export function useEngineFacts(): EngineFacts {
 
   const livePrice = live?.price ?? null;
   const liveAt = live?.at ?? null;
-  const isStale = live !== null && now - live.at > STALE_MS;
-  const feed: FeedState = priceMode === 'manual' ? 'manual' : livePrice === null ? 'off' : isStale ? 'stale' : 'live';
+  const feed: FeedState = feedStateOf(priceMode, live, now);   // ONE rule with the Dashboard's and the Journal's (BL72)
   return useMemo(
     () => ({ safety, month, moveBringsCbWithin, cycle, candles, feed, livePrice, liveAt }),
     [safety, month, moveBringsCbWithin, cycle, candles, feed, livePrice, liveAt],

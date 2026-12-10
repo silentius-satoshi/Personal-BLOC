@@ -93,6 +93,16 @@ describe('⭐ the price, as the Engine shows it (BL71)', () => {
       .toEqual([{ 'font-size': '32px' }, { transition: 'none' }]);
     // …and those are all the Engine says of its price: no rule of its own elsewhere
     expect(ENGINE_CSS.match(/\.tkPrice\b/g)?.length, 'ONE PRICE premise: five rules name the Engine\'s price').toBe(5);
+    // BL72 — the Dashboard's price is bigger than the Engine's (the owner's look of 2026-12-09: "there is more space above
+    // it", as Strike's): the Engine's type at 40px, on a phone and on a computer — two classes, so it outranks the phone
+    // rule; nothing else of the price changes. The Journal's stays the Engine's, figure for figure.
+    // Mutation: the Dashboard's at the Engine's size, or the Journal's bigger → red
+    expect(rule(CHART_CSS, '.price.hero'), 'ONE PRICE the Dashboard\'s: the Engine\'s, bigger').toEqual({ 'font-size': '40px' });
+    expect(inMedia(CHART_CSS, '(max-width: 720px)', '.price.hero'), 'ONE PRICE …on a phone too: no rule of its own there').toEqual({});
+    expect(CHART, 'ONE PRICE the size by the caller').toContain('<span className={`${styles.price} ${hero ? styles.hero : \'\'} ${priceTone}`} data-price="">');
+    const users = sources('src').filter((p) => /<PriceChart\b/.test(strip(read(p)))).sort();
+    expect(users.map((p) => [p, /<PriceChart hero \/>/.test(strip(read(p)))]), 'ONE PRICE the Dashboard\'s alone is bigger')
+      .toEqual([['src/components/SimpleMode/SafetyDashboard.tsx', false], ['src/components/Viewer/ViewerHomeView.tsx', true]]);
   });
 
   it('⭐ ONE PRICE — one count and one flash: both prices count through `useCountTo` and flash through `useTickFlash`, each saying when its price is the market\'s', () => {
@@ -109,8 +119,8 @@ describe('⭐ the price, as the Engine shows it (BL71)', () => {
       .toContain('const flash    = useTickFlash(isTick ? last : null, !reducedMotion);');
     expect(CHART, 'ONE PRICE premise: the line, with the live price after a fresh history').toContain('const series = useMemo(() => withLivePoint(candles, live, asOf === null), [candles, live, asOf]);');
     expect(PLATE, 'ONE PRICE the Engine flashes while its feed is live, and motion is allowed').toContain("const flash = useTickFlash(price, feed === 'live' && !reducedMotion);");
-    expect(CHART, 'ONE PRICE the chart\'s tone, on its price').toMatch(/const priceTone = flash === 'up' \? styles\.up : flash === 'down' \? styles\.down : '';[\s\S]*<span className=\{`\$\{styles\.price\} \$\{priceTone\}`\} data-price="">\{money\(shown \?\? last\)\}<\/span>/);
-    // cents stay where money is acted on (BL19): the chart prints through the caller's `money`, the Engine whole
+    expect(CHART, 'ONE PRICE the chart\'s tone, on its price').toMatch(/const priceTone = flash === 'up' \? styles\.up : flash === 'down' \? styles\.down : '';[\s\S]*<span className=\{`\$\{styles\.price\} \$\{hero \? styles\.hero : ''\} \$\{priceTone\}`\} data-price="">\{money\(shown \?\? last\)\}<\/span>/);
+    // the chart prints through the caller's `money` — whole dollars wherever it stands since BL72 — the Engine whole
     expect(PLATE, 'ONE PRICE the Engine\'s, whole').toContain('{fmtUSD(shown ?? price)}');
     // the price moves each second: never a live region
     expect(CHART, 'ONE PRICE never a live region').not.toMatch(/aria-live|role="status"|role="alert"/);

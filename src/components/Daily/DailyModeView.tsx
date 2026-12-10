@@ -26,6 +26,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { COMPUTER_MQ } from '../Layout/ownerPages';
 import { BackupNagCard } from '../Entry/BackupNagCard';
 import { usePlanMissing } from '../../hooks/usePlanLoad';
+import { useShownPrice } from '../../hooks/useShownPrice';
 import { fmtUSDCents, todayLocalISO, toLocalISO, fmtLtvPct, shownUsd } from '../../utils/format';
 import { isCrashDay } from '../Tools/crashPlaybookView';
 import type { DayEvent } from '../../simulation/types';
@@ -72,6 +73,15 @@ function eventTone(kind: DayEvent['kind']): { dot: string; ring: boolean; amt: s
   }
 }
 
+
+/** The trio's available credit, at the price the Safety card above it reads (BL72, `useShownPrice`): the card's Strike
+ *  line says "… · $X available" from the same figures, so the two agree to the cent — on the saved price they parted
+ *  whenever the line was bound by its collateral (Claude Code's plan of v1.0, its lead 1). A component of its own, so a
+ *  price re-renders this figure alone, never Daily (FIGURES FRAME). */
+function TrioAvailCredit({ creditLine, collateralBtc, drawn }: { creditLine: number; collateralBtc: number; drawn: number }) {
+  const price = useShownPrice();
+  return <span className={styles.trioNum}>{fmtUSDCents(strikeAvailableCredit(creditLine, collateralBtc, price, drawn).available)}</span>;
+}
 
 /**
  * Daily Mode — the day-level journal (P4a; the calendar, the event sheets and the month review since P4b–P4c). The
@@ -136,8 +146,7 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
   // sign-off's settings side effects (below) are plan writes. The store refuses the write too; this hides the way in.
   const writesPaused  = usePlanMissing();
 
-  // Position — the live Strike reading (the trio).
-  const currentAvail = strikeAvailableCredit(creditLine, currentBtcHeld, btcPrice, advisorActualBlocBalance);
+  // Position — the live Strike reading (the trio); its available credit at the shown price, in `TrioAvailCredit` (BL72).
 
   // The plan of record (Run 2): Daily's planned figures are the plan's month 1 — the same run THIS MONTH reads.
   const pm = usePlanMonth();
@@ -249,7 +258,7 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
                 <span className={styles.trioLab}>Strike BLOC balance</span>
               </div>
               <div className={styles.trioCell}>
-                <span className={styles.trioNum}>{fmtUSDCents(currentAvail.available)}</span>
+                <TrioAvailCredit creditLine={creditLine} collateralBtc={currentBtcHeld} drawn={advisorActualBlocBalance} />
                 <span className={styles.trioLab}>Avail credit</span>
               </div>
             </div>

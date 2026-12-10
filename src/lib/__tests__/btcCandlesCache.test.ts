@@ -222,13 +222,14 @@ describe('⭐ F12 RANGE and MONEY — the hook and the chart', () => {
     expect(HOOK, 'RANGE asOf is the history\'s time, only when old').toMatch(/asOf:\s+drawn && old \? historyTime\(drawn, granularityMs\) : null,/);
   });
 
-  it('⭐ F12 MONEY — the counting price prints through `money` (cents on THIS MONTH and Daily); an old history shows its time instead of the change', () => {
-    expect(CHART, 'MONEY whole by default').toMatch(/\{ money = fmtUSD \}/);
+  it('⭐ F12 MONEY — the counting price prints through `money` (whole dollars wherever the chart stands — BL72; cents on THIS MONTH and Daily until then); an old history shows its time instead of the change', () => {
+    expect(CHART, 'MONEY whole by default').toMatch(/\{ money = fmtUSD, hero = false \}/);
     expect(CHART, 'MONEY the count').toMatch(/const shown\s+= useCountTo\(hasData \? last : null\);/);
     expect(CHART, 'MONEY the headline prints the counting figure through money').toMatch(/\{money\(shown \?\? last\)\}/);
     expect(CHART, 'MONEY no figure printed any other way').not.toMatch(/\bfmtUSD\(|fmtUSDCents\(|toLocaleString\(/);
     expect(CHART, 'MONEY the label in place of the change').toMatch(/asOf !== null \? \(\s*<span className=\{styles\.asOf\}>\{asOfLabel\(asOf, Date\.now\(\)\)\}<\/span>\s*\) : \(\s*<span className=\{styles\.change\}/);
     expect(CHART, 'MONEY muted when old').toMatch(/const color\s+= old \? 'var\(--text-muted\)'/);
-    expect(read('components/SimpleMode/SafetyDashboard.tsx'), 'MONEY THIS MONTH and Daily: to the cent').toMatch(/<PriceChart money=\{fmtUSDCents\} \/>/);
+    // moved on purpose (BL72, the owner's look of 2026-12-09): the Journal's price "to conform to the other btc price ticker"
+    expect(read('components/SimpleMode/SafetyDashboard.tsx'), 'MONEY THIS MONTH and Daily: whole dollars, as everywhere').toMatch(/const priceSlot = <PriceChart \/>;/);
   });
 });

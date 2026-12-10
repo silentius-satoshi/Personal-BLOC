@@ -18,6 +18,7 @@ import { planGoalOf } from '../../lib/planGoal';
 import { netCoinsBtc } from '../../simulation/goal';
 import { planCbCollateralOf } from '../Almanac/planRun';
 import { RolePill, useGrantedRoles } from './RolePill';
+import { useShownPrice } from '../../hooks/useShownPrice';
 import styles from './ViewerHomeView.module.css';
 
 /**
@@ -31,6 +32,11 @@ import styles from './ViewerHomeView.module.css';
  *  - C-TRUSTED (opt-in): the store is fully hydrated → live-derive via the shared deriveSafetyView and
  *    show real figures ($ used/available, liquidation prices) computed from the hydrated raw data.
  * Inherently read-only — no inputs. Recomputes on price tick.
+ *
+ * BL72 — the figures ride the live price, as the Engine's do (the owner's look of 2026-12-09): the price they are drawn
+ * at is the Engine's rule (`useShownPrice` — the live price while the feed is live, else the saved price). They are their
+ * own component (`HomeFigures`: the pill, the gauges, the two bars and the goal tile), so a price re-renders them and the
+ * chart alone — never the header, the greeting or the screen.
  */
 export interface ViewerHomeViewProps {
   onOpenSettings: () => void;
@@ -104,11 +110,13 @@ function strikeSubSafe(level: SafetyLevel, dropPct: number): string {
  */
 export function useViewerSafety(injectedSafeSnap?: SafeSnapshot | null): ViewerSafetyResult {
   const storeSnap = useStore((s) => s.viewerSafeSnapshot);
-  const livePrice = useStore((s) => s.btcPrice);                    // the saved price, kept live by the app's one feed (BL64)
+  const livePrice = useShownPrice();                                // the live price while the feed is live, else the saved (BL72)
   const inputs    = useStore(useShallow(selectSafetyViewInputs));   // trusted path (subscribed either way; harmless in safe mode)
   const safeSnap  = injectedSafeSnap !== undefined ? injectedSafeSnap : storeSnap;
   // D7 (Run 4) — the trusted path reads Coinbase at today's support; the clock read stays here, out of the pure core.
-  return computeViewerSafety(safeSnap, livePrice, { ...inputs, supportToday: supportToday(todayLocalISO()) });
+  // BL72 — and at the shown price, as the Engine's view is (`engineScene`): the trusted path reads its price from its
+  // inputs, the safe one scales by the price handed in — both the shown one.
+  return computeViewerSafety(safeSnap, livePrice, { ...inputs, btcPrice: livePrice, supportToday: supportToday(todayLocalISO()) });
 }
 
 /**
@@ -122,7 +130,7 @@ export function useNetCoinsToday(safety: ViewerSafetyResult): number | null {
   const strikeBtc = useStore((st) => st.getCurrentBtcHeld());
   const cbBtc = useStore((st) => planCbCollateralOf(st));
   const coldBtc = useStore((st) => st.getCurrentColdBtc());
-  const price = useStore((st) => st.btcPrice);
+  const price = useShownPrice();   // the figures' price (BL72): the Dashboard's tile and Settings → Your plan alike
   const f = safety.figures;
   return safety.mode === 'trusted' && f
     ? netCoinsBtc({ strikeBtc, cbBtc, coldBtc, strikeBalanceUsd: f.strike.balance, cbDebtUsd: f.cb.balance, price })
@@ -130,44 +138,9 @@ export function useNetCoinsToday(safety: ViewerSafetyResult): number | null {
 }
 
 export function ViewerHomeView({ onOpenSettings, onOpenAlmanac, previewSafeSnap, preview, ownerNav, notice }: ViewerHomeViewProps) {
-  const s = useViewerSafety(previewSafeSnap);
   const lastSync = useStore((st) => st.viewerLastSyncAt);
   const displayName = useStore((st) => st.viewerDisplayName);   // V3 — device-local, never synced
   const grantedRoles = useGrantedRoles();                       // V5 — dormant (renders nothing today)
-  const f = s.figures;
-
-  // Venue bar inputs. ⚠ Read through the DERIVES, never the raw caches — they are the single definition,
-  // and the raw read would diverge the moment anything in the chain changes. (The viewer's dayLog is [], so
-  // each derive returns the hydrated scalar C-P4 / BUG2 raw-set.) Both are primitives → plain useStore.
-  // ⚠ Read-only: no setCbCollateralBtc / emitBalanceReading anywhere — those would inject a reading into the
-  // viewer's OWN dayLog, which BUG3 exists to prevent.
-  const venueStrikeBtc = useStore((st) => st.getCurrentBtcHeld());
-  // BL51 (Hardening 1's A4-1) — Coinbase's coins as the plan counts them (planCbCollateralOf: none with the loan switched
-  // off), as the goal tile below does: the store's figures with the loan off are the seed's 1.48 ₿ on a fresh install.
-  const venueCbBtc = useStore((st) => planCbCollateralOf(st));
-  // The LIVE cold total — the owner's anchor + cold journal moves after it. Never the raw anchor, which would
-  // disagree with the journal. On a viewer the dayLog is [], so this returns the pre-derived scalar the owner's
-  // snapshot raw-set. 0 hides the segment rather than showing a cell nobody filled in.
-  const venueColdBtc = useStore((st) => st.getCurrentColdBtc());
-  // The gauge sub-lines render pre-computed absolutes from computeViewerSafety, so there is no existing
-  // resolved-price binding to reuse — this is the same source useViewerSafety reads internally.
-  const venuePrice = useStore((st) => st.btcPrice);
-  // BL14 (G1-C) — the goal tile's reads: the saved goal (through its one read rule; a trusted viewer's arrives with the
-  // snapshot, G2-A), and net coins today through their ONE reading (BL33 — Settings → Your plan reads the same hook).
-  const goal = useStore((st) => planGoalOf(st.planGoalNetBtc));
-  const netToday = useNetCoinsToday(s);
-
-  const creditSub = f ? `${fmtUSD(f.credit.used)} of ${fmtUSD(f.credit.total)}\n${fmtUSD(f.credit.avail)} available`
-                      : CREDIT_SUB[s.creditLevel];
-  const strikeSubLine = f ? `Liq at ~${fmtUSD(f.strike.liqPrice)}\n${fmtUSD(f.strike.balance)} balance`
-                          : strikeSubSafe(s.strikeLevel, s.strikeDropPct);
-  // D7 / D9 (Run 4) — Coinbase at support against the plan's limit, under the gauge: with the price on the trusted path,
-  // without it on the safe one (the snapshot carries ratios only).
-  const cbAtSupportSub = s.cbAtSupport ? `\n${cbAtSupportLine(s.cbAtSupport)}` : '';
-  // BL14 — the goal tile: trusted mode only (useNetCoinsToday is null off it), and only with a goal set.
-  const goalView = goalTileView(netToday, goal);
-  const cbSub = (f ? `Liq at ~${fmtUSD(f.cb.liqPrice)}\n${fmtUSD(f.cb.balance)} balance`
-                   : CB_SUB[s.cbLevel]) + cbAtSupportSub;
 
   return (
     <div className={styles.root}>
@@ -203,72 +176,13 @@ export function ViewerHomeView({ onOpenSettings, onOpenAlmanac, previewSafeSnap,
           <h1 className={styles.greetTitle}>Good {greetingTime()}{displayName ? `, ${displayName}` : ''}</h1>
         </div>
 
-        {/* Live price context — public candles, self-fetching, privacy-clean for the viewer by construction */}
+        {/* Live price context — public candles, self-fetching, privacy-clean for the viewer by construction. Its price is
+            drawn bigger than the Engine's here (BL72, as Strike's: "there is more space above it"). */}
         <div className={styles.chartSlot}>
-          <PriceChart />
+          <PriceChart hero />
         </div>
 
-        {/* Overall pill */}
-        <div className={styles.pill}>
-          <span className={styles.pillDot} style={{ background: LEVEL_COLOR[s.overall] }} />
-          <span className={styles.pillText} style={{ color: LEVEL_COLOR[s.overall] }}>
-            {OVERALL_COPY[s.overall]}
-          </span>
-          <span className={styles.pillAge}>{preview ? 'live preview' : ownerNav ? 'live' : relativeAge(lastSync)}</span>
-        </div>
-
-        {/* Status cards */}
-        <div className={styles.cards}>
-          <StatusCard
-            label="Strike BLOC credit"
-            pct={s.capacityUsed * 100}
-            level={s.creditLevel}
-            sub={creditSub}
-          />
-          <StatusCard
-            label="Strike BLOC LTV"
-            pct={s.strikeLtv * 100}
-            level={s.strikeLevel}
-            sub={strikeSubLine}
-          />
-          {s.hasCbLoan && (
-            <StatusCard
-              label="Coinbase LTV"
-              pct={s.cbLtv * 100}
-              level={s.cbLevel}
-              sub={cbSub}
-            />
-          )}
-
-          {/* Composition, not a gauge — see VenueBar. TRUSTED-ONLY: `mode` and `figures` are set together in
-              computeViewerSafety so they cannot disagree, and the C-safe snapshot carries no absolutes to
-              feed it. Coinbase's coins are the plan's (planCbCollateralOf — none with the loan switched off;
-              BL51, A4-1), the goal tile's. The gate is the mode, never whether the values are non-zero: a
-              trusted owner with genuinely zero CB collateral must stay distinguishable from a safe-mode viewer. */}
-          {s.mode === 'trusted' && (
-            <VenueBar strikeBtc={venueStrikeBtc} cbBtc={venueCbBtc} coldBtc={venueColdBtc} btcPrice={venuePrice} />
-          )}
-
-          {/* Ownership bar (S4) — what's yours vs owed. TRUSTED-only like VenueBar (the C-safe snapshot
-              carries no absolutes to feed it — pinned by ownership.test.ts). ⚠ C4 wiring: btcHeld + price
-              reuse the venue bar's existing derives (zero new store reads); debt is the ACCRUED CB balance
-              (f.cb.balance, 0 when !hasCbLoan), NEVER raw cbLoanBalance — a raw read would render stale
-              debt and disagree with the CB gauge directly above it. */}
-          {s.mode === 'trusted' && f && (
-            <OwnershipBar
-              btcHeld={venueStrikeBtc + venueCbBtc}
-              coldBtc={venueColdBtc}
-              debt={f.credit.used + f.cb.balance}
-              btcPrice={venuePrice}
-            />
-          )}
-
-          {/* BL14 (G1-C, G2-A) — the goal tile: TRUSTED-only like the two bars above (a safe viewer's snapshot carries no
-              amount and no goal), and only with a goal set. Net coins today — Strike's and the plan's Coinbase coins and
-              cold, less Strike's balance and Coinbase's ACCRUED balance (0 with no loan) at the live price — one
-              definition with the plan's (simulation/goal). It never names a plan move: that is THIS MONTH's to say. */}
-          {goalView && <GoalTile view={goalView} />}
-        </div>
+        <HomeFigures previewSafeSnap={previewSafeSnap} preview={preview} owner={Boolean(ownerNav)} lastSync={lastSync} />
       </div>
 
       {/* Bottom nav — the viewer's, and the owner's preview of it (BL50: the bar as his device draws it — "Almanac"
@@ -289,6 +203,115 @@ export function ViewerHomeView({ onOpenSettings, onOpenAlmanac, previewSafeSnap,
         </nav>
       )}
     </div>
+  );
+}
+
+/**
+ * The home's figures (BL72): the overall pill, the three gauges, the venue and ownership bars and the goal tile — every
+ * figure here moves with the price, so they read it here, as one component: a price re-renders them and the chart alone.
+ */
+function HomeFigures({ previewSafeSnap, preview, owner, lastSync }: {
+  previewSafeSnap?: SafeSnapshot | null; preview?: boolean; owner: boolean; lastSync: number | null;
+}) {
+  const s = useViewerSafety(previewSafeSnap);
+  const f = s.figures;
+  // Venue bar inputs. ⚠ Read through the DERIVES, never the raw caches — they are the single definition,
+  // and the raw read would diverge the moment anything in the chain changes. (The viewer's dayLog is [], so
+  // each derive returns the hydrated scalar C-P4 / BUG2 raw-set.) Both are primitives → plain useStore.
+  // ⚠ Read-only: no setCbCollateralBtc / emitBalanceReading anywhere — those would inject a reading into the
+  // viewer's OWN dayLog, which BUG3 exists to prevent.
+  const venueStrikeBtc = useStore((st) => st.getCurrentBtcHeld());
+  // BL51 (Hardening 1's A4-1) — Coinbase's coins as the plan counts them (planCbCollateralOf: none with the loan switched
+  // off), as the goal tile below does: the store's figures with the loan off are the seed's 1.48 ₿ on a fresh install.
+  const venueCbBtc = useStore((st) => planCbCollateralOf(st));
+  // The LIVE cold total — the owner's anchor + cold journal moves after it. Never the raw anchor, which would
+  // disagree with the journal. On a viewer the dayLog is [], so this returns the pre-derived scalar the owner's
+  // snapshot raw-set. 0 hides the segment rather than showing a cell nobody filled in.
+  const venueColdBtc = useStore((st) => st.getCurrentColdBtc());
+  // The gauge sub-lines render pre-computed absolutes from computeViewerSafety, so there is no existing
+  // resolved-price binding to reuse — this is the same source useViewerSafety reads internally (BL72: the shown price).
+  const venuePrice = useShownPrice();
+  // BL14 (G1-C) — the goal tile's reads: the saved goal (through its one read rule; a trusted viewer's arrives with the
+  // snapshot, G2-A), and net coins today through their ONE reading (BL33 — Settings → Your plan reads the same hook).
+  const goal = useStore((st) => planGoalOf(st.planGoalNetBtc));
+  const netToday = useNetCoinsToday(s);
+
+  const creditSub = f ? `${fmtUSD(f.credit.used)} of ${fmtUSD(f.credit.total)}\n${fmtUSD(f.credit.avail)} available`
+                      : CREDIT_SUB[s.creditLevel];
+  const strikeSubLine = f ? `Liq at ~${fmtUSD(f.strike.liqPrice)}\n${fmtUSD(f.strike.balance)} balance`
+                          : strikeSubSafe(s.strikeLevel, s.strikeDropPct);
+  // D7 / D9 (Run 4) — Coinbase at support against the plan's limit, under the gauge: with the price on the trusted path,
+  // without it on the safe one (the snapshot carries ratios only).
+  const cbAtSupportSub = s.cbAtSupport ? `\n${cbAtSupportLine(s.cbAtSupport)}` : '';
+  // BL14 — the goal tile: trusted mode only (useNetCoinsToday is null off it), and only with a goal set.
+  const goalView = goalTileView(netToday, goal);
+  const cbSub = (f ? `Liq at ~${fmtUSD(f.cb.liqPrice)}\n${fmtUSD(f.cb.balance)} balance`
+                   : CB_SUB[s.cbLevel]) + cbAtSupportSub;
+
+  return (
+    <>
+      {/* Overall pill */}
+      <div className={styles.pill}>
+        <span className={styles.pillDot} style={{ background: LEVEL_COLOR[s.overall] }} />
+        <span className={styles.pillText} style={{ color: LEVEL_COLOR[s.overall] }}>
+          {OVERALL_COPY[s.overall]}
+        </span>
+        <span className={styles.pillAge}>{preview ? 'live preview' : owner ? 'live' : relativeAge(lastSync)}</span>
+      </div>
+
+      {/* Status cards */}
+      <div className={styles.cards}>
+        <StatusCard
+          label="Strike BLOC credit"
+          pct={s.capacityUsed * 100}
+          level={s.creditLevel}
+          sub={creditSub}
+        />
+        <StatusCard
+          label="Strike BLOC LTV"
+          pct={s.strikeLtv * 100}
+          level={s.strikeLevel}
+          sub={strikeSubLine}
+        />
+        {s.hasCbLoan && (
+          <StatusCard
+            label="Coinbase LTV"
+            pct={s.cbLtv * 100}
+            level={s.cbLevel}
+            sub={cbSub}
+          />
+        )}
+
+        {/* Composition, not a gauge — see VenueBar. TRUSTED-ONLY: `mode` and `figures` are set together in
+            computeViewerSafety so they cannot disagree, and the C-safe snapshot carries no absolutes to
+            feed it. Coinbase's coins are the plan's (planCbCollateralOf — none with the loan switched off;
+            BL51, A4-1), the goal tile's. The gate is the mode, never whether the values are non-zero: a
+            trusted owner with genuinely zero CB collateral must stay distinguishable from a safe-mode viewer. */}
+        {s.mode === 'trusted' && (
+          <VenueBar strikeBtc={venueStrikeBtc} cbBtc={venueCbBtc} coldBtc={venueColdBtc} btcPrice={venuePrice} />
+        )}
+
+        {/* Ownership bar (S4) — what's yours vs owed. TRUSTED-only like VenueBar (the C-safe snapshot
+            carries no absolutes to feed it — pinned by ownership.test.ts). ⚠ C4 wiring: btcHeld + price
+            reuse the venue bar's existing derives (zero new store reads); debt is the ACCRUED CB balance
+            (f.cb.balance, 0 when !hasCbLoan), NEVER raw cbLoanBalance — a raw read would render stale
+            debt and disagree with the CB gauge directly above it. */}
+        {s.mode === 'trusted' && f && (
+          <OwnershipBar
+            btcHeld={venueStrikeBtc + venueCbBtc}
+            coldBtc={venueColdBtc}
+            debt={f.credit.used + f.cb.balance}
+            btcPrice={venuePrice}
+          />
+        )}
+
+        {/* BL14 (G1-C, G2-A) — the goal tile: TRUSTED-only like the two bars above (a safe viewer's snapshot carries no
+            amount and no goal), and only with a goal set. Net coins today — Strike's and the plan's Coinbase coins and
+            cold, less Strike's balance and Coinbase's ACCRUED balance (0 with no loan) at the live price — one
+            definition with the plan's (simulation/goal). It never names a plan move: that is THIS MONTH's to say. */}
+        {goalView && <GoalTile view={goalView} />}
+      </div>
+    </>
   );
 }
 

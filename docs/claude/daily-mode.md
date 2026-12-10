@@ -236,7 +236,8 @@ A presentation-only pass over the read-only Daily surfaces (no data-logic change
 - **Position area subsequently replaced with compact trio** (post-P4a): the Monthly-format `.posrow` projection
   boxes were replaced with a single `.trioCard` containing three divided `.trioCell` cells — **Strike BLOC
   collateral** / **Strike BLOC balance** / **Avail credit** — all present-tense live values (collateral →
-  balance → available, natural lending progression). Monthly view's projection trio (`SimpleModeView`) is
+  balance → available, natural lending progression; the available credit at the shown price since BL72, in its own
+  `TrioAvailCredit`, so it agrees with the Safety card's "… · $X available" to the cent). Monthly view's projection trio (`SimpleModeView`) is
   unchanged (⚠ Run 2 (the plan of record): the trio is gone — THIS MONTH is one card, `PlanMonthCard`). Projection vars (`eomBtcHeld`, `eomBlocBalance`, `eomLtv`, `availCredit`, `hasPaydown`,
   `projBtcBought`, `projBlocDraw`, `currentBlocLtv`, `expectedPaydown`) were removed from
   `DailyModeView.tsx`; `computeStrikeLtv` import dropped; `currentAvail` stays (trio Cell 3).

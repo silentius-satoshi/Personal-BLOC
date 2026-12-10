@@ -1715,7 +1715,9 @@ sign-offs and logged minimums keep their cents — never a number the plan compu
   THIS MONTH's "Why this plan?" says "Repay $500.00 of Coinbase…" — the same words, through one builder (I31).
 - **The shared builders take a formatter, whole by default:** decisionView's `UsdFmt` (`ACTION_FIELDS`' texts,
   `rowActions`, `planSchedule`), crashPlaybookView's `listSteps(result, stepUsd)`, and the `money` props of
-  MonthlyLogOverlay and PriceChart. THIS MONTH and Daily pass cents; nothing else does.
+  MonthlyLogOverlay and PriceChart. THIS MONTH and Daily pass cents to the month log; nothing else does — the price
+  chart's headline is the market's price, whole dollars wherever it stands (BL72; THIS MONTH and Daily passed cents to it
+  from Run 2.1 until then).
 - **Stored to the cent:** the month review's three sign-off seeds (`toCents`; the NDP's from `planNdpEstimateUsd` on
   `planNdpBalance` — the engine's `getNdpStatus` rounds its estimate to a whole dollar, for full mode) and the Log
   sheet's minimum estimate (`toCents`). A month signed off after Run 2.1 stores cents unless the owner edits the seed.
@@ -2479,7 +2481,8 @@ they carry the family's figures. Every figure in it is the app's own — none of
   as on the prototypes' phone.
 - **The scene** (`engineScene.ts`, pure): facts, the canvas's width (300–700 px, the phone layout, centred wider) and a
   tried price in; every figure, word, place and tap area out. The price drawn: live, the live price — the whole picture
-  rides it, as in the prototypes (BL64), while the saved price behind every other screen keeps its rule; manual, stale
+  rides it, as in the prototypes (BL64), while the saved price behind the plan's figures keeps its rule (the loans'
+  figures on the other screens ride the same price since BL72, `lib/shownPrice.ts`); manual, stale
   or off, the saved price; a tried price swaps either. The figures: `deriveSafetyView` on the Dashboard's inputs
   at the price drawn — Coinbase's and Strike's loan levels and words, the liquidation price, the accrued debt, the at-
   support reading; Strike's liquidation price from `computeViewerSafety` (the Dashboard's formula); the room to
@@ -2540,8 +2543,11 @@ they carry the family's figures. Every figure in it is the app's own — none of
   own readouts (its levels, the readout, a tick's move, the clock), the liquidation price's shift in its tag when the
   loans move, and motion — and every dollar it prints goes through `engineView` (v1.4). Since BL65 the tape itself — its
   line, pen, levels, times, readout and sparks — is drawn by `tapeDraw.ts`, the ONE drawing the Dashboard chart's LIVE
-  strip shares (`docs/claude/ui.md`, "LIVE on the price chart"): `drawLiveTape` hands it the Engine's place, words,
-  liquidation foot and title, and the Engine's canvas calls are unchanged by the move. Its times along the bottom are on
+  strip shares, in its plain look there (BL72; `docs/claude/ui.md`, "LIVE on the price chart"): `drawLiveTape` hands it
+  the Engine's place, words, liquidation foot and title, and the Engine's canvas calls are unchanged by the move. The foot
+  (`liqFooterFit`) is one line on a wide tape and, on a phone's (190 px or narrower), three — "Liq price:", the price with
+  its arrow, "Buffer: …" (BL72, the owner's look of 2026-12-09: "I'd need more context than just '$n ↓'"), the last over
+  the times, the plot keeping room above them (`tapePadBottom`: 62 px under its lowest price, 50 for one line). Its times along the bottom are on
   the 12-hour clock ("1:05" — `tapeClock`), as its readout and the price bar; the prototypes print 24 hours. The gauge's needle rests on its
   dial (`needleOf`), past 100% or infinite at its end, and trembles there, never past it (`needleAt`); the gauge's figure
   wears the Dashboard's bar colour whenever the loan is on (`gaugeTone`: a debt with no coins behind it is Poor, its "∞"

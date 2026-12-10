@@ -1,18 +1,22 @@
-import { MAT, wh } from '../Engine/enginePalette';
+import { MAT } from '../Engine/enginePalette';
 import type { TapePoint } from '../Engine/engineScene';
 import { readoutTime, tapeClock, tapePriceText, tickDelta } from '../Engine/engineView';
 import {
-  clamp, drawPen, drawSparks, drawTape, hearTick, rr, sparkBurst, type PenMotion, type Spark, type TapeMotion, type TickMotion,
+  clamp, drawPen, drawSparks, drawTape, hearTick, sparkBurst, type PenMotion, type Spark, type TapeMotion, type TickMotion,
 } from '../Engine/tapeDraw';
 import {
   PEN_GUTTER, STRIP_GAP_MS, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING, stripEmpty, stripFeed, stripReadPrice, stripTitle,
-  type LiveWindow, type StripFeed,
+  type LiveWindow, type StripFeed, type StripTone,
 } from './liveStripView';
 
 /**
  * The price chart's LIVE strip (BL65) — THE frame, pure: a canvas context, its motion and one frame's facts in; the
- * picture out. It is the Engine's tape (`Engine/tapeDraw.ts`: the same line, pen, levels, times and readout, call for
- * call), in the chart's place and words: no liquidation foot, no wire — the market's price alone.
+ * picture out. It is the Engine's tape (`Engine/tapeDraw.ts`: the same line, pen and readout, call for call), in the
+ * chart's place and words: no liquidation foot, no wire — the market's price alone.
+ *
+ * Drawn plain (BL72, the owner's look of 2026-12-09): as the chart's other ranges are — the line and its fill, in the
+ * colour of the headline's change, green or red — with the tape's pen, its pulse, the moves floating off it and the
+ * sparks. No box, no price levels, no times, no dashed level: nothing crosses the pen.
  *
  * Reduced motion keeps the line and drops what moves for its own sake: the pen's ring and breath, the moves floating off
  * it and the sparks. The window's change lands at once there.
@@ -34,7 +38,9 @@ export function newStripMotion(): StripMotion {
 }
 
 /** The strip's colours and type, read from the app's tokens where it stands. */
-export interface StripTones { btc: string; green: string; red: string; card: string; border: string; text: string; font: string }
+export interface StripTones {
+  green: string; red: string; muted: string; card: string; border: string; text: string; font: string;
+}
 
 export interface StripFrame {
   ts: number; now: number; dpr: number; reduce: boolean;
@@ -49,10 +55,17 @@ export interface StripFrame {
   windowMin: LiveWindow;
   /** The chart's dollars (the readout's price). */
   money: (n: number) => string;
+  /** The headline's change, as the chart's other ranges colour their line by it (BL72): up, down, or an old history. */
+  tone: StripTone;
+}
+
+/** The line's colour: the headline change's, as on 1H · 1D · 1W (green up, red down, the muted grey of an old history). */
+export function stripLineColour(t: StripTones, tone: StripTone): string {
+  return tone === 'up' ? t.green : tone === 'down' ? t.red : t.muted;
 }
 
 /** What a frame drew, for the canvas's attributes: the feed, the readout's words ('' with none), and — with nothing to
- *  draw — what the box says instead ('' once the tape is drawn). */
+ *  draw — what the strip says instead ('' once the tape is drawn). */
 export interface StripDrawn { feed: StripFeed; read: string; empty: string }
 
 /**
@@ -83,7 +96,7 @@ export function drawStrip(ctx: CanvasRenderingContext2D, m: StripMotion, t: Stri
   m.newTick = null;
   // where the pen rests: the live price, while the window still holds it; else the newest close it still holds. A live
   // price older than the window sets no pen (v1.1, m2 — the feed down with the app open): the corner says how old it
-  // is, and the box says what the strip waits for — never a pen and its levels beside "Waiting for prices"
+  // is, and the strip says what it waits for — never a pen beside "Waiting for prices"
   const oldest = now - windowMs - 90e3;
   const held = f.live !== null && f.live.t >= oldest ? f.live : null;
   let price = held !== null ? held.p : 0;
@@ -101,10 +114,8 @@ export function drawStrip(ctx: CanvasRenderingContext2D, m: StripMotion, t: Stri
   ctx.textAlign = 'left'; ctx.font = `600 11px ${t.font}`; ctx.fillStyle = MAT.muted;
   ctx.fillText(stripTitle(feed, f.windowMin, Math.round((now - last) / 60e3)), x0 + 8, 16);
 
-  if (!(price > 0)) {   // nothing to draw: the box, and that it waits — or, its history failed, that there is none
+  if (!(price > 0)) {   // nothing to draw: that it waits — or, its history failed, that there is none
     const empty = stripEmpty(f.failed);
-    ctx.fillStyle = wh(0.018); rr(ctx, x0, 0, x1 - x0, H, 12); ctx.fill();
-    ctx.strokeStyle = wh(0.08); ctx.lineWidth = 1; rr(ctx, x0, 0, x1 - x0, H, 12); ctx.stroke();
     ctx.textAlign = 'center'; ctx.font = `500 11px ${t.font}`; ctx.fillStyle = MAT.faint;
     ctx.fillText(empty, x0 + (x1 - x0) / 2, H / 2 + 4);
     m.init = true;
@@ -114,8 +125,8 @@ export function drawStrip(ctx: CanvasRenderingContext2D, m: StripMotion, t: Stri
   let read = '';
   const tape = drawTape(ctx, m, {
     x0, x1, y: 0, h: H, padTop: STRIP_PAD_TOP, padBottom: STRIP_PAD_BOTTOM, windowMs, closes: f.closes, price,
-    stale: feed !== 'live', now, dt, snap: reduce || !m.init, reduce, held: false,
-    line: t.btc, card: t.card, border: t.border, text: t.text, font: t.font,
+    stale: feed !== 'live', now, dt, snap: reduce || !m.init, reduce, held: false, look: 'plain',
+    line: stripLineColour(t, f.tone), card: t.card, border: t.border, text: t.text, font: t.font,
     words: {
       level: tapePriceText, clock: tapeClock, waiting: STRIP_WAITING,
       readTime: (ms) => { const s = readoutTime(ms); read = s; return s; },

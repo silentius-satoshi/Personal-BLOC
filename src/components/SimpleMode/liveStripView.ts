@@ -22,10 +22,17 @@ export const otherWindow = (w: LiveWindow): LiveWindow => (w === 5 ? 30 : 5);
 export const STRIP_H = 120;
 /** Room right of the pen, for its glow and the ring a fresh price sends out. */
 export const PEN_GUTTER = 20;
-/** The plot's room inside the box: above the highest price (the window's name, the readout's box) and under the lowest
- *  (the times). */
+/** The plot's room: above the highest price (the window's name, the readout's box, the moves floating off the pen) and
+ *  under the lowest (the ring a fresh price sends out from the pen, 19 px at its widest). */
 export const STRIP_PAD_TOP = 30;
 export const STRIP_PAD_BOTTOM = 24;
+
+/** The headline's change, which colours the strip's line as the chart's other ranges colour theirs (BL72): up, down, or
+ *  a history more than 5 minutes old (muted, as the headline is). */
+export type StripTone = 'up' | 'down' | 'old';
+export function stripTone(old: boolean, up: boolean): StripTone {
+  return old ? 'old' : up ? 'up' : 'down';
+}
 
 /** A tape that heard no price for this long starts over from the minute closes: the app was hidden (the feed sleeps
  *  there), and a straight line across the gap would hide what the price did meanwhile. */

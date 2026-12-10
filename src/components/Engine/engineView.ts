@@ -95,23 +95,46 @@ export const FOOT_SMALL_PX = 10;
  *  — measured as shown, the foot would change its words from one price to the next at a width near the fit. */
 const steadyDigits = (s: string): string => s.replace(/\d/g, '0');
 
+/** The foot on a phone (BL72 — the owner's look of 2026-12-09: "for phone, i'd need more context than just '$n ↓'"): three
+ *  lines, the liquidation price between its name and its buffer, in his words. */
+export function liqFooterStack(liqText: string, bufferText: string): [string, string, string] {
+  return ['Liq price:', `${liqText} ↓`, `Buffer: ${bufferText}`];
+}
+
+/** A tape this narrow or narrower draws its foot as three lines (`liqFooterStack`): every phone's — 95 to 189 px on a page
+ *  320 to 444 px wide (a Pro Max is 440) — where one line said the price alone, or the price and its buffer a pixel
+ *  smaller. Wider, one line. */
+export const FOOT_STACK_MAX_W = 190;
+
+/** How far apart the stacked foot's lines are: its size and two pixels. */
+export const footLead = (px: number): number => px + 2;
+
 /**
- * The foot the tape draws (BL71, v1.1): the wording its width names — at its size or, where it is wider than `room`
- * (the width it has inside the tape's box), a step smaller — or the next shorter wording that fits the same way; the
- * price alone always may. `widthAt` measures a wording in the foot's own type at a size. The foot is drawn inside the
- * box's clip, from its right end: a wording wider than the box lost its first letters. Two decimals made each a figure
- * longer, and at the narrow end of a width's band — a 393 px phone — the foot no longer fitted (v1.0 cut
- * "$58,140 · 41.86% below ↓" at its "$"); there it now keeps its words, a pixel smaller.
+ * The foot the tape draws — its lines, and their size. On a phone (`FOOT_STACK_MAX_W`, BL72) three lines — "Liq price:",
+ * the price with its arrow, "Buffer: …" — at the foot's 11 px or, where one is wider than `room` (the width it has inside
+ * the tape's box), a step smaller; where even that doesn't fit, the price alone. Wider (BL71, v1.1): the one-line wording
+ * its width names — at its size or a step smaller — or the next shorter that fits the same way; the price alone always
+ * may. `widthAt` measures a line in the foot's own type at a size. The foot is drawn inside the box's clip, from its right
+ * end: a line wider than the box lost its first letters (v1.0 cut "$58,140 · 41.86% below ↓" at its "$" on a 393 px
+ * phone).
  */
 export function liqFooterFit(tapeW: number, liqText: string, bufferText: string, room: number,
-  widthAt: (text: string, px: number) => number): { text: string; px: number } {
+  widthAt: (text: string, px: number) => number): { lines: string[]; px: number } {
   const all = liqFooters(liqText, bufferText);
+  const alone = { lines: [all[all.length - 1]], px: FOOT_PX };
+  if (tapeW <= FOOT_STACK_MAX_W) {
+    const stack = liqFooterStack(liqText, bufferText);
+    for (const px of [FOOT_PX, FOOT_SMALL_PX]) {
+      if (stack.every((line) => widthAt(steadyDigits(line), px) <= room)) return { lines: stack, px };
+    }
+    return alone;
+  }
   for (let i = liqFooterBand(tapeW); i < all.length - 1; i++) {
     for (const px of [FOOT_PX, FOOT_SMALL_PX]) {
-      if (widthAt(steadyDigits(all[i]), px) <= room) return { text: all[i], px };
+      if (widthAt(steadyDigits(all[i]), px) <= room) return { lines: [all[i]], px };
     }
   }
-  return { text: all[all.length - 1], px: FOOT_PX };
+  return alone;
 }
 
 /** What a live tick moved the price by, floating off the tape's pen ("+$21", "−$7"). */

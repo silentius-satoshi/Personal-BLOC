@@ -31,13 +31,33 @@ to the cent").
 buffer", two decimals (BL71; one until then), rounded DOWN, so it never shows more room than there is (BL64: the Engine's
 word, the Safety card's Coinbase and Strike lines too).
 
-**The price that ticks is ONE price (BL71).** The price chart's headline — on the Dashboard (whole dollars), on THIS
-MONTH and Daily (to the cent) and on a viewer's home — is the Engine's price, figure for figure: `PriceChart.module.css`'s
+**The price that ticks is ONE price (BL71).** The price chart's headline — on the Dashboard, on THIS MONTH and Daily
+and on a viewer's home, in whole dollars everywhere (BL72, the owner's look of 2026-12-09: the Journal's to the cent no
+more, "to conform to the other btc price ticker") — is the Engine's price, figure for figure: `PriceChart.module.css`'s
 `.price` carries `EngineFace.module.css`'s `.tkPrice` declarations (24px, 32px on a phone, bold, -0.02em, 1.15; the
 Engine's typeface, `ENGINE_FONT`; tabular digits), counts to each new figure through `useCountTo`, and flashes the way
 it moved through `hooks/useTickFlash.ts` — the page's own green or red at once, eased back over 0.6 s, for
-`FLASH_MS` (650 ms) — never under reduced motion. The Engine's price bar flashes through the same hook. Each page
-keeps its own dollars (BL19).
+`FLASH_MS` (650 ms) — never under reduced motion. The Engine's price bar flashes through the same hook. The Dashboard's
+is drawn bigger (BL72 — `hero`, `.price.hero`: 40px on a phone and a computer, "there is more space above it", as
+Strike's is); the Journal's stays the Engine's.
+
+**Loan figures ride the live price (BL72).** The Dashboard's figures — the pill, the three gauges, the venue and
+ownership bars, the goal tile — and the Journal's Safety card (its bars, "% used", the cushion lines and their buffer)
+are drawn at the Engine's price: `lib/shownPrice.ts` (`feedStateOf`, `shownPriceOf`), read through
+`hooks/useShownPrice.ts` — the live price while the feed is live, else the saved one (manual, stale, off). So they move
+each second while a LIVE strip or the Engine holds the per-second channel, every 5 s otherwise; the hook asks for no
+channel, and in manual mode hears no price (the typed price stands). On the Dashboard they are a component of their own
+(`HomeFigures`), so a price re-renders them and the chart, never the screen or its header; the Safety card re-renders
+itself once a price, never the screen under it (`e2e/livePrice.spec.ts` FIGURES FRAME). Daily's trio reads it for its
+"Avail credit" (`TrioAvailCredit`, a component of its own), so it agrees to the cent with the card's "… · $X available"
+beside it — on the saved price the two parted whenever Strike's line was bound by its collateral (v1.1, from Claude
+Code's plan of v1.0). Settings → Your plan's GOAL
+line reads the tile's one reading (`useNetCoinsToday`), so it moves with them; its field keeps what is typed. `useViewerSafety` hands the
+shown price to `computeViewerSafety` as both its price and its inputs' — the trusted path reads its inputs' price, the
+safe one scales by the one handed in. The plan's figures never read it: THIS MONTH, the Almanac's faces and the Engine's
+month stay on the saved price — and so does Daily's plan card, which says the price it runs at ("BTC $100,000.00"), and
+its crash day's gate. Full mode's tabs on a computer are as they were: their figures on the saved price, their
+sidebars' LIVE badge on the slow snapshot (`useBtcPrice`, BL64).
 
 *The chart flashes from one live price to the next, and for nothing else (v1.1).* Its figure is the feed's price only
 while the line ends in it (`isTick`: `withLivePoint` adds the live price after a fresh history); any other figure — this
@@ -425,12 +445,16 @@ view; (13) the chart box doesn't jump when the history loads.
 The price chart (`SimpleMode/PriceChart.tsx` — atop the Safety card on THIS MONTH and Daily, and on a viewer's home and
 the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens on LIVE, everywhere, every time.
 
-- **What LIVE shows**: the market's price second by second, as the Engine's tape draws it — an orange line price to
-  price, the pen resting at the live price with its glow and the ring a fresh price sends out, how much the last price
-  moved floating off it ("+$21"), sparks thrown up or down with the move, two faint price levels and the times along
-  the bottom, a dashed line at today's level, and the window named in the corner ("Live · last 30 min"). No loan figure,
-  no plan figure: it reads no store, so a viewer sees what the owner sees.
-- **The headline is unchanged on LIVE**: the price (counting to each new one, to the cent on THIS MONTH and Daily) and
+- **What LIVE shows**: the market's price second by second, drawn plain, as the chart's other ranges are (BL72, the
+  owner's look of 2026-12-09: "replicate how it looks for strike's btc price chart … keep the live animation and its
+  pulse with its +/- numbers") — the line price to price and its fill (0.22 of its colour to none, `PriceChart`'s own),
+  in the headline change's colour (`stripTone`: green up, red down, an old history muted; a stale feed's faint grey), the
+  pen resting at the live price with its glow and the ring a fresh price sends out, how much the last price moved
+  floating off it ("+$21"), sparks thrown up or down with the move, and the window named in the corner ("Live · last 30
+  min"). No box, no price levels, no times, no dashed level: nothing crosses the pen (until BL72 the box's right edge — where
+  the pen sits — and the dashed level both ran through it, and its levels read as a stale price). No loan figure, no plan figure: it reads no store, so a viewer
+  sees what the owner sees.
+- **The headline is unchanged on LIVE**: the price (counting to each new one, in whole dollars) and
   the DAY's change, "+0.52% (1D)" — `LIVE_HEADLINE_RANGE`; the history behind it is the 1D one, so "as of 2:05 PM" and
   the muted old state (5e, F12) work as before. The strip itself needs no history: it draws from this device's copy of
   the last hour (`useBtcHistory('1H')`) and from the live prices alone if that is all there is.
@@ -442,15 +466,17 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
   back on opening (LIVE OPENS), about five minutes after a tap (WINDOW) — so the window drawn is the one named.
 - **The readout** — the chart's tooltip, on the tape: under a mouse, or a finger sliding along it, the nearest price
   the tape holds — a line down the chart, a dot on the price line, and a box with its moment to the second and
-  "BTC : $100,011.40" in the chart's own dollars. A finger reads only when it goes clearly sideways (more than 8 px and
+  "BTC : $100,011" in the chart's own dollars. A finger reads only when it goes clearly sideways (more than 8 px and
   more than 1.2× as far across as down), so an up-and-down stroke scrolls the page (`touch-action: pan-y`). A finger's
   readout stays on its moment where it let go, riding the tape, until the next touch — which only takes it away (it
   changes nothing else); a mouse's goes with the mouse.
 - **One drawing with the Engine** — `Engine/tapeDraw.ts`: `drawTape`, `drawPen`, `hearTick`, the sparks, `readPoint`,
   `readBoxX`. The Engine's `drawLiveTape` and the strip's `drawStrip` (`liveStripDraw.ts`) each hand it their place,
-  pads, window, words and type; the Engine adds its liquidation foot and its title, the strip its corner and the
+  pads, window, words and type, and its look (`TapeLook`: the Engine's — the box, levels, times, dashed level — or
+  `'plain'`, the strip's, BL72); the Engine adds its liquidation foot and its title, the strip its corner and the
   sparks at its pen. Change the tape's look in `tapeDraw.ts`, once. The strip's own numbers and words are
-  `liveStripView.ts`'s: 120 px tall (the chart's height), 30 px over the plot and 24 under, 20 px right of the pen.
+  `liveStripView.ts`'s: 120 px tall (the chart's height), 30 px over the plot and 24 under (the pen's ring), 20 px right
+  of the pen.
 - **The per-second channel** (the live price's rule, `.claude/rules/store.md`) is held only while the strip is on
   screen — an IntersectionObserver's word, off until it speaks — and given back a second after it leaves: another
   range, the page scrolled, another screen. The Engine is the channel's only other holder. "On screen" is the
@@ -467,7 +493,7 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
   reduced motion the line stays and what moves for its own sake goes — the ring, the pen's breath, the floating move,
   the sparks, the window's easing; a still frame is drawn when a price lands, and one a second otherwise so the tape
   keeps the time.
-- **Nothing to draw**: with no live price and no close inside the window the box says "Waiting for prices" and draws
+- **Nothing to draw**: with no live price and no close inside the window the strip says "Waiting for prices" and draws
   no pen — never an old price as today's; once its history's load has failed with nothing to draw (BL23: a request that
   never answers ends as failed) it says "No prices right now" until a retry is under way or a price lands (a range
   keeps the chart's own "loading…" and "price history unavailable"). With a history but no live price the line is the
@@ -478,14 +504,14 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
   price is still inside the window and is drawn, faint.
 - **The head row wraps** (`.head { flex-wrap: wrap }`, `.readout { min-width: min-content }`, the pills
   `margin-left: auto`): where the price, the day's change and the four pills can't share a line, something goes under
-  the price — never over it. Since BL71 the price is the Engine's size (32px on a phone), so on a phone the row is two
-  lines: on the narrower ones the pills go under the price, at the right; where the price and the pills still fit one
-  line, they keep it and the day's change goes under the price instead. Which, at a given width, turns on the
-  typeface's width (measured in this workspace's sans, to the cent on the Journal: the pills under up to 393 px, the
-  change under from 402; in whole dollars on the Dashboard the change goes under from 375 and all is one line from
-  440) — so `e2e/liveChart.spec.ts` NARROW holds what is true on any typeface: at 390 two lines with nothing covered
-  and the pills at the right, at 280 the pills under the price, at 600 one line. (v1.0 held "the pills under the price
-  at 390", which Apple's narrower system face need not give.) Until BL71 the row wrapped only under about 290 px.
+  the price — never over it. Since BL71 the price is the Engine's size (32px on a phone; the Dashboard's 40px since
+  BL72), so on a phone the row is two lines: on the narrower ones the pills go under the price, at the right; where the
+  price and the pills still fit one line, they keep it and the day's change goes under the price instead. Which, at a
+  given width, turns on the typeface's width and the price's size — so `e2e/liveChart.spec.ts` NARROW holds what is true
+  on any typeface: at 390 two lines with nothing covered and the pills at the right, at 280 the pills under the price,
+  at 600 one line. (v1.0 held "the pills under the price at 390" — true of this workspace's sans with the Journal's
+  cents; Apple's face, 2.6% wider, lays the row out as this workspace's does at 390–430: measured on the Mac at BL71.)
+  Until BL71 the row wrapped only under about 290 px.
 
 ⚠ Traps. (1) The tape is drawn at 60 frames a second while it is on screen: keep `drawStrip` light, and never start
 the loop off screen or under reduced motion. (2) `canvas.dataset.read` / `.feed` / `.empty` are what the frame drew —

@@ -3,7 +3,10 @@ import { ENGINE_FONT as FONT, MAT, al, bk, tri, wh } from './enginePalette';
 import {
   RING_IDS, TAPE_MS, bayOf, cylLabelX, priceScale, rotorDims, tagHeights, type Bay, type EngineScene, type MotorLamp, type Rect,
 } from './engineScene';
-import { liqFooterFit, liqShift, readoutPrice, readoutTime, tapeClock, tapePriceText, tapeTitle, tickDelta, type EnginePart } from './engineView';
+import {
+  FOOT_PX, FOOT_STACK_MAX_W, footLead, liqFooterFit, liqShift, readoutPrice, readoutTime, tapeClock, tapePriceText, tapeTitle,
+  tickDelta, type EnginePart,
+} from './engineView';
 import { clamp, drawPen, drawSparks, drawTape, hearTick, rr, sparkBurst, type Spark, type TapeMotion } from './tapeDraw';
 
 export { readBoxX, readPoint } from './tapeDraw';
@@ -334,6 +337,14 @@ const TAPE_WORDS = { level: tapePriceText, clock: tapeClock, readTime: readoutTi
 /** The tape's foot keeps this much of the box clear at each end: it is drawn from the right, and fitted to the left. */
 const FOOT_PAD_RIGHT = 8;
 const FOOT_PAD_LEFT = 4;
+/** The foot's last line sits this far over the box's bottom, above the times; its red glow rises 46 px for one line. */
+const FOOT_BASE = 26;
+const FOOT_GLOW = 46;
+/** The plot's room under its lowest price: the times and the foot's line — and, where the foot is three lines (a phone,
+ *  with a Coinbase loan: BL72), room for its top line's capitals (8 px) and 2 px more, so the line never runs behind it. */
+const TAPE_PAD_BOTTOM = 50;
+export const tapePadBottom = (stackedFoot: boolean): number =>
+  stackedFoot ? Math.max(TAPE_PAD_BOTTOM, FOOT_BASE + 2 * footLead(FOOT_PX) + 10) : TAPE_PAD_BOTTOM;
 
 /** The live tape: the last half hour, price by price, sliding left as time passes, in its own scale — `tapeDraw`'s
  *  drawing (the Dashboard chart's LIVE strip draws the same — BL65), in the Engine's place, with the Engine's own two
@@ -343,23 +354,28 @@ function drawLiveTape(ctx: CanvasRenderingContext2D, s: EngineScene, m: EngineMo
   const T = s.tape;
   const x0 = T.x;
   const x1 = T.x + T.w - (T.w > 300 ? 46 : 26);
+  const stackedFoot = s.cb.owes && s.cb.liq > 0 && x1 - x0 <= FOOT_STACK_MAX_W;
   const tape = drawTape(ctx, m, {
-    x0, x1, y: T.y, h: T.h, padTop: 32, padBottom: 50, windowMs: TAPE_MS, closes: s.tapePrices.closes, price: s.realPrice,
+    x0, x1, y: T.y, h: T.h, padTop: 32, padBottom: tapePadBottom(stackedFoot), windowMs: TAPE_MS, closes: s.tapePrices.closes, price: s.realPrice,
     stale: s.feed !== 'live', now, dt, snap, reduce, held: m.held, line: t.btc, card: t.card, border: t.border, text: t.text,
     font: FONT, words: TAPE_WORDS,
     // far below this window: the liquidation price
     under: ({ TW, lo }) => {
       if (s.cb.owes && s.cb.liq > 0 && s.cb.liq < lo) {
-        const gr = ctx.createLinearGradient(0, T.y + T.h - 46, 0, T.y + T.h); gr.addColorStop(0, al(t.red, 0)); gr.addColorStop(1, al(t.red, 0.14));
-        ctx.fillStyle = gr; ctx.fillRect(x0, T.y + T.h - 46, TW, 46);
-        ctx.textAlign = 'right'; ctx.fillStyle = al(t.red, 0.95);
-        // the wording the tape's width names — a step smaller where it must be — or the next shorter that fits the box:
-        // 8 px from its right end, never nearer than 4 px to its left (BL71 v1.1 — drawn inside the box's clip, a wider
-        // one lost its first letters)
+        // its lines — one, or on a phone three (BL72): "Liq price:", the price, "Buffer: …" — each 8 px from the box's right
+        // end and never nearer than 4 px to its left, a step smaller where they must be (BL71 v1.1 — drawn inside the
+        // box's clip, a wider one lost its first letters); the last over the times, the others above it
         const foot = liqFooterFit(TW, s.labels.liqText, s.labels.bufferText, TW - FOOT_PAD_RIGHT - FOOT_PAD_LEFT,
           (w, px) => { ctx.font = `600 ${px}px ${FONT}`; return ctx.measureText(w).width; });
+        const lead = footLead(foot.px);
+        const glow = FOOT_GLOW + (foot.lines.length - 1) * lead;
+        const gr = ctx.createLinearGradient(0, T.y + T.h - glow, 0, T.y + T.h); gr.addColorStop(0, al(t.red, 0)); gr.addColorStop(1, al(t.red, 0.14));
+        ctx.fillStyle = gr; ctx.fillRect(x0, T.y + T.h - glow, TW, glow);
+        ctx.textAlign = 'right'; ctx.fillStyle = al(t.red, 0.95);
         ctx.font = `600 ${foot.px}px ${FONT}`;
-        ctx.fillText(foot.text, x1 - FOOT_PAD_RIGHT, T.y + T.h - 26);
+        foot.lines.forEach((line, i) => {
+          ctx.fillText(line, x1 - FOOT_PAD_RIGHT, T.y + T.h - FOOT_BASE - (foot.lines.length - 1 - i) * lead);
+        });
       }
     },
   });

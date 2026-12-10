@@ -10,7 +10,7 @@ import { withLivePoint } from '../../lib/liveFeed';
 import { lineChangePct } from '../../lib/priceMove';
 import { fmtUSD } from '../../utils/format';
 import { LiveStrip } from './LiveStrip';
-import { LIVE_PILL } from './liveStripView';
+import { LIVE_PILL, stripTone } from './liveStripView';
 import styles from './PriceChart.module.css';
 
 /** What the chart shows: the live strip (BL65), or a range of the history. */
@@ -26,8 +26,14 @@ function fmtTime(t: number, range: ChartRange): string {
     : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-/** `money` prints the price — the counting one too — and its tooltip: whole by default (the Dashboard, every viewer's
- *  home and the owner's preview of it); the Safety card on THIS MONTH and Daily passes `fmtUSDCents` (Run 2.1, BL19).
+/** `money` prints the price — the counting one too — and its tooltip: whole dollars, everywhere the chart stands (BL72,
+ *  the owner's look of 2026-12-09: the Journal's to the cent no more — "to conform to the other btc price ticker"; the
+ *  Safety card on THIS MONTH and Daily passed `fmtUSDCents` from Run 2.1, BL19, until then). The prop stays for a caller
+ *  that ever needs another.
+ *
+ *  `hero` (BL72): the Dashboard's price — every viewer's home and the owner's preview of it, one component — is drawn
+ *  bigger than the Engine's, as Strike's is ("there is more space above it"); the Journal's stays the Engine's, figure for
+ *  figure (BL71).
  *
  *  5e (F12): the history is drawn at once from this device's copy. Once it is more than 5 minutes old (`asOf`), it is
  *  drawn muted, with its time in place of the % change ("as of 2:05 PM"), until a fresh one lands; then the label goes
@@ -39,7 +45,7 @@ function fmtTime(t: number, range: ChartRange): string {
  *  LIVE (BL65): the chart opens on the live strip (`LiveStrip` — the Engine's tape, the market's price second by second),
  *  its pill before 1H · 1D · 1W, wherever the chart stands. The headline is unchanged there: the price, and the day's
  *  change "(1D)". */
-export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string } = {}) {
+export function PriceChart({ money = fmtUSD, hero = false }: { money?: (n: number) => string; hero?: boolean } = {}) {
   const [view, setView] = useState<ChartView>(LIVE_PILL);
   const range: ChartRange = view === LIVE_PILL ? LIVE_HEADLINE_RANGE : view;
   const { candles, loading, error, asOf } = useBtcHistory(range);
@@ -70,7 +76,7 @@ export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string }
         <div className={styles.readout}>
           {hasData ? (
             <>
-              <span className={`${styles.price} ${priceTone}`} data-price="">{money(shown ?? last)}</span>
+              <span className={`${styles.price} ${hero ? styles.hero : ''} ${priceTone}`} data-price="">{money(shown ?? last)}</span>
               {asOf !== null ? (
                 <span className={styles.asOf}>{asOfLabel(asOf, Date.now())}</span>
               ) : (
@@ -80,7 +86,7 @@ export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string }
               )}
             </>
           ) : (
-            <span className={styles.price}>BTC</span>
+            <span className={`${styles.price} ${hero ? styles.hero : ''}`}>BTC</span>
           )}
         </div>
         <div className={styles.pills}>
@@ -99,7 +105,7 @@ export function PriceChart({ money = fmtUSD }: { money?: (n: number) => string }
 
       <div className={styles.chartArea}>
         {view === LIVE_PILL ? (
-          <LiveStrip money={money} />
+          <LiveStrip money={money} tone={stripTone(old, up)} />
         ) : hasData ? (
           <ResponsiveContainer width="100%" height={120}>
             <AreaChart data={series} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>

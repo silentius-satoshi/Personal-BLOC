@@ -89,26 +89,34 @@ const stored = (page: Page) => page.evaluate(() => {
 });
 /** The canvas as an image, to see whether it moved. */
 const pixels = (page: Page) => canvas(page).evaluate((c: HTMLCanvasElement) => c.toDataURL());
-/** Init script (FOOT): the tape's foot as the canvas drew it last — its words, where its right end is, its width in its
- *  own type, and the red band drawn just before it, which spans the tape's box (its left edge and width). The foot is
- *  the 600-weight line, 11 px or a step smaller, that ends in "↓". */
+/** Init script (FOOT): the tape's foot as the canvas drew it last — its lines (one, or three on a phone's tape: BL72),
+ *  where their right end is and each one's baseline and width in its own type, and the red band drawn just before them,
+ *  which spans the tape's box (its left edge, width, height and bottom). The foot's lines are the 600-weight ones, 11 px or
+ *  a step smaller, right-aligned 8 px inside the band's right end. */
 const FOOT_WATCH = `
   (() => {
     window.__foot = null;
     const P = CanvasRenderingContext2D.prototype;
     const fillText = P.fillText, fillRect = P.fillRect;
     let band = null;
-    P.fillRect = function (x, y, w, h) { band = { x, w, h }; return fillRect.apply(this, arguments); };
-    P.fillText = function (t, x) {
+    let cur = null;
+    P.fillRect = function (x, y, w, h) { band = { x, y, w, h }; cur = null; return fillRect.apply(this, arguments); };
+    P.fillText = function (t, x, y) {
       const s = String(t);
-      if (s.endsWith('↓') && /^600 1[01]px /.test(this.font) && this.textAlign === 'right' && band) {
-        window.__foot = { text: s, font: this.font, right: x, width: this.measureText(s).width, boxX: band.x, boxW: band.w, boxH: band.h, canvasW: this.canvas.clientWidth };
+      if (band && /^600 1[01]px /.test(this.font) && this.textAlign === 'right' && Math.abs(x - (band.x + band.w - 8)) < 0.01) {
+        if (cur === null) {
+          cur = { lines: [], ys: [], widths: [], font: this.font, right: x, boxX: band.x, boxW: band.w, boxH: band.h, boxBottom: band.y + band.h, canvasW: this.canvas.clientWidth };
+          window.__foot = cur;
+        }
+        cur.lines.push(s); cur.ys.push(y); cur.widths.push(this.measureText(s).width);
       }
       return fillText.apply(this, arguments);
     };
   })();
 `;
-interface Foot { text: string; font: string; right: number; width: number; boxX: number; boxW: number; boxH: number; canvasW: number }
+interface Foot {
+  lines: string[]; ys: number[]; widths: number[]; font: string; right: number; boxX: number; boxW: number; boxH: number; boxBottom: number; canvasW: number;
+}
 const foot = (page: Page): Promise<Foot | null> => page.evaluate(() => (window as unknown as { __foot: Foot | null }).__foot);
 /** The frames asked for in half a second — the frame loop's own pace (nothing else on the face asks for frames). */
 const frames = (page: Page) => page.evaluate(() => new Promise<number>((res) => {
@@ -252,15 +260,16 @@ test.describe('the Engine · Micro (BL61)', () => {
     await expect(status(page), 'SAME WORDS the Engine\'s').toBeVisible();   // "41.86% buffer to the liquidation price"
   });
 
-  test('⭐ FOOT — the tape\'s foot is never cut (BL71 v1.1): at every width its words start inside the tape\'s box — where the wording its width names is too wide it is drawn a step smaller, or the next shorter one is', async ({ page }) => {
-    // mutation: v1.0's wording by the tape's width alone → red here at 392–395 (its "$") and 445–470 (up to ~25 px of
-    // "Liquidation $58,140 · …" outside the box); on another face, at 445 for any over 0.875 times as wide as this one
+  test('⭐ FOOT — the tape\'s foot is never cut: on a phone\'s tape three lines — "Liq price:", the price, "Buffer: …" (BL72) — wider one line, a step smaller or shorter where it must be (BL71 v1.1); every line starts inside the tape\'s box', async ({ page }) => {
+    // mutations: one line on a phone's tape (v1.1: the price alone at 390, the short wording at 10 px at 392–405) → red at
+    // 390–440; the lines on one baseline → red; v1.0's wording by the tape's width alone → red at 445–470 (up to ~25 px of
+    // "Liquidation $58,140 · …" outside the box)
     await page.addInitScript(FOOT_WATCH);
     await start(page);
     await openEngine(page);
     await expect(canvas(page), 'FOOT premise: the canvas').toBeVisible();
-    const texts: string[] = [];
-    const sizes: number[] = [];
+    let stacked = 0;
+    let single = 0;
     let before = -1;   // the canvas's width at the width before: each new width must redraw it
     for (const width of [390, 392, 393, 395, 402, 430, 440, 445, 450, 470]) {
       await page.setViewportSize({ width, height: 844 });
@@ -272,21 +281,29 @@ test.describe('the Engine · Micro (BL61)', () => {
       await expect.poll(drawnAtThisWidth, { message: `FOOT premise at ${width}: a foot drawn on the canvas as it now is` }).not.toBeNull();
       const f = (await foot(page))!;
       before = f.canvasW;
-      texts.push(f.text);
       const size = Number(/(\d+(?:\.\d+)?)px/.exec(f.font)?.[1]);
-      sizes.push(size);
       expect([10, 11], `FOOT at ${width}: its type at its size, or a step smaller`).toContain(size);
-      expect(f.boxH, `FOOT premise at ${width}: the box read is the foot's own band`).toBe(46);
-      // drawn from its right end, 8 px inside the box; its left end inside the box too
+      // drawn from its right end, 8 px inside the box; every line's left end inside the box too
       expect(Math.round(f.right - (f.boxX + f.boxW - 8)), `FOOT at ${width}: drawn from 8 px inside the box's right end`).toBe(0);
-      expect(f.right - f.width, `FOOT at ${width}: "${f.text}" (${Math.round(f.width)} px) starts inside the box (${Math.round(f.boxW)} px wide)`).toBeGreaterThanOrEqual(f.boxX + 1);
+      f.lines.forEach((line, i) => {
+        expect(f.right - f.widths[i], `FOOT at ${width}: "${line}" (${Math.round(f.widths[i])} px) starts inside the box (${Math.round(f.boxW)} px wide)`).toBeGreaterThanOrEqual(f.boxX + 1);
+      });
+      // the tape's box is a phone's (190 px or narrower — FOOT_STACK_MAX_W) or wider: three lines, or one with the buffer
+      if (f.boxW <= 190) {
+        stacked++;
+        expect(f.lines, `FOOT at ${width}: three lines on a phone's tape, the price between`).toEqual(['Liq price:', '$58,140 ↓', 'Buffer: 41.86%']);
+        expect(size, `FOOT at ${width}: at its size — room enough on any phone`).toBe(11);
+        expect(f.ys.map((y) => Math.round(f.boxBottom - y)), `FOOT at ${width}: the last line over the times, the others above it`).toEqual([52, 39, 26]);
+        expect(f.boxH, `FOOT premise at ${width}: the red band rises with the three lines`).toBe(72);
+      } else {
+        single++;
+        expect(f.lines.length, `FOOT at ${width}: one line on a wider tape`).toBe(1);
+        expect(f.lines[0], `FOOT at ${width}: a wording with the buffer`).toMatch(/^(Liquidation )?\$58,140 · 41\.86% below ↓$/);
+        expect([Math.round(f.boxBottom - f.ys[0]), f.boxH], `FOOT at ${width}: one line over the times, its band`).toEqual([26, 46]);
+      }
     }
-    // the walk reaches the price alone, the short wording with its buffer, and the long one
-    expect([texts[0], sizes[0]], 'FOOT premise at 390: the price alone, at its size').toEqual(['$58,140 ↓', 11]);
-    // somewhere on the walk a wording kept its words by going a step smaller. Mutation: no smaller step → red
-    expect(sizes.includes(10), 'FOOT a step smaller before shorter words').toBe(true);
-    expect(texts.filter((t) => t === '$58,140 · 41.86% below ↓').length, 'FOOT premise: the short wording, where it fits').toBeGreaterThan(1);
-    expect(texts[texts.length - 1], 'FOOT premise at 470: a wording with the buffer').toMatch(/^(Liquidation )?\$58,140 · 41\.86% below ↓$/);
+    // the walk meets both: a phone's tape and a wider one (the boundary moves with the canvas, not with the typeface)
+    expect([stacked >= 6, single >= 2], 'FOOT premise: three lines at the phones\' widths, one at the wider ones').toEqual([true, true]);
   });
 
   test('⭐ LIVE FEED — open, the Engine asks the feed for each second and rides it; closed, the feed goes back to its 5 s (BL64)', async ({ page }) => {

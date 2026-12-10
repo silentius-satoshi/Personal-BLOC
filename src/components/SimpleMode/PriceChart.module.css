@@ -43,6 +43,10 @@
 @media (max-width: 720px) {
   .price { font-size: 32px; }
 }
+/* BL72 — the Dashboard's price (every viewer's home and the owner's preview of it): bigger than the Engine's, as Strike's
+   is — the owner's look of 2026-12-09, "there is more space above it" — on a phone and on a computer alike. Two classes,
+   so it outranks the phone rule above. The Journal's stays the Engine's. */
+.price.hero { font-size: 40px; }
 @media (prefers-reduced-motion: reduce) {
   .price { transition: none; }
 }

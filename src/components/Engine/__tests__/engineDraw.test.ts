@@ -2,8 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { LEVEL_COLOR, deriveSafetyView, type SafetyViewInputs } from '../../../simulation/safetyView';
 import { MAT, wh } from '../enginePalette';
 import { TAPE_MS, engineScene, type EngineFacts, type EngineMonthRow, type TapePoint } from '../engineScene';
-import { drawFrame, gaugeTone, needleAt, newMotion, readBoxX, readPoint, type Tones } from '../engineDraw';
-import { liqFooter, liqFooters, readoutPrice, readoutTime } from '../engineView';
+import { drawFrame, gaugeTone, needleAt, newMotion, readBoxX, readPoint, tapePadBottom, type Tones } from '../engineDraw';
+import { liqFooter, liqFooters, liqFooterStack, FOOT_STACK_MAX_W, footLead, readoutPrice, readoutTime } from '../engineView';
 
 /**
  * ⚠ The Engine · Micro's drawing (BL61, step 1; v1.5). It computes no figure of the loans (engineWiring LAYERS), but two
@@ -168,19 +168,21 @@ describe('⭐ the drawing\'s two choices and its numbers', () => {
     }
   });
 
-  it('⭐ FOOT — the tape\'s foot is never cut: at every width it is drawn inside the tape\'s box — the wording its width names, a step smaller where it must be, or the next shorter one that fits (BL71 v1.1)', () => {
-    // The foot is drawn from 8 px inside the box's right end, inside the box's clip: a wording wider than the box loses
-    // its first letters. This canvas measures 6 px a letter at 11 px, less at a smaller size.
-    // Mutation: the width's wording whatever its room (v1.0) → red; nothing kept clear at the box's ends → red
+  it('⭐ FOOT — the tape\'s foot is never cut: at every width it is drawn inside the tape\'s box — on a phone\'s tape its three lines (BL72), wider the wording its width names, a step smaller where it must be, or the next shorter one that fits (BL71 v1.1)', () => {
+    // The foot is drawn from 8 px inside the box's right end, inside the box's clip: a line wider than the box loses its
+    // first letters. This canvas measures 6 px a letter at 11 px, less at a smaller size.
+    // Mutations: the width's wording whatever its room (v1.0) → red; nothing kept clear at the box's ends → red; one line on
+    // a phone's tape (v1.1) → red; the three lines on one baseline, or under the times → red
     const sizeOf = (font: string): number => Number(/(\d+(?:\.\d+)?)px/.exec(font)?.[1] ?? 11);
     const wide = (text: string, font: string): number => text.length * 6 * sizeOf(font) / 11;
-    const drawn = new Set<number>();
+    const drawn = new Set<string>();
     let stepped = 0;
     let smaller = 0;
     for (let W = 300; W <= 760; W += 2) {
       const sc = engineScene(facts(), W, null);
       const box = sc.regions.find((r) => r.id === 'tape')!;   // the tape's box: its left edge and its width
       const all = liqFooters(sc.labels.liqText, sc.labels.bufferText);
+      const stack = liqFooterStack(sc.labels.liqText, sc.labels.bufferText);
       const faults: string[] = [];
       const count = { n: 0 };
       offscreen(faults, count);
@@ -190,21 +192,39 @@ describe('⭐ the drawing\'s two choices and its numbers', () => {
         log = [];
         drawFrame(recorder(faults, count, log, wide), sc, m, TONES, { ts: 1_000 + f * 17, now: NOW + 60_000, dpr: 2, reduce: false, openPart: null });
       }
-      const at = log.map((c, n) => (c.k === 'fillText' && all.includes(String(c.args[0])) ? n : -1)).filter((n) => n >= 0);
-      expect(at.length, `FOOT premise at ${W}: one foot drawn`).toBe(1);
-      const text = String(log[at[0]].args[0]);
-      const right = log[at[0]].args[1] as number;
+      const at = log.map((c, n) => (c.k === 'fillText' && (all.includes(String(c.args[0])) || stack.includes(String(c.args[0]))) ? n : -1)).filter((n) => n >= 0);
+      const lines = at.map((n) => String(log[n].args[0]));
       const fonts = log.slice(0, at[0]).filter((c) => c.k === 'font =');
       const size = sizeOf(String(fonts[fonts.length - 1].args[0]));
+      expect([10, 11], `FOOT at ${W}: its type at its size, or a step smaller`).toContain(size);
+      expect(String(fonts[fonts.length - 1].args[0]), `FOOT at ${W}: in the foot's weight`).toMatch(/^600 1[01]px /);
+      for (const n of at) expect(log[n].args[1], `FOOT at ${W}: drawn from 8 px inside the box's right end`).toBe(box.x + box.w - 8);
+      const bottom = sc.tape.y + sc.tape.h;
+      if (box.w <= FOOT_STACK_MAX_W) {
+        // a phone's tape: the three lines, the price between, each inside the box 4 px clear of its left edge — or, where
+        // even the smaller size doesn't fit, the price alone; the last over the times, the others above it, the plot
+        // clear of the top one's capitals
+        const alone = lines.length === 1 && lines[0] === all[3];
+        expect(alone || lines.join(' / ') === stack.join(' / '), `FOOT at ${W}: three lines on a phone's tape, or the price alone`).toBe(true);
+        if (!alone) {
+          for (const line of lines) expect(box.x + box.w - 8 - line.length * 6 * size / 11 >= box.x + 4 - 1e-9, `FOOT at ${W}: "${line}" at ${size} px starts inside the box`).toBe(true);
+          expect(at.map((n) => log[n].args[2]), `FOOT at ${W}: the last line over the times, the others above it`).toEqual([2, 1, 0].map((k) => bottom - 26 - k * (size + 2)));
+          expect(size === 11 || stack.some((l) => l.length * 6 > box.w - 12), `FOOT at ${W}: a step smaller only where 11 px doesn't fit`).toBe(true);
+          drawn.add('stack');
+        } else drawn.add('alone');
+        if (size === 10) smaller++;
+        continue;
+      }
+      expect(at.length, `FOOT premise at ${W}: one line drawn`).toBe(1);
+      const text = lines[0];
+      const right = log[at[0]].args[1] as number;
+      expect(log[at[0]].args[2], `FOOT at ${W}: one line over the times`).toBe(bottom - 26);
       const i = all.indexOf(text);
       const from = all.indexOf(liqFooter(box.w, sc.labels.liqText, sc.labels.bufferText));
       const left = (k: number, q: number): number => right - all[k].length * 6 * q / 11;
-      drawn.add(i);
+      drawn.add(String(i));
       if (i !== from) stepped++;
       if (size === 10) smaller++;
-      expect([10, 11], `FOOT at ${W}: its type at its size, or a step smaller`).toContain(size);
-      expect(String(fonts[fonts.length - 1].args[0]), `FOOT at ${W}: in the foot's weight`).toMatch(/^600 1[01]px /);
-      expect(right, `FOOT at ${W}: drawn from 8 px inside the box's right end`).toBe(box.x + box.w - 8);
       // inside the box, 4 px clear of its left edge — or the price alone, the last resort
       expect(i === 3 || left(i, size) >= box.x + 4 - 1e-9, `FOOT at ${W}: "${text}" at ${size} px starts inside the box (${box.w} px wide)`).toBe(true);
       // the first that fits, from the width's own wording at its size
@@ -212,8 +232,12 @@ describe('⭐ the drawing\'s two choices and its numbers', () => {
       for (let k = from; k <= i && k < 3; k++) for (const q of [11, 10]) if (k < i || q > size) before.push([k, q]);
       expect(i >= from && before.every(([k, q]) => left(k, q) < box.x + 4 - 1e-9), `FOOT at ${W}: the first that fits, from the width's own`).toBe(true);
     }
-    expect([...drawn].sort(), 'FOOT premise: every wording is drawn somewhere').toEqual([0, 1, 2, 3]);
-    expect([stepped > 5, smaller > 5], 'FOOT premise: widths where the width\'s own wording gave way, and where it went a step smaller').toEqual([true, true]);
+    expect([...drawn].sort(), 'FOOT premise: the stack, the two one-line wordings a wider tape names and the next shorter, each drawn somewhere').toEqual(['0', '1', '2', 'stack']);
+    expect([stepped > 5, smaller > 5], 'FOOT premise: widths where the width\'s own wording gave way, and where a foot went a step smaller').toEqual([true, true]);
+    // the plot keeps the three lines' room on a phone's tape with a Coinbase loan: their top line's capitals (8 px) and 2 px
+    // more over its baseline. Mutation: the plot's usual room (50) under three lines → red
+    expect([tapePadBottom(false), tapePadBottom(true)], 'FOOT the plot\'s room under its lowest price: one line, three').toEqual([50, 62]);
+    expect(tapePadBottom(true) >= 26 + 2 * footLead(11) + 8 + 2, 'FOOT the plot clear of the top line').toBe(true);
   });
 
   it('⭐ READOUT — the tape reads out as the Dashboard\'s chart: the nearest price, a line, a dot and a box beside it; a finger\'s stays on its moment as the tape moves on (2026-11-25)', () => {

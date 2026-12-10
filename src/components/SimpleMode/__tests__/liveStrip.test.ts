@@ -3,14 +3,14 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAT, al, wh } from '../../Engine/enginePalette';
 import type { TapePoint } from '../../Engine/engineScene';
-import { readoutTime, tapeClock, tapePriceText } from '../../Engine/engineView';
-import { readPoint } from '../../Engine/tapeDraw';
+import { readoutTime, tapeClock } from '../../Engine/engineView';
+import { TAPE_FILL_TOP, readPoint } from '../../Engine/tapeDraw';
 import { STALE_MS } from '../../../lib/liveFeed';
 import { fmtUSD, fmtUSDCents } from '../../../utils/format';
 import { drawStrip, hearStrip, newStripMotion, type StripFrame, type StripMotion, type StripTones } from '../liveStripDraw';
 import {
   LIVE_OPENS_ON, LIVE_PILL, PEN_GUTTER, STRIP_GAP_MS, STRIP_H, STRIP_NO_PRICES, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING,
-  otherWindow, stripAria, stripEmpty, stripFeed, stripReadPrice, stripTitle,
+  otherWindow, stripAria, stripEmpty, stripFeed, stripReadPrice, stripTitle, stripTone,
 } from '../liveStripView';
 
 /**
@@ -42,7 +42,7 @@ function sources(dir: string): string[] {
   return out;
 }
 
-const TONES: StripTones = { btc: '#ff9900', green: '#00ff00', red: '#ff0000', card: '#111111', border: '#222222', text: '#ffffff', font: 'Test Sans' };
+const TONES: StripTones = { green: '#00ff00', red: '#ff0000', muted: '#888888', card: '#111111', border: '#222222', text: '#ffffff', font: 'Test Sans' };
 const NOW = new Date(2026, 10, 23, 14, 7, 3).getTime();   // 23 Nov 2026, 2:07:03 PM on this device
 const W = 358;
 const X1 = W - PEN_GUTTER;
@@ -87,7 +87,7 @@ function shoot(m: StripMotion, at: number, o: Partial<StripFrame> = {}): { log: 
   const faults: string[] = [];
   const out = drawStrip(recorder(faults, log), m, TONES, {
     ts: 1_000 + (at - NOW), now: at, dpr: 2, reduce: false, W, H: STRIP_H, closes: CLOSES, live: LIVE, failed: false, windowMin: 5,
-    money: fmtUSDCents, ...o,
+    money: fmtUSDCents, tone: 'up', ...o,
   });
   return { log, faults, out };
 }
@@ -175,7 +175,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
             all.push(...faults);
           }
           const how = `${name}${reduce ? ', reduced motion' : ''}, ${width} px`;
-          expect(calls, `STRIP FINITE premise: ${how} draws`).toBeGreaterThan(90 * 20);   // the waiting box alone is 31 calls a frame
+          expect(calls, `STRIP FINITE premise: ${how} draws`).toBeGreaterThan(90 * 10);   // the waiting words alone are 12 calls a frame (BL72: no box)
           expect(all.slice(0, 3), `STRIP FINITE ${how}`).toEqual([]);
         }
       }
@@ -209,7 +209,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     expect(pen.map((c) => [c.args[0], c.fill]), 'WAITING the pen, faint: no live price').toEqual([[X1, MAT.faint]]);
     expect(pen[0].args[1] as number, 'WAITING at the newest close').toBeCloseTo(yOf(m, 100_390), 9);
     // v1.1 (m2) — a LIVE price older than the window sets no pen either: the feed down ten minutes with the app open and
-    // no history to fall back on. The corner says how old the last price is; the box says it waits — or, its history
+    // no history to fall back on. The corner says how old the last price is; the strip says it waits — or, its history
     // failed, that there are none. Mutation: the pen at any live price, whatever its age (v1.0) → red
     const tenAgo: TapePoint = { t: NOW - 10 * 60_000, p: 100_500 };
     const gone = shoot(newStripMotion(), NOW, { closes: [], live: tenAgo });
@@ -235,29 +235,64 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     expect([held.out.empty, penH.map((c) => c.fill)], 'WAITING inside 30 minutes: drawn, faint').toEqual(['', [MAT.faint]]);
   });
 
-  it('⭐ PEN — the pen rests at the live price, at the tape\'s right end, in the bitcoin orange; the plot keeps the strip\'s own room', () => {
+  it('⭐ PEN — the pen rests at the live price, at the tape\'s right end, in the line\'s colour; the plot keeps the strip\'s own room', () => {
     const m = newStripMotion();
     const { log, out } = shoot(m, NOW);
     expect(out.feed, 'PEN premise: live').toBe('live');
     const pen = log.filter((c) => c.k === 'arc' && c.args[2] === 3.4);
-    // Mutation: the pen at the canvas's edge (no room for its glow) → red; the line in the chart's green → red
-    expect(pen.map((c) => [c.args[0], c.fill]), 'PEN at the right end, a gutter in, in the line\'s token').toEqual([[X1, TONES.btc]]);
+    // Mutation: the pen at the canvas's edge (no room for its glow) → red; the line in another colour than the headline
+    // change's (BL72: green here, the day up) → red
+    expect(pen.map((c) => [c.args[0], c.fill]), 'PEN at the right end, a gutter in, in the line\'s colour').toEqual([[X1, TONES.green]]);
     // Mutation: the Engine's pads (32 over, 50 under — its liquidation foot) → red
     expect(pen[0].args[1] as number, 'PEN at the live price, by the strip\'s pads').toBeCloseTo(yOf(m, LIVE.p), 9);
     expect(m.llo < 100_340 && m.lhi > LIVE.p, 'PEN premise: the scale holds the window\'s prices').toBe(true);
-    const line = linePoints(log, TONES.btc);
+    const line = linePoints(log, TONES.green);
     expect(line.length, 'PEN premise: the line, price to price, to the pen').toBeGreaterThan(6);
     expect(line[line.length - 1], 'PEN the line ends at the pen').toEqual([X1, pen[0].args[1]]);
     expect(Math.min(...line.map((q) => q[1])), 'PEN the line stays under the corner\'s words').toBeGreaterThanOrEqual(STRIP_PAD_TOP);
-    expect(Math.max(...line.map((q) => q[1])), 'PEN …and over the times').toBeLessThanOrEqual(STRIP_H - STRIP_PAD_BOTTOM);
+    expect(Math.max(...line.map((q) => q[1])), 'PEN …and over the pen\'s ring room').toBeLessThanOrEqual(STRIP_H - STRIP_PAD_BOTTOM);
     // the window's name, in the corner, in the strip's own type. Mutation: the Engine's title ("Last 5 min") → red
     const title = log.filter((c) => c.k === 'fillText' && c.args[0] === 'Live · last 5 min');
     expect(title.map((c) => [c.args[1], c.args[2], c.fill, c.font]), 'PEN the corner').toEqual([[8, 16, MAT.muted, '600 11px Test Sans']]);
-    // the levels in whole dollars, the times on the 12-hour clock
+    // drawn plain (BL72): no price levels named, no times — the chart's other ranges show neither
     const said = texts(log);
-    expect(said.filter((s) => s.startsWith('$')).every((s) => s === tapePriceText(Number(s.replace(/[$,]/g, '')))), 'PEN the levels, whole dollars').toBe(true);
-    expect(said.filter((s) => s.startsWith('$')).length, 'PEN premise: two levels named').toBe(2);
-    expect(said.filter((s) => /^\d{1,2}:\d\d$/.test(s)), 'PEN the times, 12-hour').toEqual(['2:04', '2:06']);
+    expect(said.filter((s) => s.startsWith('$')), 'PEN no price levels').toEqual([]);
+    expect(said.filter((s) => /^\d{1,2}:\d\d$/.test(s)), 'PEN no times').toEqual([]);
+    expect(said, 'PEN premise: the corner\'s words alone').toEqual(['Live · last 5 min']);
+  });
+
+  it('⭐ PLAIN — the strip is drawn as the chart\'s other ranges are (BL72): the line and its fill, in the headline change\'s colour — no box, no levels, no times, no dashed level, so nothing crosses the pen', () => {
+    // The owner's look of 2026-12-09: "the line seems to be covering the btc price marker … replicate how it looks for
+    // strike's btc price chart … copy the theme of the other tickers … but keep the live animation and its pulse with its
+    // +/- numbers". Mutations: the Engine's look on the strip (v1.1: the box, its border through the pen, the levels and
+    // their prices, the times, the dashed level) → red; the line in the bitcoin orange → red; the fill the Engine's → red
+    const m = newStripMotion();
+    const { log, faults } = shoot(m, NOW);
+    expect(faults, 'PLAIN premise: draws').toEqual([]);
+    expect(log.filter((c) => c.k === 'setLineDash').length, 'PLAIN no dashed level').toBe(0);
+    expect(log.filter((c) => (c.k === 'fill' && c.fill === wh(0.018)) || (c.k === 'stroke' && c.stroke === wh(0.08))).length, 'PLAIN no box: no fill, no border').toBe(0);
+    expect(log.filter((c) => c.k === 'stroke' && (c.stroke === wh(0.05) || c.stroke === wh(0.035))).length, 'PLAIN no level lines, no time lines').toBe(0);
+    expect(log.filter((c) => c.k === 'arcTo' || c.k === 'roundRect').length, 'PLAIN no rounded box drawn or clipped').toBe(0);
+    // what is stroked: the price line, then the pen's breath — nothing else near the pen
+    const strokes = log.filter((c) => c.k === 'stroke').map((c) => [c.stroke, c.width]);
+    expect(strokes[0], 'PLAIN the price line first, 2 px, in its colour').toEqual([TONES.green, 2]);
+    const penTone = al(TONES.green, 0).replace(/,0\)$/, ',');   // its colour at any alpha: "rgba(0,255,0,"
+    expect(strokes.length > 1 && strokes.slice(1).every(([st]) => String(st).startsWith(penTone)), 'PLAIN after it, only the pen\'s own ring, in its colour').toBe(true);
+    // the fill: the chart's own gradient, from 0.22 of its colour to none (PriceChart's `priceFill`)
+    const stops = log.filter((c) => c.k === 'addColorStop').map((c) => c.args);
+    expect(stops, 'PLAIN the fill, as the chart\'s other ranges').toEqual([[0, al(TONES.green, 0.22)], [1, al(TONES.green, 0)]]);
+    expect(TAPE_FILL_TOP, 'PLAIN the two looks\' fills: the Engine\'s unchanged').toEqual({ engine: 0.16, plain: 0.22 });
+    // its colour: the headline change's — green up, red down, the muted grey of an old history; the faint grey of a held
+    // price (the feed stale), as before
+    const colour = (o: Partial<StripFrame>): unknown => shoot(newStripMotion(), NOW, o).log.find((c) => c.k === 'stroke' && c.width === 2)?.stroke;
+    expect([colour({ tone: 'up' }), colour({ tone: 'down' }), colour({ tone: 'old' })], 'PLAIN up, down, old').toEqual([TONES.green, TONES.red, TONES.muted]);
+    expect(colour({ live: { t: NOW - 6 * 60_000, p: 100_500 } }), 'PLAIN a stale price: the faint grey').toBe(MAT.faint);
+    expect([stripTone(false, true), stripTone(false, false), stripTone(true, true), stripTone(true, false)], 'PLAIN the tone, from the headline\'s change').toEqual(['up', 'down', 'old', 'old']);
+    // the pen keeps its glow, its dot and its breath; a price that moved still floats its move and throws sparks (TICK)
+    expect(arcs(log).sort((a, b) => a - b).slice(0, 2), 'PLAIN the pen: its dot and its glow').toEqual([3.4, 7.5]);
+    // the empty strip: its words alone, no box. Mutation: the box kept there → red
+    const none = shoot(newStripMotion(), NOW, { closes: [], live: null });
+    expect(none.log.filter((c) => c.k === 'fill' || c.k === 'stroke').length, 'PLAIN waiting: no box').toBe(0);
   });
 
   it('⭐ WINDOW — the tape spans the window it is given: a first frame at once — the last 30 minutes it opens on (BL71), or the last 5 — another window eased to, and back; at once under reduced motion', () => {
@@ -315,7 +350,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     expect([b.m.deltas.length, b.m.sparks.length, b.m.pulse], 'TICK reduced motion: none of the three').toEqual([0, 0, 0]);
     expect(arcs(b.log).sort(), 'TICK reduced motion: the pen alone, no ring, no breath').toEqual([3.4, 7.5]);
     expect(texts(b.log), 'TICK reduced motion: no floating move').not.toContain('+$21');
-    expect(linePoints(b.log, TONES.btc).length, 'TICK reduced motion keeps the line').toBeGreaterThan(6);
+    expect(linePoints(b.log, TONES.green).length, 'TICK reduced motion keeps the line').toBeGreaterThan(6);
     expect([...a.faults, ...b.faults, ...down.faults], 'TICK no infinite or NaN number').toEqual([]);
   });
 
@@ -329,7 +364,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     expect(m.newTick, 'AWAY nothing answers them').toBe(null);
     const back = shoot(m, NOW + 16_000, { live: { t: NOW + 15_000, p: 100_590 } });
     expect([m.deltas.length, m.sparks.length], 'AWAY back on screen: no move floated, no sparks for what it missed').toEqual([0, 0]);
-    const line = linePoints(back.log, TONES.btc);
+    const line = linePoints(back.log, TONES.green);
     const ys = [100_530, 100_560].map((p) => yOf(m, p));
     expect(ys.every((y) => line.some((q) => Math.abs(q[1] - y) < 1e-9)), 'AWAY …and the line runs through them').toBe(true);
     // the app hidden (the feed sleeps): 3 minutes with no price. Mutation: the old prices kept (a straight line across
@@ -347,7 +382,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     // the minute closes inside the gap (after the old prices, up to 20 s before the new one) are drawn, each a point of the line
     const inGap = CLOSES.filter((q) => q.t > t0 + 1_000 && q.t < NOW - 100 - 20_000);
     expect(inGap.length, 'AWAY premise: minute closes inside the gap').toBe(2);
-    const drawn = linePoints(fresh.log, TONES.btc);
+    const drawn = linePoints(fresh.log, TONES.green);
     expect(inGap.every((q) => drawn.some((d) => Math.abs(d[1] - yOf(g, q.p)) < 1e-9)), 'AWAY the minute closes fill the gap').toBe(true);
     // under the gap, the tape goes on: a price 60 s after the last is the next point
     const k = newStripMotion();
@@ -372,7 +407,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     const l2 = `BTC : ${fmtUSDCents(q.p)}`;
     // Mutation: the Engine's whole dollars on a chart that prints cents → red
     expect(a.log.filter((k) => k.k === 'fillText' && (k.args[0] === l1 || k.args[0] === l2)).map((k) => [k.args[0], k.fill]), 'STRIP READOUT the box: the moment, then the price in the line\'s colour')
-      .toEqual([[l1, TONES.text], [l2, TONES.btc]]);
+      .toEqual([[l1, TONES.text], [l2, TONES.green]]);
     expect(a.log.filter((k) => k.k === 'fill' && k.fill === TONES.card).length, 'STRIP READOUT the box on the card\'s token').toBe(1);
     expect(a.out.read, 'STRIP READOUT what the canvas says').toBe(`${l1} · ${l2}`);
     const qx = c.x0 + (q.t - c.t0) / c.span * (c.x1 - c.x0);
@@ -427,7 +462,8 @@ describe('⭐ the LIVE strip\'s wiring (BL65), read off the source', () => {
     expect(FRAME, 'MARKET ONLY the Engine\'s foot is not handed in').not.toMatch(/\bunder:/);
     expect(CSS, 'MARKET ONLY the focus ring, a token').toMatch(/\.canvas:focus-visible \{[^}]*outline: 2px solid var\(--orange\);/);
     expect(CSS, 'MARKET ONLY no colour in its CSS').not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
-    expect(STRIP, 'MARKET ONLY the tokens it reads').toMatch(/'--btc'[\s\S]*'--green'[\s\S]*'--red'[\s\S]*'--bg-card'[\s\S]*'--border'[\s\S]*'--text-primary'/);
+    expect(STRIP, 'MARKET ONLY the tokens it reads').toMatch(/'--green'[\s\S]*'--red'[\s\S]*'--text-muted'[\s\S]*'--bg-card'[\s\S]*'--border'[\s\S]*'--text-primary'/);
+    expect(STRIP, 'MARKET ONLY no bitcoin orange: the line is the headline change\'s colour (BL72)').not.toMatch(/'--btc'/);
     expect(STRIP, 'MARKET ONLY the app\'s type where it stands').toContain("font: cs.fontFamily || 'sans-serif',");
   });
 
@@ -439,12 +475,14 @@ describe('⭐ the LIVE strip\'s wiring (BL65), read off the source', () => {
     expect(CHART, 'LIVE FIRST the headline on LIVE: the day\'s').toContain("const LIVE_HEADLINE_RANGE: ChartRange = '1D';");
     expect(CHART, 'LIVE FIRST the history behind the headline').toContain('const range: ChartRange = view === LIVE_PILL ? LIVE_HEADLINE_RANGE : view;');
     expect(CHART, 'LIVE FIRST the change, named by its range').toContain('{changePct.toFixed(2)}% ({range})');
-    expect(CHART, 'LIVE FIRST the strip where the chart was, in the chart\'s dollars').toMatch(/\{view === LIVE_PILL \? \(\s*<LiveStrip money=\{money\} \/>\s*\) : hasData \? \(/);
+    // BL72 — in the headline change's colour, as the chart's other ranges colour their line (green up, red down, an old
+    // history muted). Mutation: the strip told no colour (the orange tape) → red
+    expect(CHART, 'LIVE FIRST the strip where the chart was, in the chart\'s dollars and the headline\'s colour').toMatch(/\{view === LIVE_PILL \? \(\s*<LiveStrip money=\{money\} tone=\{stripTone\(old, up\)\} \/>\s*\) : hasData \? \(/);
     expect(CHART, 'LIVE FIRST the pill pressed, said').toContain('aria-pressed={v === view}');
     // one chart for every place: the Dashboard's (THIS MONTH and Daily) and the viewer's home — no prop turns LIVE off
     const users = sources('src').filter((p) => /<PriceChart\b/.test(strip(read(p)))).sort();
     expect(users, 'LIVE FIRST premise: where the chart stands').toEqual(['src/components/SimpleMode/SafetyDashboard.tsx', 'src/components/Viewer/ViewerHomeView.tsx']);
-    expect(CHART, 'LIVE FIRST no way to turn it off').toMatch(/export function PriceChart\(\{ money = fmtUSD \}: \{ money\?: \(n: number\) => string \} = \{\}\) \{/);
+    expect(CHART, 'LIVE FIRST no way to turn it off').toMatch(/export function PriceChart\(\{ money = fmtUSD, hero = false \}: \{ money\?: \(n: number\) => string; hero\?: boolean \} = \{\}\) \{/);
     // four pills now: where the price, the day's change and the pills can't share a line (every phone, since the price
     // is the Engine's 32px there — BL71) the pills go under the price, at the right, or keep its line with the change
     // under it — never over it (the e2e NARROW measures it). Mutation: the head row unwrapped → red
@@ -455,7 +493,7 @@ describe('⭐ the LIVE strip\'s wiring (BL65), read off the source', () => {
     // Mutation: the window kept (a store field, a storage key) → red
     expect(STRIP, 'LIVE FIRST the window: the strip\'s own state, opened on LIVE_OPENS_ON (30, BL71: STRIP WORDS)').toContain('const [windowMin, setWindowMin] = useState<LiveWindow>(LIVE_OPENS_ON);');
     // …and the frame is drawn on that same state. Mutation: the frame on a window of its own (the words say 30, the tape draws 5) → red
-    expect(STRIP, 'LIVE FIRST the frame drawn on the strip\'s window').toMatch(/const \{ points: p, windowMin: w, money: usd, width: W, failed: none \} = facts\.current;[\s\S]*failed: none, windowMin: w,/);
+    expect(STRIP, 'LIVE FIRST the frame drawn on the strip\'s window, in its colour').toMatch(/const \{ points: p, windowMin: w, money: usd, width: W, failed: none, tone: tn \} = facts\.current;[\s\S]*failed: none, windowMin: w,\s*money: usd, tone: tn,/);
     expect(STRIP.match(/windowMin: /g)?.length, 'LIVE FIRST premise: the window handed on twice — the facts\' own, and the frame\'s').toBe(2);
     expect(CHART, 'LIVE FIRST the chart keeps nothing either').not.toMatch(/localStorage|sessionStorage|useStore/);
   });
@@ -481,7 +519,7 @@ describe('⭐ the LIVE strip\'s wiring (BL65), read off the source', () => {
     // strip's. Mutation: the strip not memoized → red (the e2e FRAME counts it)
     expect(STRIP, 'ON SCREEN memoized: it renders once a price').toContain('export const LiveStrip = memo(LiveStripCanvas);');
     // reduced motion: a frame a price, and a slow clock so the tape keeps the time. Mutation: no clock (a tape frozen while no price comes) → red
-    expect(STRIP, 'ON SCREEN reduced motion: each price drawn once').toMatch(/if \(!visible \|\| reducedMotion\) still\(\);\s*\}, \[points, windowMin, width, failed, visible, reducedMotion, still\]\);/);
+    expect(STRIP, 'ON SCREEN reduced motion: each price drawn once — and each change of colour (BL72)').toMatch(/if \(!visible \|\| reducedMotion\) still\(\);\s*\}, \[points, windowMin, width, failed, tone, visible, reducedMotion, still\]\);/);
     expect(STRIP, 'ON SCREEN reduced motion: a frame a second').toMatch(/if \(!reducedMotion \|\| !visible \|\| !onScreen\) return;\s*const id = setInterval\(still, 1_000\);/);
     expect(STRIP, 'ON SCREEN the motion preference').toContain('const reducedMotion = useReducedMotion();');
     // scrolled away, no frame is drawn — a price that lands there is still heard (AWAY). Mutation: heard in frames alone → red

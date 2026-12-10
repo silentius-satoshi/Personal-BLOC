@@ -12,6 +12,7 @@ import { PriceChart } from './PriceChart';
 import { NumberInput } from '../ui/NumberInput';
 import { ALL_IN, fmtBufferPct, fmtUSDCents, fmtLtvPct, todayLocalISO } from '../../utils/format';
 import styles from './SafetyDashboard.module.css';
+import { useShownPrice } from '../../hooks/useShownPrice';
 
 interface SafetyDashboardProps {
   /** Run 4 (D-R4-1) — the screen's own plan run: this month's move brings Coinbase within its limit at support
@@ -32,7 +33,10 @@ function freshnessLabel(kind: 'balance' | 'liq price', asOf: string | null): { t
 }
 
 export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardProps = {}) {
-  const btcPrice               = useStore((s) => s.btcPrice);
+  // BL72 — the card's figures ride the live price, as the Engine's do (the owner's look of 2026-12-09): the Engine's rule,
+  // the live price while the feed is live, else the saved price. Once a price, this card alone re-renders; the screen
+  // under it never does, and in manual mode nothing does.
+  const btcPrice               = useShownPrice();
   const hasCbLoan              = useStore((s) => s.hasCbLoan);
   const setHasCbLoan           = useStore((s) => s.setHasCbLoan);
   const cbLoanBalance          = useStore((s) => s.cbLoanBalance);
@@ -65,7 +69,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   const [draftLiqLtv, setDraftLiqLtv]       = useState(strikeLiquidationLtvPct);
 
   // ── Price chart slot — BTC candles (1H/1D/1W), top of the dashboard ──
-  const priceSlot = <PriceChart money={fmtUSDCents} />;   // to the cent on THIS MONTH and Daily (BL19)
+  const priceSlot = <PriceChart />;   // whole dollars, as everywhere the chart stands (BL72; to the cent from Run 2.1 until then)
 
   // ── Safety math — single source of truth (deriveSafetyView, shared with the viewer home) ──────
   // selectSafetyViewInputs is the ONE store→inputs mapping (no drift). useShallow re-renders only when
@@ -76,7 +80,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   // the same inputs as the bar.
   const todayISO = todayLocalISO();
   const support = useMemo(() => supportToday(todayISO), [todayISO]);
-  const view = deriveSafetyView({ ...useStore(useShallow(selectSafetyViewInputs)), supportToday: support });
+  const view = deriveSafetyView({ ...useStore(useShallow(selectSafetyViewInputs)), btcPrice, supportToday: support });
   // creditLevel is intentionally NOT destructured — the owner's capacity bar is ALWAYS green (the
   // viewer colors it via creditLevel; wiring it up here is the single most likely future regression).
   const {

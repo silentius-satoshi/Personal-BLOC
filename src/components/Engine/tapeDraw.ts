@@ -13,6 +13,11 @@ import type { TapePoint } from './engineScene';
  * under the readout (the Engine's liquidation foot — the chart draws none: it shows the market's price alone). It keeps
  * only motion (`TapeMotion`, a part of its canvas's own), never saved, and writes no colour: the line's is a token handed
  * in, the rest the machine's paint (`enginePalette`).
+ *
+ * Its look (BL72): the Engine's tape keeps the prototypes' — the box, its levels and times, the dashed level at today's
+ * price. The chart's strip is drawn plain, as the chart's other ranges are (1H · 1D · 1W, and the owner's Strike): the
+ * line and its fill alone, with the pen, its pulse, the moves and the sparks — no box, no levels, no times, no dashed
+ * level, so nothing crosses the pen.
  */
 
 const TAU = 6.283;
@@ -105,7 +110,16 @@ export interface TapeFrame {
   };
   /** Drawn inside the box over the line and under the readout: the Engine's liquidation foot. */
   under?: (g: { x0: number; x1: number; TW: number; lo: number; hi: number }) => void;
+  /** The look (BL72): the Engine's (`'engine'`, the default — the box, its levels and times, the dashed level) or the
+   *  chart's plain one (`'plain'` — the line and its fill alone, filled as the chart's other ranges are). */
+  look?: TapeLook;
 }
+
+/** The tape's two looks (BL72): the Engine's, and the chart's plain one. */
+export type TapeLook = 'engine' | 'plain';
+/** The line's fill at its top, by look: the Engine's tape as the prototypes fill it; the plain one as the chart's other
+ *  ranges fill theirs (`PriceChart`'s gradient, 0.22 to nothing). */
+export const TAPE_FILL_TOP: Record<TapeLook, number> = { engine: 0.16, plain: 0.22 };
 
 export interface TapeDrawn { penX: number; penY: number; col: string; stale: boolean; TW: number; span: number }
 
@@ -217,32 +231,38 @@ export function drawTape(ctx: CanvasRenderingContext2D, m: TapeMotion, f: TapeFr
   const tx = (ms: number): number => x0 + (ms - t0) / span * TW;
   const Yt = (p: number): number => top + H - f.padBottom - (p - lo) / (hi - lo) * (H - f.padTop - f.padBottom);
   m.chart = { x0, x1, t0, span };
+  const look: TapeLook = f.look ?? 'engine';
+  const boxed = look === 'engine';
 
-  ctx.fillStyle = wh(0.018); rr(ctx, x0, top, TW, H, 12); ctx.fill();
-  ctx.save(); rr(ctx, x0, top, TW, H, 12); ctx.clip();
-  // price levels
-  ctx.font = `500 11px ${f.font}`; ctx.textAlign = 'left';
-  const lt = linTicks(lo, hi);
-  lt.forEach((v, ix) => {
-    const y = Yt(v);
-    ctx.strokeStyle = wh(0.05); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-    if (TW >= 260 && (ix === 0 || ix === lt.length - 1)) { ctx.fillStyle = MAT.faint; ctx.fillText(f.words.level(v), x0 + 8, y - 4); }
-  });
-  // minutes along the bottom; on a narrow chart two times would run together, so the second waits
-  const mins = span / 60e3;
-  const per = TW > 420 ? 6 : 3;
-  const secs = span <= 150e3;
-  const stepMs = secs ? (span <= 45e3 ? 10e3 : span <= 90e3 ? 20e3 : 30e3) * (TW > 420 ? 1 : 2)
-    : (mins / per <= 1 ? 1 : mins / per <= 2 ? 2 : mins / per <= 5 ? 5 : 10) * 60e3;
-  ctx.textAlign = 'center'; ctx.fillStyle = MAT.faint;
-  let lastLab = -1e9;
-  for (let tm = Math.ceil(t0 / stepMs) * stepMs; tm < now - stepMs * 0.2; tm += stepMs) {
-    const gx = tx(tm);
-    if (gx < x0 + 22 || gx > x1 - 30) continue;
-    ctx.strokeStyle = wh(0.035); ctx.beginPath(); ctx.moveTo(gx, top); ctx.lineTo(gx, top + H - 22); ctx.stroke();
-    const lab = f.words.clock(tm, secs);
-    if (gx - lastLab < ctx.measureText(lab).width + 12) continue;
-    ctx.fillText(lab, gx, top + H - 8); lastLab = gx;
+  if (boxed) { ctx.fillStyle = wh(0.018); rr(ctx, x0, top, TW, H, 12); ctx.fill(); }
+  ctx.save();
+  if (boxed) rr(ctx, x0, top, TW, H, 12); else { ctx.beginPath(); ctx.rect(x0, top, TW, H); }
+  ctx.clip();
+  if (boxed) {
+    // price levels
+    ctx.font = `500 11px ${f.font}`; ctx.textAlign = 'left';
+    const lt = linTicks(lo, hi);
+    lt.forEach((v, ix) => {
+      const y = Yt(v);
+      ctx.strokeStyle = wh(0.05); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
+      if (TW >= 260 && (ix === 0 || ix === lt.length - 1)) { ctx.fillStyle = MAT.faint; ctx.fillText(f.words.level(v), x0 + 8, y - 4); }
+    });
+    // minutes along the bottom; on a narrow chart two times would run together, so the second waits
+    const mins = span / 60e3;
+    const per = TW > 420 ? 6 : 3;
+    const secs = span <= 150e3;
+    const stepMs = secs ? (span <= 45e3 ? 10e3 : span <= 90e3 ? 20e3 : 30e3) * (TW > 420 ? 1 : 2)
+      : (mins / per <= 1 ? 1 : mins / per <= 2 ? 2 : mins / per <= 5 ? 5 : 10) * 60e3;
+    ctx.textAlign = 'center'; ctx.fillStyle = MAT.faint;
+    let lastLab = -1e9;
+    for (let tm = Math.ceil(t0 / stepMs) * stepMs; tm < now - stepMs * 0.2; tm += stepMs) {
+      const gx = tx(tm);
+      if (gx < x0 + 22 || gx > x1 - 30) continue;
+      ctx.strokeStyle = wh(0.035); ctx.beginPath(); ctx.moveTo(gx, top); ctx.lineTo(gx, top + H - 22); ctx.stroke();
+      const lab = f.words.clock(tm, secs);
+      if (gx - lastLab < ctx.measureText(lab).width + 12) continue;
+      ctx.fillText(lab, gx, top + H - 8); lastLab = gx;
+    }
   }
   // the line, price to price, the pen resting at today's price until the next one lands
   const col = stale ? MAT.faint : f.line;
@@ -255,14 +275,14 @@ export function drawTape(ctx: CanvasRenderingContext2D, m: TapeMotion, f: TapeFr
     ctx.lineTo(px, Yt(pts[n - 1].p)); ctx.lineTo(px, py);
     ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
     ctx.lineTo(px, top + H); ctx.lineTo(n < 2 ? x0 : tx(pts[0].t), top + H); ctx.closePath();
-    const g = ctx.createLinearGradient(0, top, 0, top + H); g.addColorStop(0, al(col, 0.16)); g.addColorStop(1, al(col, 0));
+    const g = ctx.createLinearGradient(0, top, 0, top + H); g.addColorStop(0, al(col, TAPE_FILL_TOP[look])); g.addColorStop(1, al(col, 0));
     ctx.fillStyle = g; ctx.fill();
   } else {
     ctx.textAlign = 'center'; ctx.font = `500 11px ${f.font}`; ctx.fillStyle = MAT.faint;
     ctx.fillText(f.words.waiting, x0 + TW / 2, top + H / 2 - 14);
   }
-  // today's price level, as a faint guide
-  ctx.strokeStyle = wh(0.16); ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x1, py); ctx.stroke(); ctx.setLineDash([]);
+  // today's price level, as a faint guide (the Engine's look alone)
+  if (boxed) { ctx.strokeStyle = wh(0.16); ctx.setLineDash([2, 4]); ctx.beginPath(); ctx.moveTo(x0, py); ctx.lineTo(x1, py); ctx.stroke(); ctx.setLineDash([]); }
   f.under?.({ x0, x1, TW, lo, hi });
   // the readout, as on the Dashboard's chart (the owner's ask, 2026-11-25): under a mouse, or a finger sliding along the
   // tape, the nearest price the tape holds — a line down the chart, a dot on the price line and, beside it, a box with
@@ -292,7 +312,7 @@ export function drawTape(ctx: CanvasRenderingContext2D, m: TapeMotion, f: TapeFr
     }
   }
   ctx.restore();
-  ctx.strokeStyle = wh(0.08); ctx.lineWidth = 1; rr(ctx, x0, top, TW, H, 12); ctx.stroke();
+  if (boxed) { ctx.strokeStyle = wh(0.08); ctx.lineWidth = 1; rr(ctx, x0, top, TW, H, 12); ctx.stroke(); }
   return { penX: px, penY: py, col, stale, TW, span };
 }
 

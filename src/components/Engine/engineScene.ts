@@ -8,6 +8,7 @@ import { shownUsd } from '../../utils/format';
 import {
   engineLabels, type CardFigures, type EngineLabels, type EnginePart, type FeedState, type FlowFigures, type LabelFigures,
 } from './engineView';
+import { shownPriceOf } from '../../lib/shownPrice';
 
 /**
  * The Engine · Micro (BL61, step 1) — THE pure scene. Facts, the canvas's width and a tried price in; every figure, word,
@@ -305,10 +306,11 @@ export function engineScene(facts: EngineFacts, width: number, tried: number | n
   const { top, bot, tagX, tagW } = L;
 
   // ── the figures: the Dashboard's view at the price drawn. Live, that is the live price (BL64): the whole picture rides
-  //    it, as in the prototypes; the saved price behind every other screen keeps its own rule (a 0.1% move or a minute).
+  //    it, as in the prototypes; the saved price behind the plan's figures keeps its own rule (a 0.1% move or a minute) —
+  //    the loans' figures on the other screens ride this same price since BL72 (`lib/shownPrice.ts`).
   //    Manual, stale or off, the saved price. A tried price swaps it, as on the Dashboard. ──
   const saved = facts.safety.btcPrice;
-  const realPrice = facts.feed === 'live' && facts.livePrice !== null && facts.livePrice > 0 ? facts.livePrice : saved;
+  const realPrice = shownPriceOf(facts.feed, facts.livePrice, saved);   // ONE rule (lib/shownPrice.ts, BL72)
   const isTried = tried !== null && Number.isFinite(tried) && tried > 0;
   const price = isTried ? tried : realPrice;
   const inputs: SafetyViewInputs = price !== saved ? { ...facts.safety, btcPrice: price } : facts.safety;

@@ -73,6 +73,18 @@ function candleRows(granularity: number, close: number): number[][] {
 /** `sent`: what the app sent each socket, one list per socket (as `subscribedChannels` reads it). */
 interface Feed { sockets: WebSocketRoute[]; sent: string[][]; tick: (price: string) => void }
 
+/** Daily, with a Coinbase loan: $50,000 on 1 ₿ — 50.0% at the $100,000 saved, its liquidation price $58,139.53 (BL72). */
+const seedLoan = (mode: 'live' | 'manual'): string => `
+  window.__APP_BOOTED = true;
+  localStorage.setItem('personal-bloc-store', JSON.stringify({
+    state: { onboardingComplete: true, simpleMode: true, simpleView: 'daily', btcPriceMode: '${mode}', btcPrice: 100000,
+      hasCbLoan: true, cbLoanBalance: 50000, cbLoanBalanceAsOf: null, cbCollateralBtc: 1,
+      strikeCollateralBtc: 0.5, advisorActualBlocBalance: 10000, creditLine: 30000 },
+    version: ${STORE_VERSION}
+  }));
+  localStorage.setItem('personal-bloc-onboarded', '1');
+`;
+
 /** Full mode on the Emergency tab with a Coinbase loan (50% LTV at the saved price); the saved price written at `atMs`. */
 const seedConsole = (atMs: number): string => `
   window.__APP_BOOTED = true;
@@ -140,21 +152,22 @@ test.describe('the live price (BL64)', () => {
   test('⭐ CHART — the Dashboard\'s price chart follows the feed: its headline and last point', async ({ page }) => {
     // mutation: the chart on its history alone → red
     const feed = await open(page);
-    await expect(chart(page).getByText('$100,000.00', { exact: true }), 'CHART the REST price at once').toBeVisible();
+    await expect(chart(page).getByText('$100,000', { exact: true }), 'CHART the REST price at once').toBeVisible();
     await expect.poll(() => feed.sockets.length).toBe(1);
     feed.tick('101234.56');
-    await expect(chart(page).getByText('$101,234.56', { exact: true }), 'CHART a tick').toBeVisible();
+    await expect(chart(page).getByText('$101,235', { exact: true }), 'CHART a tick, in whole dollars (BL72)').toBeVisible();
     await page.waitForTimeout(1_100);
     feed.tick('101250.00');
-    await expect(chart(page).getByText('$101,250.00', { exact: true }), 'CHART the next').toBeVisible();
+    await expect(chart(page).getByText('$101,250', { exact: true }), 'CHART the next').toBeVisible();
   });
 
   test('⭐ FRAME — a tick re-renders the chart, never the app\'s frame or the screen under it', async ({ page }) => {
-    // mutation: AppShell reading the live price → red (it re-renders on every tick)
+    // mutation: AppShell reading the live price → red (it re-renders on every tick). Manual mode here: the Safety card's
+    // figures stand at the typed price, so a tick re-renders it no more than before (BL72's live figures: FIGURES FRAME)
     // BL65 — the chart is on its LIVE strip here: the strip (`LiveStripCanvas`, memoized) renders on each tick too, and
     // the card the chart sits in never does.
     const feed = await open(page, { counter: true });
-    await expect(chart(page).getByText('$100,000.00', { exact: true })).toBeVisible();
+    await expect(chart(page).getByText('$100,000', { exact: true })).toBeVisible();
     await expect.poll(() => feed.sockets.length).toBe(1);
     await page.waitForTimeout(1_500);
     // The counter sees them (it isn't vacuous): each rendered at the start.
@@ -165,7 +178,7 @@ test.describe('the live price (BL64)', () => {
       feed.tick(String(100_000 + i * 10));
       await page.waitForTimeout(1_200);
     }
-    await expect(chart(page).getByText('$100,050.00', { exact: true })).toBeVisible();
+    await expect(chart(page).getByText('$100,050', { exact: true })).toBeVisible();
     const renders = await page.evaluate(() => (window as unknown as { __renders: Record<string, number> }).__renders);
     expect(renders.PriceChart ?? 0, 'FRAME the chart, on each tick').toBeGreaterThanOrEqual(5);
     expect(renders.LiveStripCanvas ?? 0, 'FRAME its strip with it').toBeGreaterThanOrEqual(5);
@@ -188,16 +201,101 @@ test.describe('the live price (BL64)', () => {
     await page.clock.fastForward(1_100);
     feed.tick('100050.00');                                           // +0.05%
     await page.clock.runFor(600);
-    await expect(chart(page).getByText('$100,050.00', { exact: true })).toBeVisible();
+    await expect(chart(page).getByText('$100,050', { exact: true })).toBeVisible();
     expect(await saved(page), 'SAVED PRICE under 0.1%: unchanged').toBe(100_000);
     await page.clock.fastForward(1_100);
     feed.tick('100200.00');                                           // +0.2%, the slow snapshot not yet due
     await page.clock.runFor(600);
-    await expect(chart(page).getByText('$100,200.00', { exact: true }), 'SAVED PRICE on screen at once').toBeVisible();
+    await expect(chart(page).getByText('$100,200', { exact: true }), 'SAVED PRICE on screen at once').toBeVisible();
     expect(await saved(page), 'SAVED PRICE not on the tick').toBe(100_000);
     await page.clock.fastForward(9_000);
     feed.tick('100200.00');                                           // the next slow snapshot
     await expect.poll(() => saved(page), { message: 'SAVED PRICE a 0.1% move, at the snapshot' }).toBe(100_200);
+  });
+
+  test('⭐ LIVE FIGURES — live mode: the Journal\'s Safety card and the Dashboard\'s gauges ride the live price, as the Engine\'s figures do, before the saved price moves (BL72)', async ({ page }) => {
+    // The owner's look of 2026-12-09: "the dashboard and journal's LTV and usage % does not seem to adjust in real-time like
+    // it does for the engine page's LTV/buffer %s". Invented round figures: $50,000 owed on 1 ₿ at Coinbase — 50.0% at
+    // $100,000, its liquidation price $50,000 ÷ 0.86 = $58,139.53, a 41.86% buffer; at $100,200, 49.9% and 41.97% (floored).
+    // And Strike's line bound by its collateral: 0.5 ₿ at a $30,000 line, $10,000 drawn — its limit 0.5 × price × 50%, so
+    // $15,000.00 available at $100,000, $15,050.00 at $100,200, on the card and on Daily's trio alike.
+    // Mutations: the card's or the gauges' figures on the saved price (v1.1) → red; the Dashboard's trusted path on its
+    // inputs' saved price (this piece's first cut) → red; Daily's trio on the saved price (v1.0 — Claude Code's lead 1) → red
+    await page.clock.install();                                       // the slow snapshot only when told: the saved price stays
+    const feed = await open(page, { seed: seedLoan('live') });
+    await expect(page.getByText('50.0% LTV', { exact: true }), 'LIVE FIGURES premise: the card at the REST price').toBeVisible();
+    await expect(page.getByText(/41\.86% buffer/).first(), 'LIVE FIGURES premise: its buffer').toBeVisible();
+    await expect(page.getByText(/· \$15,000\.00 available$/), 'LIVE FIGURES premise: the card\'s Strike line').toBeVisible();
+    await expect(page.getByText('$15,000.00', { exact: true }), 'LIVE FIGURES premise: Daily\'s trio, the same').toBeVisible();
+    await expect.poll(() => feed.sockets.length).toBe(1);
+    await page.clock.fastForward(1_100);
+    feed.tick('100200.00');                                           // +0.2%: saved only at the next slow snapshot
+    await page.clock.runFor(600);
+    await expect(page.getByText('49.9% LTV', { exact: true }), 'LIVE FIGURES the card\'s level, at the live price').toBeVisible();
+    await expect(page.getByText(/41\.97% buffer/).first(), 'LIVE FIGURES the card\'s buffer, at the live price').toBeVisible();
+    await expect(page.getByText(/· \$15,050\.00 available$/), 'LIVE FIGURES the card\'s Strike line, at the live price').toBeVisible();
+    await expect(page.getByText('$15,050.00', { exact: true }), 'LIVE FIGURES Daily\'s trio, at the same price: the two agree').toBeVisible();
+    expect(await saved(page), 'LIVE FIGURES premise: the saved price has not moved').toBe(100_000);
+    // the Dashboard's gauge: the same price
+    await page.locator('[data-owner-header]').getByLabel('Dashboard', { exact: true }).click();
+    await expect(page.getByLabel('Coinbase LTV 49.9%', { exact: true }), 'LIVE FIGURES the Dashboard\'s gauge, at the live price').toBeVisible();
+    await page.clock.fastForward(1_100);
+    feed.tick('100000.00');
+    await page.clock.runFor(600);
+    await expect(page.getByLabel('Coinbase LTV 50%', { exact: true }), 'LIVE FIGURES …and back with it').toBeVisible();
+    expect(await saved(page), 'LIVE FIGURES premise: still the saved price').toBe(100_000);
+  });
+
+  test('⭐ LIVE FIGURES — manual mode: a typed price stands on the card and the gauges, whatever the feed says (BL72)', async ({ page }) => {
+    // Mutation: the hook blind to manual mode (it hears the feed and calls its price live) → red. The rule's own manual
+    // branch dropped is NOT red here: the hook hears no price in manual mode, so the rule never sees one (shownPrice.test
+    // SHOWN PRICE holds that branch)
+    const feed = await open(page, { seed: seedLoan('manual') });
+    await expect(page.getByText('50.0% LTV', { exact: true }), 'LIVE FIGURES manual premise: the card at the typed price').toBeVisible();
+    await expect.poll(() => feed.sockets.length).toBe(1);
+    await page.waitForTimeout(1_100);
+    feed.tick('100200.00');
+    await expect(chart(page).getByText('$100,200', { exact: true }), 'LIVE FIGURES manual premise: the chart heard it').toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(page.getByText('50.0% LTV', { exact: true }), 'LIVE FIGURES manual: the card stands').toBeVisible();
+    await expect(page.getByText('$15,000.00', { exact: true }), 'LIVE FIGURES manual: Daily\'s trio stands').toBeVisible();
+    await page.locator('[data-owner-header]').getByLabel('Dashboard', { exact: true }).click();
+    await expect(page.getByLabel('Coinbase LTV 50%', { exact: true }), 'LIVE FIGURES manual: the gauge stands').toBeVisible();
+  });
+
+  test('⭐ FIGURES FRAME — live mode: a price re-renders the figures that read it and the chart — the Safety card once a price, the Dashboard\'s figures once a price — never the screen, the header or the frame (BL72)', async ({ page }) => {
+    // mutations: the Dashboard's screen reading the price (its header, greeting and chart re-drawn each second) → red; the
+    // card re-rendered by more than its price (the headline's count) → red; Daily reading the price for its trio → red
+    const feed = await open(page, { seed: seedLoan('live'), counter: true });
+    await expect(chart(page).getByText('$100,000', { exact: true })).toBeVisible();
+    await expect.poll(() => feed.sockets.length).toBe(1);
+    await page.waitForTimeout(1_500);
+    const count = async (): Promise<Record<string, number>> => page.evaluate(() => (window as unknown as { __renders: Record<string, number> }).__renders);
+    const reset = (): Promise<void> => page.evaluate(() => { (window as unknown as { __renders: Record<string, number> }).__renders = {}; });
+    const five = async (from: number): Promise<void> => {
+      for (let i = 1; i <= 5; i++) { feed.tick(String(from + i * 150)); await page.waitForTimeout(1_200); }
+    };
+    // the Journal
+    for (const n of ['AppShell', 'DailyModeView', 'SafetyDashboard', 'TrioAvailCredit', 'PriceChart']) expect((await count())[n] ?? 0, `FIGURES FRAME the counter sees ${n}`).toBeGreaterThan(0);
+    await reset();
+    await five(100_000);
+    let r = await count();
+    expect(r.SafetyDashboard ?? 0, 'FIGURES FRAME the card, on each price').toBeGreaterThanOrEqual(5);
+    expect(r.SafetyDashboard ?? 0, 'FIGURES FRAME the card, once a price — never once a frame of the count').toBeLessThanOrEqual(7);
+    expect(r.TrioAvailCredit ?? 0, 'FIGURES FRAME Daily\'s trio figure, once a price').toBeGreaterThanOrEqual(5);
+    expect(r.TrioAvailCredit ?? 0, 'FIGURES FRAME …once a price').toBeLessThanOrEqual(7);
+    expect([r.AppShell ?? 0, r.DailyModeView ?? 0], 'FIGURES FRAME never the frame, never the screen').toEqual([0, 0]);
+    // the Dashboard
+    await page.locator('[data-owner-header]').getByLabel('Dashboard', { exact: true }).click();
+    await expect(page.getByLabel(/^Coinbase LTV /)).toBeVisible();
+    await page.waitForTimeout(1_500);
+    for (const n of ['ViewerHomeView', 'HomeFigures', 'OwnerHeader']) expect((await count())[n] ?? 0, `FIGURES FRAME the counter sees ${n}`).toBeGreaterThan(0);
+    await reset();
+    await five(100_750);
+    r = await count();
+    expect(r.HomeFigures ?? 0, 'FIGURES FRAME the Dashboard\'s figures, on each price').toBeGreaterThanOrEqual(5);
+    expect(r.HomeFigures ?? 0, 'FIGURES FRAME …once a price').toBeLessThanOrEqual(7);
+    expect([r.ViewerHomeView ?? 0, r.OwnerHeader ?? 0, r.AppShell ?? 0], 'FIGURES FRAME never the screen, its header or the frame').toEqual([0, 0, 0]);
   });
 
   test('⭐ CONSOLE CLOCK — the Emergency Console ages the saved price on its own clock: with no price coming, its stale banner comes (v1.1)', async ({ page }) => {
@@ -240,7 +338,7 @@ test.describe('the live price (BL64)', () => {
     let frames = 0;
     page.on('websocket', (ws) => { if (/coinbase/.test(ws.url())) ws.on('framereceived', () => { frames++; }); });
     await open(page, { feed: false, spot: '95000.00' });
-    await expect(chart(page).getByText('$95,000.00', { exact: true }), 'NO REAL FEED the REST price').toBeVisible();
+    await expect(chart(page).getByText('$95,000', { exact: true }), 'NO REAL FEED the REST price').toBeVisible();
     await page.waitForTimeout(3_000);
     expect(frames, 'NO REAL FEED no frame from Coinbase').toBe(0);
   });

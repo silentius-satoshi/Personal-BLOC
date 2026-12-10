@@ -10,13 +10,15 @@ import { onScreenNow } from '../../lib/onScreen';
 import { MAT } from '../Engine/enginePalette';
 import { tapeOf } from '../Engine/engineScene';
 import { drawStrip, hearStrip, newStripMotion, type StripTones } from './liveStripDraw';
-import { LIVE_OPENS_ON, STRIP_H, otherWindow, stripAria, type LiveWindow } from './liveStripView';
+import { LIVE_OPENS_ON, STRIP_H, otherWindow, stripAria, type LiveWindow, type StripTone } from './liveStripView';
 import styles from './LiveStrip.module.css';
 
 /**
  * The price chart's LIVE strip (BL65) — the canvas: the frame loop and the hand. It draws the Engine's tape
- * (`liveStripDraw` → `Engine/tapeDraw`) from the last hour's one-minute closes (`useBtcHistory('1H')`, the chart's own 1H)
- * and the live price, and keeps only motion between frames, never saved. It reads no store: the market's price alone.
+ * (`liveStripDraw` → `Engine/tapeDraw`, in its plain look — BL72) from the last hour's one-minute closes
+ * (`useBtcHistory('1H')`, the chart's own 1H) and the live price, its line in the colour of the headline's change
+ * (`tone`, handed in by the chart), and keeps only motion between frames, never saved. It reads no store: the market's
+ * price alone.
  *
  * The per-second channel (BL64) is held only while the strip is on screen (`useLivePrice({ perSecond: onScreen })`): off
  * screen, or with another range chosen (the strip is gone), the feed goes back to its 5-second batch. On screen is the
@@ -36,8 +38,8 @@ function readTones(el: Element): StripTones {
   const cs = getComputedStyle(el);
   const v = (n: string): string => cs.getPropertyValue(n).trim() || MAT.muted;   // never shown: every token is set
   return {
-    btc: v('--btc'), green: v('--green'), red: v('--red'), card: v('--bg-card'), border: v('--border'), text: v('--text-primary'),
-    font: cs.fontFamily || 'sans-serif',
+    green: v('--green'), red: v('--red'), muted: v('--text-muted'), card: v('--bg-card'), border: v('--border'),
+    text: v('--text-primary'), font: cs.fontFamily || 'sans-serif',
   };
 }
 
@@ -45,7 +47,7 @@ function readTones(el: Element): StripTones {
  *  pinned readout away. */
 interface Press { id: number; x0: number; y0: number; finger: boolean; moved: boolean; reading: boolean; tookRead: boolean }
 
-function LiveStripCanvas({ money }: { money: (n: number) => string }) {
+function LiveStripCanvas({ money, tone }: { money: (n: number) => string; tone: StripTone }) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [windowMin, setWindowMin] = useState<LiveWindow>(LIVE_OPENS_ON);
@@ -68,12 +70,12 @@ function LiveStripCanvas({ money }: { money: (n: number) => string }) {
   const press = useRef<Press | null>(null);
   const lastPress = useRef<Press | null>(null);
   const frame = useRef(0);
-  const facts = useRef({ points, windowMin, money, width, failed });
-  facts.current = { points, windowMin, money, width, failed };
+  const facts = useRef({ points, windowMin, money, width, failed, tone });
+  facts.current = { points, windowMin, money, width, failed, tone };
 
   const draw = useCallback((ts: number) => {
     const cv = canvasRef.current;
-    const { points: p, windowMin: w, money: usd, width: W, failed: none } = facts.current;
+    const { points: p, windowMin: w, money: usd, width: W, failed: none, tone: tn } = facts.current;
     if (cv === null || !(W > 0)) return;
     const ctx = cv.getContext('2d');
     if (ctx === null) return;
@@ -86,7 +88,7 @@ function LiveStripCanvas({ money }: { money: (n: number) => string }) {
     }
     const out = drawStrip(ctx, motion.current, tones.current, {
       ts, now: Date.now(), dpr, reduce: reducedMotion, W, H: STRIP_H, closes: p.closes, live: p.live, failed: none, windowMin: w,
-      money: usd,
+      money: usd, tone: tn,
     });
     // what the frame drew, for a test to read: never state
     if (cv.dataset.read !== out.read) cv.dataset.read = out.read;
@@ -136,10 +138,10 @@ function LiveStripCanvas({ money }: { money: (n: number) => string }) {
     if (!onScreen) hearStrip(motion.current, points.live, false);
   }, [points, onScreen]);
 
-  // Under reduced motion (or hidden), each new price, history or window is drawn once …
+  // Under reduced motion (or hidden), each new price, history, window or colour is drawn once …
   useEffect(() => {
     if (!visible || reducedMotion) still();
-  }, [points, windowMin, width, failed, visible, reducedMotion, still]);
+  }, [points, windowMin, width, failed, tone, visible, reducedMotion, still]);
   // … and a slow clock keeps the tape on the time while no price comes.
   useEffect(() => {
     if (!reducedMotion || !visible || !onScreen) return;

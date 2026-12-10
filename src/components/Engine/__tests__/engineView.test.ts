@@ -8,7 +8,7 @@ import { fmtUSD } from '../../../utils/format';
 import { engineScene, type EngineFacts } from '../engineScene';
 import {
   LEVEL_WORD, MONTH_TITLE, PART_NAMES, PART_ORDER, PLATE_ASSET, PLATE_DAY, PLATE_LABEL, PLATE_SOURCE, TAPE_READ_NOTE, TRIED_NOTE,
-  atSupportNote, atSupportText, btc2, btcText, bufferPctText, engineAria, engineStatus, FIT_FLOOR_PX, fitFontLoop, fitFontPx, FOOT_PX, FOOT_SMALL_PX, liqFooter, liqFooterFit, liqFooters, liqShift, partCard,
+  atSupportNote, atSupportText, btc2, btcText, bufferPctText, engineAria, engineStatus, FIT_FLOOR_PX, fitFontLoop, fitFontPx, FOOT_PX, FOOT_SMALL_PX, liqFooter, liqFooterFit, liqFooterStack, FOOT_STACK_MAX_W, liqFooters, liqShift, partCard,
   monthInLabel, monthOf, monthStroke, plateView, platePill, readoutPrice, readoutTime, sparkPoints, statusText, tapePriceText, tapeTitle,
   tickDelta, turnDate, usdK,
 } from '../engineView';
@@ -194,47 +194,78 @@ describe('⭐ the canvas\'s words — the prototype\'s', () => {
       .toEqual(['Last 30 min', 'Price · last 30 minutes', 'Price']);
     expect([400, 250, 160, 120].map((w) => liqFooter(w, '$58,140', '41.86%')), 'TAPE WORDS the foot').toEqual([
       'Liquidation price $58,140 · 41.86% below ↓', 'Liquidation $58,140 · 41.86% below ↓', '$58,140 · 41.86% below ↓', '$58,140 ↓']);
-    // the foot as drawn (BL71 v1.1): the wording the width names — at its 11 px, or a step smaller (10) where it is
-    // wider than its room — or the next shorter one that fits the same way; the price alone always may. Two decimals
-    // made each wording a figure longer; at the narrow end of a width's band it no longer fitted, and the tape's clip cut
-    // its first letters (a 393 px phone: "$58,140 · 41.86% below ↓" at its "$").
+    // the foot as drawn. Wider than FOOT_STACK_MAX_W (BL71 v1.1): the wording the width names — at its 11 px, or a step
+    // smaller (10) where it is wider than its room — or the next shorter one that fits the same way; the price alone always
+    // may. Two decimals made each wording a figure longer; at the narrow end of a width's band it no longer fitted, and the
+    // tape's clip cut its first letters (a 393 px phone: "$58,140 · 41.86% below ↓" at its "$").
     // Mutation: the width's wording whatever its room (v1.0) → red; no smaller step → red
     const six = (w: string, px: number): number => w.length * 6 * px / 11;   // 6 px a letter at 11 px: 252, 216, 144, 54
     const all = liqFooters('$58,140', '41.86%');
     expect(all, 'FOOT FIT the four wordings, longest first').toEqual([400, 250, 160, 120].map((w) => liqFooter(w, '$58,140', '41.86%')));
     expect(all.map((w) => six(w, 11)), 'FOOT FIT premise: their widths').toEqual([252, 216, 144, 54]);
-    expect([FOOT_PX, FOOT_SMALL_PX], 'FOOT FIT its type, and one step smaller').toEqual([11, 10]);
-    const fit = (tapeW: number, room: number, buf = '41.86%', by = six): [number, number] => {
+    expect([FOOT_PX, FOOT_SMALL_PX, FOOT_STACK_MAX_W], 'FOOT FIT its type, one step smaller, and the widest tape that stacks').toEqual([11, 10, 190]);
+    const one = (tapeW: number, room: number, buf = '41.86%', by = six): [number, number] => {
       const f = liqFooterFit(tapeW, '$58,140', buf, room, by);
-      return [liqFooters('$58,140', buf).indexOf(f.text), f.px];
+      return [f.lines.length === 1 ? liqFooters('$58,140', buf).indexOf(f.lines[0]) : -1, f.px];
     };
-    expect([fit(400, 252), fit(250, 216), fit(160, 144), fit(120, 54)], 'FOOT FIT room enough: the width\'s own, at its size').toEqual([[0, 11], [1, 11], [2, 11], [3, 11]]);
-    expect([fit(400, 251), fit(400, 230), fit(250, 197), fit(160, 131)], 'FOOT FIT a little short: the same words, a step smaller').toEqual([[0, 10], [0, 10], [1, 10], [2, 10]]);
-    expect([fit(400, 229), fit(250, 196), fit(160, 130)], 'FOOT FIT too short for the smaller step: the next wording, at its size').toEqual([[1, 11], [2, 11], [3, 11]]);
-    expect([fit(400, 200), fit(400, 100), fit(250, 100)], 'FOOT FIT …or the first one down that fits').toEqual([[1, 10], [3, 11], [3, 11]]);
-    expect([fit(400, 0), fit(120, 0)], 'FOOT FIT the price alone always may').toEqual([[3, 11], [3, 11]]);
-    expect([fit(250, 999), fit(160, 999), fit(120, 999)], 'FOOT FIT never longer than its width names').toEqual([[1, 11], [2, 11], [3, 11]]);
-    // measured with steady digits: where a "1" is narrow, "41.11%" (132 px here) and "40.00%" (141) fit alike — the
-    // words must not change from one live price to the next. Mutation: measured as shown → red (the first at 11, the second at 10)
+    expect([one(400, 252), one(250, 216)], 'FOOT FIT room enough: the width\'s own, at its size').toEqual([[0, 11], [1, 11]]);
+    expect([one(400, 251), one(400, 230), one(250, 197)], 'FOOT FIT a little short: the same words, a step smaller').toEqual([[0, 10], [0, 10], [1, 10]]);
+    expect([one(400, 229), one(250, 196)], 'FOOT FIT too short for the smaller step: the next wording, at its size').toEqual([[1, 11], [2, 11]]);
+    expect([one(400, 200), one(400, 100), one(250, 100)], 'FOOT FIT …or the first one down that fits').toEqual([[1, 10], [3, 11], [3, 11]]);
+    expect([one(400, 0), one(191, 0)], 'FOOT FIT the price alone always may').toEqual([[3, 11], [3, 11]]);
+    expect([one(250, 999), one(191, 999)], 'FOOT FIT never longer than its width names').toEqual([[1, 11], [1, 11]]);
+    // …and on a phone's tape — FOOT_STACK_MAX_W or narrower — three lines (BL72, the owner's look of 2026-12-09: "for
+    // phone, i'd need more context than just '$n ↓'"): "Liq price:", the price, "Buffer: …", at 11 px or a step smaller;
+    // where even that doesn't fit, the price alone. Mutations: one line on a phone (v1.1) → red; the stack at a size its
+    // widest line doesn't fit → red
+    const stack = liqFooterStack('$58,140', '41.86%');
+    expect(stack, 'FOOT STACK his words, the price between').toEqual(['Liq price:', '$58,140 ↓', 'Buffer: 41.86%']);
+    expect(stack.map((w) => six(w, 11)), 'FOOT STACK premise: their widths at 11 px').toEqual([60, 54, 84]);
+    const st = (tapeW: number, room: number, buf = '41.86%', by = six): [number, number] => {
+      const f = liqFooterFit(tapeW, '$58,140', buf, room, by);
+      expect(f.lines.length === 1 ? f.lines : f.lines.slice(1, 2), `FOOT STACK ${tapeW}/${room}: the price is always there`).toEqual(['$58,140 ↓']);
+      return [f.lines.length, f.px];
+    };
+    expect([st(190, 84), st(120, 84), st(100, 999)], 'FOOT STACK room for its widest line: three lines at 11 px').toEqual([[3, 11], [3, 11], [3, 11]]);
+    expect([st(160, 83), st(160, 77)], 'FOOT STACK a little short: three lines a step smaller').toEqual([[3, 10], [3, 10]]);
+    expect([st(160, 76), st(98, 0)], 'FOOT STACK too short even then: the price alone').toEqual([[1, 11], [1, 11]]);
+    // measured with steady digits: where a "1" is narrow, "41.11%" and "40.00%" fit alike — the words and their size must
+    // not change from one live price to the next. Mutation: measured as shown → red (one line at 11, the other at 10)
     const own = (w: string, px: number): number => [...w].reduce((n, c) => n + (c === '1' ? 3 : 6), 0) * px / 11;
     expect([own(liqFooters('$58,140', '41.11%')[2], 11), own(liqFooters('$58,140', '40.00%')[2], 11)], 'FOOT FIT premise: digits of their own widths').toEqual([132, 141]);
-    expect([fit(160, 135, '41.11%', own), fit(160, 135, '40.00%', own)], 'FOOT FIT the same words and size whichever digits show').toEqual([[2, 10], [2, 10]]);
-    // every width and room: what is drawn fits, or is the price alone; and it is the first that fits, from the width's own
+    expect([one(250, 135, '41.11%', own), one(250, 135, '40.00%', own)], 'FOOT FIT the same words and size whichever digits show').toEqual([[2, 10], [2, 10]]);
+    expect([own('Buffer: 41.11%', 11), own('Buffer: 40.00%', 11)], 'FOOT STACK premise: digits of their own widths').toEqual([75, 84]);
+    expect([st(160, 80, '41.11%', own), st(160, 80, '40.00%', own)], 'FOOT STACK the same lines and size whichever digits show').toEqual([[3, 10], [3, 10]]);
+    // every width and room: what is drawn fits, or is the price alone; wider than a phone's, it is the first one-liner that
+    // fits from the width's own; a phone's, the three lines at the larger size that fits
     let stepped = 0;
     let smaller = 0;
+    let stacked11 = 0;
+    let stacked10 = 0;
     for (let tapeW = 100; tapeW <= 420; tapeW += 3) {
       for (let room = 0; room <= 420; room += 7) {
+        const f = liqFooterFit(tapeW, '$58,140', '41.86%', room, six);
+        const fits = f.lines.every((l) => six(l, f.px) <= room);
+        const alone = f.lines.length === 1 && f.lines[0] === all[3];
+        expect(fits || alone, `FOOT FIT ${tapeW}/${room}: fits, or the price alone`).toBe(true);
+        if (tapeW <= FOOT_STACK_MAX_W) {
+          expect(f.lines.length === 3 || alone, `FOOT STACK ${tapeW}/${room}: three lines or the price alone`).toBe(true);
+          const at11 = stack.every((l) => six(l, 11) <= room);
+          const at10 = stack.every((l) => six(l, 10) <= room);
+          expect([f.lines.length, f.px], `FOOT STACK ${tapeW}/${room}: the larger size that fits`).toEqual(at11 ? [3, 11] : at10 ? [3, 10] : [1, 11]);
+          if (f.lines.length === 3) { if (f.px === 11) stacked11++; else stacked10++; }
+          continue;
+        }
         const from = all.indexOf(liqFooter(tapeW, '$58,140', '41.86%'));
-        const [got, px] = fit(tapeW, room);
+        const [got, px] = one(tapeW, room);
         if (got !== from) stepped++;
         if (px === 10) smaller++;
-        expect(got === 3 || six(all[got], px) <= room, `FOOT FIT ${tapeW}/${room}: fits, or the price alone`).toBe(true);
         const before: [number, number][] = [];
         for (let k = from; k <= got && k < 3; k++) for (const q of [11, 10]) if (k < got || q > px) before.push([k, q]);
         expect(got >= from && before.every(([k, q]) => six(all[k], q) > room), `FOOT FIT ${tapeW}/${room}: the first that fits, from the width's own`).toBe(true);
       }
     }
-    expect([stepped > 500, smaller > 100], 'FOOT FIT premise: the sweep reaches wordings that stepped down, and ones a step smaller').toEqual([true, true]);
+    expect([stepped > 300, smaller > 60, stacked11 > 100, stacked10 > 0], 'FOOT FIT premise: the sweep reaches one-liners that stepped down and ones a step smaller, and stacks at both sizes').toEqual([true, true, true, true]);
     expect([tickDelta(21), tickDelta(-7), tickDelta(1234.4)], 'TAPE WORDS a tick').toEqual(['+$21', '−$7', '+$1,234']);
     expect([liqShift(-1240), liqShift(15_000)], 'TAPE WORDS a shift').toEqual(['▼ $1,240', '▲ $15.0K']);
     // the tape's dollars, the app's one format — never the drawing's own (v1.4)

@@ -212,11 +212,13 @@ describe('⭐ GOAL — BL14: the owner\'s goal reaches every run, and every scre
     expect(hook, 'GOAL tile — the plan\'s Coinbase coins').toMatch(/const cbBtc = useStore\(\(st\) => planCbCollateralOf\(st\)\);/);
     expect(hook, 'GOAL tile — Strike through its derive').toMatch(/const strikeBtc = useStore\(\(st\) => st\.getCurrentBtcHeld\(\)\);/);
     expect(hook, 'GOAL tile — cold through its derive').toMatch(/const coldBtc = useStore\(\(st\) => st\.getCurrentColdBtc\(\)\);/);
-    expect(hook, 'GOAL tile — the live price').toMatch(/const price = useStore\(\(st\) => st\.btcPrice\);/);
+    // BL72 — the live price while the feed is live (the Engine's rule), else the saved one: the tile and Settings alike
+    expect(hook, 'GOAL tile — the live price').toMatch(/const price = useShownPrice\(\);/);
     // G2-A — trusted-only: on the safe path (no amounts) the reading is null, so the tile never draws there.
     expect(hook, 'GOAL tile — trusted-only, the figures').toMatch(/return safety\.mode === 'trusted' && f\s*\? netCoinsBtc\(\{ strikeBtc, cbBtc, coldBtc, strikeBalanceUsd: f\.strike\.balance, cbDebtUsd: f\.cb\.balance, price \}\)\s*: null;/);
     expect(hook, 'GOAL tile — the trusted figures').toMatch(/const f = safety\.figures;/);
     expect(VIEWER_HOME, 'GOAL tile — the screen\'s own safety reading').toMatch(/const netToday = useNetCoinsToday\(s\);/);
+    expect(VIEWER_HOME, 'GOAL tile — read where the figures are (BL72: HomeFigures)').toMatch(/function HomeFigures\([\s\S]*?const s = useViewerSafety\(previewSafeSnap\);[\s\S]*?const netToday = useNetCoinsToday\(s\);/);
     expect(VIEWER_HOME, 'GOAL tile — with a goal (goalTileView is null without one)').toMatch(/const goalView = goalTileView\(netToday, goal\);/);
     expect((VIEWER_HOME.match(/<GoalTile\b/g) ?? []).length, 'GOAL one tile').toBe(1);
     expect(VIEWER_HOME, 'GOAL tile renders from the gated view only').toMatch(/\{goalView && <GoalTile view=\{goalView\} \/>\}/);
@@ -325,10 +327,12 @@ describe('⭐ CARD — D-R2-2 / D-R2-8: the main screens read the plan, not the 
     expect(DAILY, "CENTS the review's NDP seed to the cent").toMatch(/ndpPrefill=\{planNdpEstimateUsd\(ndpBalance, blocApr\)\}/);
     expect(DAILY, "CENTS Daily's NDP check on the same balance").toMatch(/getNdpStatus\(ndpLastPaidDate, ndpBalance, blocApr\)\.status/);
     expect(DAILY, "CENTS Daily reads no whole-dollar NDP estimate").not.toMatch(/\.estimatedAmount/);
-    // The price chart: whole by default — the Dashboard, every viewer's home and the preview — and to the cent in the Safety card.
-    expect(SAFETY, "CENTS the Safety card's price chart").toMatch(/<PriceChart money=\{fmtUSDCents\} \/>/);
-    expect(PRICE_CHART, 'CENTS the price chart, whole by default (the Dashboard)').toMatch(/\{ money = fmtUSD \}/);
-    expect(VIEWER_HOME, "CENTS the Dashboard's chart stays whole").toMatch(/<PriceChart \/>/);
+    // The price chart: the market's price, whole dollars wherever it stands — the Dashboard, every viewer's home and the
+    // preview, and since BL72 the Safety card on THIS MONTH and Daily too (the owner's look of 2026-12-09: the Journal's
+    // price "to conform to the other btc price ticker"; to the cent from Run 2.1 until then). Moved on purpose.
+    expect(SAFETY, "CENTS the Safety card's price chart: whole, the market's price (BL72)").toMatch(/const priceSlot = <PriceChart \/>;/);
+    expect(PRICE_CHART, 'CENTS the price chart, whole by default').toMatch(/\{ money = fmtUSD, hero = false \}/);
+    expect(VIEWER_HOME, "CENTS the Dashboard's chart stays whole").toMatch(/<PriceChart hero \/>/);
     expect(SIMPLE, 'CENTS the month log opened from THIS MONTH').toMatch(/money=\{fmtUSDCents\}/);
     // Run 3 — the expenses prompt moved onto THIS MONTH with the Outlook gone: its words are planMonthView's, to the
     // cent, and its Update stores the average to the cent. THIS MONTH has no whole-dollar figure left.

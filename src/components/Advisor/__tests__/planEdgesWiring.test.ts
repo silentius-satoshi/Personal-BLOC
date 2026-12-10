@@ -211,7 +211,9 @@ describe('⭐ COLOUR — today\'s Coinbase LTV wears Safety\'s colour on the Adv
 describe('⭐ SAFETY / VIEWER — the at-support reading reaches every Safety surface', () => {
   it('⭐ SAFETY — the owner\'s card: today\'s support, the reading on the bar\'s inputs, the line under the cushion, the verdict', () => {
     expect(SAFETY, 'SAFETY today\'s support').toMatch(/const support = useMemo\(\(\) => supportToday\(todayISO\), \[todayISO\]\);/);
-    expect(SAFETY, 'SAFETY one input set').toMatch(/const view = deriveSafetyView\(\{ \.\.\.useStore\(useShallow\(selectSafetyViewInputs\)\), supportToday: support \}\);/);
+    // BL72 — one input set, at the price the card's figures are drawn at (the Engine's rule: the live price while live)
+    expect(SAFETY, 'SAFETY one input set').toMatch(/const view = deriveSafetyView\(\{ \.\.\.useStore\(useShallow\(selectSafetyViewInputs\)\), btcPrice, supportToday: support \}\);/);
+    expect(SAFETY, 'SAFETY its price, the shown one').toMatch(/const btcPrice\s+= useShownPrice\(\);/);
     expect(SAFETY, 'SAFETY the line, to the cent').toMatch(/\{cbAtSupport && \([\s\S]*?\{ownerAtSupportLine\(cbAtSupport, moveBringsCbWithin\)\}/);
     // D-R4-1 — the screen's own run says when this month's move is the fix: THIS MONTH and Daily pass it.
     for (const [name, src] of Object.entries({ SIMPLE: read('components/SimpleMode/SimpleModeView.tsx'), DAILY })) {
@@ -222,7 +224,7 @@ describe('⭐ SAFETY / VIEWER — the at-support reading reaches every Safety su
   });
   it('⭐ VIEWER — the viewer\'s home and the safe snapshot', () => {
     expect(VIEWER_HOME, 'VIEWER today\'s support on the trusted path')
-      .toMatch(/computeViewerSafety\(safeSnap, livePrice, \{ \.\.\.inputs, supportToday: supportToday\(todayLocalISO\(\)\) \}\);/);
+      .toMatch(/computeViewerSafety\(safeSnap, livePrice, \{ \.\.\.inputs, btcPrice: livePrice, supportToday: supportToday\(todayLocalISO\(\)\) \}\);/);
     expect(VIEWER_HOME, 'VIEWER under the gauge').toMatch(/const cbAtSupportSub = s\.cbAtSupport \? `\\n\$\{cbAtSupportLine\(s\.cbAtSupport\)\}` : '';/);
     expect(PAYLOADS, 'VIEWER the snapshot reads today\'s support')
       .toMatch(/const view = deriveSafetyView\(\{ \.\.\.selectSafetyViewInputs\(s\), supportToday: supportToday\(todayLocalISO\(\)\) \}\);/);

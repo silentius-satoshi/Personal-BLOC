@@ -1483,7 +1483,8 @@ goes red.)
     `paydownState` 14 → 12, `paydownPeak` 10 → 4, `advisorPricePath` 12 → 4 (invariant 3 turned around: GONE),
     `monthlyLog` 25 → 17, `aprAnchors` 2 → 1.
   - e2e, `startup.spec.ts` (5, new): ⭐ E1 FONTS (the app's own woff2 files, ₿'s included, nothing from Google) · ⭐ F12
-    AT ONCE (a minute-old copy drawn at once while the request is held, then the live history, to the cent) · ⭐ F12 OLD
+    AT ONCE (a minute-old copy drawn at once while the request is held, then the live history, to the cent — whole
+    since BL72) · ⭐ F12 OLD
     (a copy 5:01 old drawn at once, muted, "as of …"; the live history removes the label) · ⭐ F2 GONE (~16 s of real
     time) · ⭐ F2 SWDEBUG. `eventSheet.spec.ts`'s AT-REST aborts the app's own font files (`APP_FONT_FILES`).
   - The planted bugs: MF1a/MF1b (the two ends of the marker) → F1 LANDS · MF1c → F1 ESCAPE · MF1d → F1 LATE · M5c (the
@@ -3211,6 +3212,52 @@ goes red.)
     41.86% below ↓", 145 px in a 151 px box; red with no smaller step) and SAME WORDS' title (it said "one
     decimal"); `e2e/engine.spec.ts` and `planOfRecord.spec.ts` SAFETY (the buffer's figures: 41.86%, 76.47%, 28.22%,
     35.40%).
+
+- **The look's four (BL72; 2026-12-09)** (spec `pbloc-spec-look-four-v1`; Standard; no store change; the owner's look at
+  the look's three — the live figures, the Engine tape's foot on a phone, the Dashboard's price, the strip's look, the
+  Journal's dollars; +1 unit file, +4 unit tests, +3 e2e; v1.1, from Claude Code's plan of v1.0: Daily's trio figure at
+  the shown price — no test added, three widened). Round figures: $50,000 on 1 ₿ at Coinbase at $100,000 — 50.0%, a
+  41.86% buffer; at a live $100,200, 49.9% and 41.97%; Strike's $30,000 line on 0.5 ₿ with $10,000 drawn, bound by its
+  collateral — $15,000.00 available at $100,000, $15,050.00 at $100,200.
+  - `lib/__tests__/shownPrice.test.ts` (new, 3): ⭐ SHOWN PRICE (the feed's state and the price by a table — live, stale
+    past 5 minutes, manual, off; the live price while live, else the saved one) · ⭐ ONE RULE (the Engine's feed and
+    price, the hook, the Safety card and the Dashboard's reading, net coins and bars read it; the hook asks no channel and
+    in manual mode hears no price and runs no minute clock; `useViewerSafety` hands the shown price in as its inputs' too — the
+    trusted path read its inputs' saved price in the first cut, and the browser's LIVE FIGURES saw "Coinbase LTV 50%" at
+    a live $100,200; v1.1: Daily's trio figure, `TrioAvailCredit`, at the shown price) · ⭐ FIGURES APART (the
+    Dashboard's screen reads no price; its figures are `HomeFigures`, handed the owner's mark as the screen reads it —
+    truthiness; v1.1: Daily reads no shown price and computes no available credit, its trio's figure its own component).
+  - `SimpleMode/__tests__/liveStrip.test.ts` ⭐ PLAIN (new: no dashed level, no box fill or border, no level or time
+    lines, nothing rounded; the price line stroked first and only the pen's ring after it; the fill 0.22 to none; the line
+    green up, red down, muted old, the faint grey stale; the waiting strip draws no box). Moved on purpose: the tones (no
+    `--btc`; `--text-muted`), PEN (the line's colour; no levels or times named), STRIP FINITE's premise (the waiting
+    words alone, 12 calls a frame), MARKET ONLY (the tokens; no bitcoin orange), LIVE FIRST (the strip told its tone),
+    ON SCREEN (a still frame on a change of colour).
+  - `Engine/__tests__/engineView.test.ts` TAPE WORDS' FOOT FIT → one line wider than `FOOT_STACK_MAX_W` (190), three on
+    a phone's tape — at 11 px, a step smaller, or the price alone; the same lines and size whichever digits show; the
+    sweep reaches both sizes of the stack. `engineDraw.test.ts` ⭐ FOOT (every canvas width from 300 to 760: three lines on
+    a phone's tape, each inside the box, the last over the times and the others above it; one line wider; the plot's
+    room 62 px under its lowest price with three lines, 50 with one — `tapePadBottom`).
+  - `priceChart.test.ts` ONE PRICE (the Dashboard's `.price.hero` 40px, no phone rule of its own; the Dashboard's chart
+    alone is `hero`); `btcCandlesCache.test.ts` F12 MONEY and `planRunWiring.test.ts` CENTS (the Safety card's chart in
+    whole dollars — moved on purpose); `planRunWiring.test.ts` GOAL (net coins at the shown price, read in `HomeFigures`);
+    `planEdgesWiring.test.ts` SAFETY and VIEWER (the card's one input set at the shown price; the viewer's reading too).
+  - `e2e/livePrice.spec.ts` ⭐ LIVE FIGURES ×2 (new: live mode, the clock installed so the saved price stays — a tick to
+    $100,200 moves the Journal's card to "49.9% LTV" and "41.97% buffer" and the Dashboard's gauge to "Coinbase LTV
+    49.9%", and back with the next; v1.1: the card's Strike line and Daily's trio both to "$15,050.00" — the two agree;
+    manual mode: the card, the trio and the gauge stand at the typed price) · ⭐ FIGURES FRAME (new: live mode, five prices
+    — the Safety card, Daily's trio figure (v1.1) and the Dashboard's figures re-render 5 to 7 times, the screen, its
+    header and the frame never). Moved on purpose: CHART, FRAME, SAVED PRICE, NO REAL FEED (whole dollars).
+    `e2e/liveChart.spec.ts`: LIVE OPENS and STILL count the line's colour, the page's green or red (`lineInk`; the orange
+    before); PRICE (the Dashboard's type at 40px, phone and computer; whole dollars on the Journal); READ, TICKS, AWAY,
+    NARROW, TICKS ONLY, FLASH ENDS (whole dollars); NARROW's comment (Apple's face is wider, measured on the Mac).
+    `e2e/startup.spec.ts` ⭐ F12 AT ONCE and ⭐ F12 OLD: the device's copy and the live history on Daily in whole dollars
+    ("$98,765", then "$99,000"; to the cent until then). Left as it is: `planOfRecord.spec.ts` RUN 2.1's scan of Daily
+    and THIS MONTH finds no whole-dollar figure because no price reaches that page's chart (the Coinbase hosts resolve
+    nowhere); a change that gives it one must leave the chart out of the scan — its headline is whole since BL72.
+    `e2e/engine.spec.ts` ⭐ FOOT (the foot's lines as the canvas drew them, at ten widths from 390 to 470: three at 11 px on
+    a phone's tape — the price between — on baselines 52, 39 and 26 px over the box's bottom, the red band 72 px; one line
+    with the buffer wider; every line inside the box).
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

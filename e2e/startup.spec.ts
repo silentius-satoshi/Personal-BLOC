@@ -50,17 +50,18 @@ test.describe('5e — start-up and offline', () => {
     expect(urls.some((u) => /ibm-plex-mono-latin-ext-700-normal[^/]*\.woff2/.test(u)), 'E1 FONTS ₿ from the app\'s own extended-Latin file').toBe(true);
   });
 
-  test('⭐ F12 AT ONCE — a minute-old copy is drawn at once, unlabeled; the live history replaces it, to the cent on Daily', async ({ page }) => {
+  test('⭐ F12 AT ONCE — a minute-old copy is drawn at once, unlabeled; the live history replaces it — in whole dollars on Daily (BL72; to the cent until then)', async ({ page }) => {
     await page.clock.setFixedTime(new Date(FIXED));
     await page.addInitScript(cacheSeed(FIXED - 60_000, 98_765.43));
     const release = await holdCandles(page, 99_000);
     await seedAndGoto(page);
-    await expect(page.getByText('$98,765.43', { exact: true }), 'AT ONCE the device\'s copy, before any answer').toBeVisible();
+    // the copy's $98,765.43, as the chart prints its price wherever it stands: whole (BL72)
+    await expect(page.getByText('$98,765', { exact: true }), 'AT ONCE the device\'s copy, before any answer').toBeVisible();
     await expect(page.getByText('loading…', { exact: true }), 'AT ONCE never "loading…"').toHaveCount(0);
     await expect(page.getByText(/^as of /), 'AT ONCE a minute old: no label').toHaveCount(0);
     release();
-    await expect(page.getByText('$99,000.00', { exact: true }), 'AT ONCE the live history, counted to').toBeVisible();
-    await expect(page.getByText('$98,765.43', { exact: true }), 'AT ONCE the copy replaced').toHaveCount(0);
+    await expect(page.getByText('$99,000', { exact: true }), 'AT ONCE the live history, counted to').toBeVisible();
+    await expect(page.getByText('$98,765', { exact: true }), 'AT ONCE the copy replaced').toHaveCount(0);
   });
 
   test('⭐ F12 OLD — a copy 5 minutes and 1 second old is drawn at once with its time; the live history replaces it, the label gone', async ({ page }) => {
@@ -68,12 +69,12 @@ test.describe('5e — start-up and offline', () => {
     await page.addInitScript(cacheSeed(FIXED - 5 * 60_000 - 1_000, 98_765.43));
     const release = await holdCandles(page, 99_000);
     await seedAndGoto(page);
-    await expect(page.getByText('$98,765.43', { exact: true }), 'OLD drawn at once').toBeVisible();
+    await expect(page.getByText('$98,765', { exact: true }), 'OLD drawn at once').toBeVisible();
     await expect(page.getByText(/^as of \d{1,2}:\d{2}\s[AP]M$/), 'OLD labeled with its time').toBeVisible();
     await expect(page.locator('[data-old="true"]'), 'OLD drawn muted').toHaveCount(1);
     await expect(page.getByText('loading…', { exact: true }), 'OLD never "loading…"').toHaveCount(0);
     release();
-    await expect(page.getByText('$99,000.00', { exact: true }), 'OLD the live history').toBeVisible();
+    await expect(page.getByText('$99,000', { exact: true }), 'OLD the live history').toBeVisible();
     await expect(page.getByText(/^as of /), 'OLD the label gone').toHaveCount(0);
     await expect(page.locator('[data-old="true"]'), 'OLD no longer muted').toHaveCount(0);
   });
