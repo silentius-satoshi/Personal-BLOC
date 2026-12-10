@@ -33,10 +33,13 @@ const base: SafetyViewInputs = {
   cbLiquidationPrice: 0,
 };
 
+// BL73 — these bands sit on the line-bound side (base: a $10,000 line on 1 ₿ at $100,000 — Strike would lend $50,000 on
+// it), where "% used" is the line's share; creditUsed.test.ts has the collateral-bound side.
 describe('deriveSafetyView — credit (capacity) bands', () => {
   it('green below 75% used', () => {
     const v = deriveSafetyView({ ...base, advisorActualBlocBalance: 7_000 });
-    expect(v.capacityUsed).toBeCloseTo(0.7);
+    expect(v.creditUsed).toBeCloseTo(0.7);
+    expect(v.lineUsed, 'PREMISE line-bound: the figure is the line\'s share').toBe(v.creditUsed);
     expect(v.creditLevel).toBe('safe');
   });
   it('amber at 75-90% used', () => {
@@ -51,10 +54,14 @@ describe('deriveSafetyView — credit (capacity) bands', () => {
     expect(deriveSafetyView({ ...base, advisorActualBlocBalance: CREDIT_WARN_USED * 10_000 }).creditLevel).toBe('watch');
     expect(deriveSafetyView({ ...base, advisorActualBlocBalance: CREDIT_ACT_USED * 10_000 }).creditLevel).toBe('act');
   });
-  it('creditLine 0 → capacityUsed 0, safe (guard)', () => {
+  it('creditLine 0 → the line\'s share 0 (guard); "% used" ∞ with a balance (the balance over a zero limit — BL73\'s R3), 0 with none', () => {
     const v = deriveSafetyView({ ...base, creditLine: 0, advisorActualBlocBalance: 5_000 });
-    expect(v.capacityUsed).toBe(0);
-    expect(v.creditLevel).toBe('safe');
+    expect(v.lineUsed).toBe(0);
+    expect(v.creditUsed).toBe(Number.POSITIVE_INFINITY);
+    expect(v.creditLevel).toBe('act');
+    const none = deriveSafetyView({ ...base, creditLine: 0, advisorActualBlocBalance: 0 });
+    expect(none.creditUsed).toBe(0);
+    expect(none.creditLevel).toBe('safe');
   });
 });
 
@@ -170,16 +177,23 @@ describe('selectSafetyViewInputs — the single store→inputs mapping', () => {
   });
 });
 
-describe('deriveViewerOverall — worst of the gauges shown (credit included)', () => {
+describe('deriveViewerOverall — worst of the gauges shown (credit included, amber at most)', () => {
   it('all safe → safe', () => {
     const v = deriveSafetyView({ ...base, advisorActualBlocBalance: 5_000 });
     expect(deriveViewerOverall(v, false)).toBe('safe');
   });
-  it('red credit alone drives overall to act (credit IS included)', () => {
+  it('red credit alone takes overall to watch — credit IS included, amber at most (BL73\'s call, R5)', () => {
+    // Was 'act' until BL73's call: "% used" against what Strike lends turns red in a deep fall before any liquidation
+    // risk, so "Action needed" stays for liquidation risk. Mutation: creditForOverall passing 'act' through → red
     const v = deriveSafetyView({ ...base, advisorActualBlocBalance: 9_800 }); // 0.98 used → act credit, safe strike
     expect(v.creditLevel).toBe('act');
     expect(v.strikeLevel).toBe('safe');
-    expect(deriveViewerOverall(v, false)).toBe('act');
+    expect(deriveViewerOverall(v, false)).toBe('watch');
+  });
+  it('amber credit alone still takes overall to watch (no red card under a green overall)', () => {
+    const v = deriveSafetyView({ ...base, advisorActualBlocBalance: 8_000 }); // 0.80 used → watch credit
+    expect(v.creditLevel).toBe('watch');
+    expect(deriveViewerOverall(v, false)).toBe('watch');
   });
   it('CB level ignored when !hasCbLoan even if cb inputs present', () => {
     const v = deriveSafetyView({ ...base, advisorActualBlocBalance: 5_000, cbCollateralBtc: 2, cbLoanBalance: 170_000 });
@@ -221,7 +235,8 @@ describe('Viewer V2 — scaleSafetyView (live price-scaling; exact between publi
     const v = scaleSafetyView(snap, 100_000);
     expect(v.strikeLtv).toBeCloseTo(0.50);
     expect(v.cbLtv).toBeCloseTo(0.50);
-    expect(v.capacityUsed).toBe(0.70);          // price-free
+    expect(v.capacityUsed).toBe(0.70);          // the line's share — price-free, passed through
+    expect(v.creditUsed).toBeCloseTo(1.0);      // BL73: 0.50 LTV ÷ 50% — the collateral binds at this price
     expect(v.crashLtv).toBeCloseTo(2.5);        // strikeLtv' × 5
   });
 
@@ -229,16 +244,20 @@ describe('Viewer V2 — scaleSafetyView (live price-scaling; exact between publi
     const v = scaleSafetyView(snap, 50_000);    // f = 100k/50k = 2
     expect(v.strikeLtv).toBeCloseTo(1.0);
     expect(v.cbLtv).toBeCloseTo(1.0);
-    expect(v.capacityUsed).toBe(0.70);          // unchanged
+    expect(v.capacityUsed).toBe(0.70);          // unchanged — the line's share
+    expect(v.creditUsed).toBeCloseTo(2.0);      // BL73: re-priced with the LTV (1.0 ÷ 50%)
+    expect(v.creditLevel).toBe('act');
     expect(v.strikeLevel).toBe('act');          // 1.0 >> 0.85×0.82
     expect(v.cbLevel).toBe('act');
-    expect(v.overall).toBe('act');
+    expect(v.overall).toBe('act');              // the LTVs' red — credit alone would be amber at most
   });
 
   it('price UP → LTVs shrink, strikeDropPct grows', () => {
     const v = scaleSafetyView(snap, 200_000);   // f = 0.5
     expect(v.strikeLtv).toBeCloseTo(0.25);
     expect(v.strikeDropPct).toBeCloseTo(1 - 0.25 / 0.85);   // ~0.706
+    expect(v.creditUsed).toBe(0.70);            // BL73: 0.25 ÷ 50% = 0.5 < 0.70 — the line binds again: its share
+    expect(v.creditLevel).toBe('safe');
   });
 
   it('livePrice 0 (offline / feed down) → factor 1 fallback = the at-snapshot levels', () => {

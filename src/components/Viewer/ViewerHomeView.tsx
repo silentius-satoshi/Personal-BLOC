@@ -263,7 +263,7 @@ function HomeFigures({ previewSafeSnap, preview, owner, lastSync }: {
       <div className={styles.cards}>
         <StatusCard
           label="Strike BLOC credit"
-          pct={s.capacityUsed * 100}
+          pct={s.creditUsed * 100}
           level={s.creditLevel}
           sub={creditSub}
         />

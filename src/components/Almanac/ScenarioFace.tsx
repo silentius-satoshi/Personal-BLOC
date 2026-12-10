@@ -28,9 +28,12 @@ interface Lever {
   prefix: string;
   decimals: number;
   cbOnly?: boolean;
+  /** R4 (BL73's run) — the lever's floor: the price starts at $1,000, as the app's own price field does (`ltvOf` reads a
+   *  $0 price as no LTV, so "Credit used" fell back to the line's share there; $1 read 4,000,000%). Others at 0. */
+  min?: number;
 }
 const LEVERS: Lever[] = [
-  { key: 'btcPrice',                 label: 'BTC price',         prefix: '$', decimals: 0 },
+  { key: 'btcPrice',                 label: 'BTC price',         prefix: '$', decimals: 0, min: 1_000 },
   { key: 'advisorActualBlocBalance', label: 'Strike debt',       prefix: '$', decimals: 0 },
   { key: 'currentBtcHeld',           label: 'Strike collateral', prefix: '₿', decimals: 5 },
   { key: 'creditLine',               label: 'Credit line',       prefix: '$', decimals: 0 },
@@ -65,7 +68,7 @@ export default function ScenarioFace() {
   const d = diffScenarios(currentInputs, hypo);
 
   const primaryRows: { label: string; dim: DimensionDiff }[] = [
-    { label: 'Credit used', dim: d.capacityUsed },
+    { label: 'Credit used', dim: d.creditUsed },
     { label: 'Strike LTV', dim: d.strikeLtv },
     ...(hasCbLoan ? [{ label: 'CB LTV', dim: d.cbLtv }] : []),
   ];
@@ -103,7 +106,7 @@ export default function ScenarioFace() {
         <div className={styles.drift}>
           Since pin: {drift.worsenedCount} of 3 worse
           <span className={styles.driftDeltas}>
-            Credit {fmtPpDelta(drift.capacityUsed.delta)} · Strike {fmtPpDelta(drift.strikeLtv.delta)}
+            Credit {fmtPpDelta(drift.creditUsed.delta)} · Strike {fmtPpDelta(drift.strikeLtv.delta)}
             {hasCbLoan && <> · CB {fmtPpDelta(drift.cbLtv.delta)}</>}
           </span>
         </div>
@@ -122,7 +125,7 @@ export default function ScenarioFace() {
               label={l.label}
               prefix={l.prefix}
               decimals={l.decimals}
-              min={0}
+              min={l.min ?? 0}
               value={overlay[l.key] ?? currentInputs[l.key]}
               onChange={(v) => setOverlay((o) => ({ ...o, [l.key]: v }))}
               save="live"

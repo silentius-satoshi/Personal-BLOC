@@ -524,7 +524,8 @@ caption distillation, and always-visible-vs-expansion placement moved. Renders i
 - **Each bar distilled to a clean glance:** name + headline value + status pill + bar + ONE caption +
   a compact affordance.
 - **Strike:** keeps its capacity⇄liquidation body-tap FLIP + the `edit` link. Header gains a grouped left
-  side (`.barHeaderLeft`: label + `.barValue` headline `"X% used"`/`"X.X% LTV"` + a `.badge` colored by
+  side (`.barHeaderLeft`: label + `.barValue` headline `"X% used"` — of what Strike lets you borrow now, BL73, through
+  `fmtLtvPct` (∞ with debt and no collateral) — /`"X.X% LTV"` + a `.badge` colored by
   `LEVEL_COLOR[strikeLevel]`, text Safe/Fair/Poor). The wordy header flip hint is replaced by a compact
   `⇄ liquidation`/`⇄ capacity` (`.flipHint`) sitting on the RIGHT of the cushion row; the per-view caption
   (`.ltvNow`) is unchanged. Strike edit box unchanged (no freshness clutter → nothing moved into it).
@@ -556,7 +557,8 @@ changed** (one read-only local added). Merges the loose stack into a single card
   link.
 - **Captions enriched (TEXT only):** Strike capacity → "X% of credit line used · avail $Y" (avail =
   `creditLine − advisorActualBlocBalance`, the matching remaining capacity — NOT the collateral-capped
-  `strikeAvailableCredit`); Strike liquidation → "X.X% LTV · liq Y% · 80% crash → Z%" where `crashLtv =
+  `strikeAvailableCredit`) — *history: avail has been `strikeAvailableCredit`'s since the avail-credit invariant, and
+  the share is of what Strike lends now since BL73 ("X% used", `creditUsedOf`)*; Strike liquidation → "X.X% LTV · liq Y% · 80% crash → Z%" where `crashLtv =
   computeStrikeLtv(advisorActualBlocBalance, currentBtcHeld, btcPrice * 0.2)` (the ONE new read-only
   value — feeds nothing else); CB → "$X above liq · Y% drop away" (short form; the full "…from $Z
   liquidation price" stays in the expansion's `cbDistance`). The now-dead `ltvGapToLiq` local was removed.

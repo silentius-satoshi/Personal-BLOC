@@ -20,7 +20,8 @@ V4, roles scaffolding = V5 — all out of scope). **READ-ONLY by construction** 
   (recomputes on price tick), calls `deriveSafetyView`/`deriveViewerOverall`. Header (brand + ⚙ →
   `onOpenSettings`) → greeting ("Good morning/afternoon/evening"; **no name in V1** — the
   `viewerDisplayName` capture is V3) → overall pill (level dot + copy "All positions safe / Worth
-  keeping an eye / Action needed" + "updated Nm ago" from `viewerLastSyncAt`) → 3 `<RadialGauge>`
+  keeping an eye / Action needed" + "updated Nm ago" from `viewerLastSyncAt`; the worst gauge's, credit counted amber at
+  most since BL73 — `creditForOverall`: room to borrow, not liquidation risk) → 3 `<RadialGauge>`
   cards (Strike credit / Strike LTV / Coinbase LTV, the CB card gated on `hasCbLoan`; each a gauge +
   Safe/Fair/Poor badge + a plain C-safe sub-line) → minimal bottom nav (Home + Settings). Local
   `LEVEL_COLOR` mirrors SafetyDashboard. Trusted-mode StatusCard subtext (`creditSub`/`strikeSubLine`/
@@ -133,7 +134,11 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
 - **Price-scaling eliminates v1's frozen-gauge tradeoff.** Between owner publishes balance/holdings are
   constant (owner actions republish); only price drifts, and LTV ∝ 1/price. `scaleSafetyView(SafeSnapshot,
   livePrice)` (pure, safetyView.ts, tested) = `f = snapPrice/livePrice`; `strikeLtv'/cbLtv' = ×f`;
-  `capacityUsed` unchanged (price-free); `crashLtv' = strikeLtv'×5`; re-`barLevel`s from the payload
+  `capacityUsed` unchanged (the line's share, price-free) and BL73's `creditUsed' = creditUsedOf(capacityUsed,
+  strikeLtv')` — the owner's "% used" at the live price, from the two ratios the snapshot carries (the wire unchanged:
+  the line's share is sealed, never the figure — a maximum can't be re-priced). A sealed LTV that is ∞ (a debt with no
+  collateral) crosses the relay as JSON `null`, read back as ∞ (BL73's run, R1 — read as 0 it showed a viewer "safe"
+  beside the owner's ∞, Strike's and Coinbase's gauges included); `crashLtv' = strikeLtv'×5`; re-`barLevel`s from the payload
   thresholds; `overall'`; `strikeDropPct = 1 − strikeLtv'/liqLtv`. **`livePrice` absent → factor 1 → the
   at-snapshot levels are the offline fallback.** (CB accrual drift between publishes is negligible for a
   gauge.) (Run 4, D9: `cbLtvAtSupport` passes unscaled — it is the snapshot day's reading — and `cbAtSupportLevel`
@@ -183,7 +188,9 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
   `previewTier`, simple mode only; § BL50). `ViewerPreview` itself is UNCHANGED
   (its banner + Safe/Trusted toggle stay — that is its job). `ViewerPreview` renders the
   REAL `ViewerHomeView` from the ACTUAL `buildViewerSnapshotPayload` — **safe mode injects a locally-built
-  `SafeSnapshot`** (`previewSafeSnapFromPayload`, mirrors viewerSync's construction incl. `hasCbLoan ?? false`)
+  `SafeSnapshot`** (`previewSafeSnapFromPayload`, mirrors viewerSync's construction incl. `hasCbLoan ?? false`, and,
+  since BL73's run (R1), reads the payload through JSON as the relay delivers it — ∞ as null — so the preview is the
+  wire's copy, not the builder's in-memory numbers)
   as `previewSafeSnap`; **trusted mode passes `null`** → the live-derive path (what a trusted viewer's hydrated
   store shows). The renamed `preview` prop hid the settings affordances and the bottom nav until BL50 (a lone
   no-op Home button was dead weight) — since BL50 it draws both as the viewer's device does, his Settings inert

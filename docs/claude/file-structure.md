@@ -399,20 +399,26 @@ src/
     emergencyModel.ts           # The Emergency Console's retained pure model (crash playbook Run 2) — clock-free, plain numbers (the VIEW pre-accrues cbDebt via accruedCbBalance). Holds ONLY the stage ladder (CB_LADDER 69/72/75/81, liq = CB_LLTV 0.86; classifyStage → stage / cbLtv / liqPrice / distancePct / bandPrices), STRIKE_MARGIN_CALL_LTV 0.70 (the engine's inputs, the faces and the crash playbook import it from here) and the two last-resort walls (wall3Sale · wall4External). EmergencyState = { cbDebt, cbCollateralBtc, price } — the Strike position lives in CrashPlaybookInput; the crash-day answer is crashPlaybook, via components/Tools/crashPlaybookView. Deleted in Run 2: the Phase-1 buy-and-pledge functions (firepower, drawToLtv, floorTable, direSwitch, surplus). Imports CB_LLTV (runCoinbaseLoan) + the zero-import ltvOf (./ltv); NO cycle/power-law imports (§7 hard wall). classifyStage's LTV goes through ltvOf — so Coinbase debt with ZERO collateral reads cbLtv ∞ / stage 'liquidated' (was a flattering 0 / 'normal'); no-debt-no-collateral stays 0 / 'normal'; EmergencyConsole renders it via fmtLtvPct. ⚠ NAMED FOLLOW-UP: the five open-coded `x > 0 ? a/b : 0` copies it named are GONE — AdvisorMain's in the plan of record's Run 4, runAdvisor's four in 5e (D5-A; see ltv.ts above); three it never named remain (`runBLOC.ts`, `runSmartBLOC_Living.ts`, `runMaxLeverage.ts`); still open: the zero-collateral CB reading is incoherent elsewhere on this model — distancePct = 1 (reads "100% above liquidation"), liqPrice and every bandPrice = $0
     safetyView.ts               # PURE single-source of the 3 safety dimensions for BOTH the owner's
                                 # SafetyDashboard AND the viewer home (dedup DONE — SafetyDashboard's inline
-                                # copy is GONE; the two can no longer drift). deriveSafetyView → {capacityUsed,
-                                # creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, + the CB
+                                # copy is GONE; the two can no longer drift). deriveSafetyView → {lineUsed
+                                # (drawn ÷ line, price-free — sealed in the safe copy as `capacityUsed`),
+                                # creditUsed (BL73: "% used" — creditUsedOf(lineUsed, strikeLtv), of what Strike
+                                # lets you borrow now; the gauges show it, creditLevel bands it; a safe viewer
+                                # re-prices it from the two ratios), creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, + the CB
                                 # display intermediates accruedBalance/cbLiqPrice/cbLiqFrac the dashboard
                                 # needs (additive — the viewer ignores them; hoisted with no-CB defaults
                                 # 0/0/CB_LLTV that never render)}; deriveViewerOverall = worst of the gauges
-                                # SHOWN incl. credit. selectSafetyViewInputs(s: StoreState) = the SINGLE
+                                # SHOWN incl. credit — amber at most since BL73 (creditForOverall: room to
+                                # borrow, not liquidation risk; the owner's call). scaleSafetyView reads a
+                                # sealed LTV's JSON null as ∞ (BL73's R1); previewSafeSnapFromPayload reads the
+                                # payload through JSON, as the relay delivers it. selectSafetyViewInputs(s: StoreState) = the SINGLE
                                 # store→inputs mapping (pure, type-only StoreState import → no cycle) shared
                                 # by BOTH consumers today + Viewer V2's safe-snapshot builder next.
                                 # reuses barLevel/worseLevel/cbMetrics/accruedCbBalance (cbMetrics),
                                 # computeStrikeLtv (strikeCredit), CB_LLTV (runCoinbaseLoan). credit risk
-                                # band CREDIT_WARN_USED 0.75 / CREDIT_ACT_USED 0.90 (the owner's capacity bar
-                                # is always-green — the returned creditLevel is deliberately IGNORED owner-
-                                # side; the viewer colors it. Owner `state` is credit-EXCLUDED, unlike
-                                # deriveViewerOverall). SafetyDashboard/ViewerHomeView subscribe the selector
+                                # band CREDIT_WARN_USED 0.75 / CREDIT_ACT_USED 0.90 (the Journal's capacity bar
+                                # is always-green — the returned creditLevel colors no bar there; the Dashboard's
+                                # credit gauge (the viewer home's, the owner's too) colors by it. Owner `state`
+                                # is credit-EXCLUDED, unlike deriveViewerOverall). SafetyDashboard/ViewerHomeView subscribe the selector
                                 # via useShallow (re-render only when a mapped value changes)
                                 # The plan of record's Run 4 — D7, Coinbase at support: SafetyViewInputs gains
                                 # cbLimitAtSupport (selectSafetyViewInputs sets planCbLimitOf(s), lib/planPolicy) and
@@ -443,7 +449,7 @@ src/
                                 # Balance/currentBtcHeld/creditLine/cbLoanBalance/cbCollateralBtc; absent = keep
                                 # base). applyOverlay (pure spread-substitution, present-but-undefined never
                                 # clobbers) + diffScenarios(a,b) → runs deriveSafetyView on BOTH → three
-                                # DimensionDiffs {from,to,delta,fromLevel,toLevel,worsened} for capacityUsed/
+                                # DimensionDiffs {from,to,delta,fromLevel,toLevel,worsened} for creditUsed (BL73)/
                                 # strikeLtv/cbLtv (levels come OFF the views, never re-banded; worsened via
                                 # worseLevel) + crashLtv/cbLiqFrac from/to pairs + overallFrom/To (deriveViewer
                                 # Overall) + worsenedCount 0–3 (CB counted only when base hasCbLoan). Imports
@@ -1304,6 +1310,8 @@ src/
                                 # bar, a you-are-here dot, the need's marks. LAYOUT ONLY and wordless — imports only its
                                 # CSS; the view hands it every label and the aria-label (fireWiring WORDLESS)
       OwnershipFace.tsx         # The Ownership face (default export) — the plan's engine run on the face's path, and
+                                # (BL73) its month's "Strike credit used" = creditUsedOf(the line's share, the row's
+                                # strikeLtv) — of what Strike lends at the row's own price, as the "$Z open" beside it;
                                 # its futures (`useFutures`): three charts by `view` — 'ownership' (₿), 'ltv', 'price'
                                 # — their series from ownershipFaceView's chartOwnershipRows; the support policy's card
                                 # (SupportPolicyCard), the milestones, and ControlDock as its last child, after the
@@ -2793,7 +2801,9 @@ src/
                                 # is the feed's price only while the line ends in it (`isTick`); an old copy handing over
                                 # or a range tapped counts and never flashes (v1.1). The readout wraps on a narrow phone, never past the edge; with four pills
                                 # (BL65) the head row wraps too: where the price, the day's change and the pills can't
-                                # share a line — every phone, since the price is 32px there (BL71) — the pills go under
+                                # share a line — on Apple's face the Journal's below 440 px wide (its price 32px on a
+                                # phone, BL71) and the Dashboard's on every phone (40px, BL72), as the look's four's run
+                                # measured — the pills go under
                                 # the price at the right, or stay beside it with the change under it; never over it.
                                 # PriceChart.module.css alongside
       LiveStrip.tsx             # BL65 — the chart's LIVE strip (LiveStripCanvas, memoized: the headline's count

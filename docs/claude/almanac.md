@@ -338,8 +338,11 @@ store-shape change.
   (Pin today's plan / Pinned {todayLocalISO label} · {relativeAge} + ghost Re-pin/Clear); a DRIFT line when
   pinned (`diffScenarios(pinned.inputs, current)` → "N of 3 worse" + signed pp mini-deltas); an OVERLAY editor
   (one `NumberInput` per `ScenarioOverlay` lever — btcPrice/Strike debt/Strike collateral/credit line, + the CB
-  pair iff `hasCbLoan`; `value = overlay[k] ?? current[k]`; ghost Reset → `{}`); a WHAT-IF grid
-  (`diffScenarios(current, applyOverlay(current, overlay))` → Credit used / Strike LTV / CB LTV rows, each side
+  pair iff `hasCbLoan`; `value = overlay[k] ?? current[k]`; each lever's floor 0, the price's $1,000 as the app's own
+  price field — BL73's R4: at $0 `ltvOf` reads no LTV and "Credit used" fell back to the line's share; ghost Reset →
+  `{}`); a WHAT-IF grid
+  (`diffScenarios(current, applyOverlay(current, overlay))` → Credit used (BL73: of what Strike lets you borrow, so a
+  price lever moves it once the collateral binds) / Strike LTV / CB LTV rows, each side
   `LEVEL_COLOR`-tinted per its level + a signed pp delta chip; secondary crash-LTV + CB-liq-frac pairs; verdict
   from `worsenedCount`). Empty overlay → identity grid (zero deltas), correct. Viewer devices (BL48): the levers are
   live inside the Almanac's what-ifs and never saved; no Pin row (a pin saves) — § Trusted viewers in the Almanac. No tests (no render harness; the

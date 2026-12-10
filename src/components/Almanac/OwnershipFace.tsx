@@ -15,7 +15,7 @@ import {
 } from '../../simulation/runCoinbaseLoan';
 import { STRIKE_MAX_DRAW_LTV, strikeAvailableCredit } from '../../simulation/strikeCredit';
 import { STRIKE_MARGIN_CALL_LTV } from '../../simulation/emergencyModel';
-import { LEVEL_COLOR, CREDIT_WARN_USED, CREDIT_ACT_USED } from '../../simulation/safetyView';
+import { LEVEL_COLOR, CREDIT_WARN_USED, CREDIT_ACT_USED, creditUsedOf } from '../../simulation/safetyView';
 import { deriveOwnership } from '../../simulation/ownership';
 import {
   applyPathStress, debtSplit, clampMonth, holdingsSplit,
@@ -471,8 +471,9 @@ export default function OwnershipFace() {
     : !Number.isFinite(cbLiq) && selRow.cbDebt > 0 ? 'the Coinbase collateral is zero but its debt is not'
     : null;
 
-  // ⚠ capacityUsed matches deriveSafetyView: balance ÷ creditLine, price-free (A10).
-  const creditUsed = s.creditLine > 0 ? selRow.strikeBalance / s.creditLine : 0;
+  // ⚠ creditUsed matches deriveSafetyView (A10): one rule, creditUsedOf — BL73, of what Strike lets you borrow at the
+  // row's own price (the row's LTV; a plan figure, never the live price), as the "open" beside it is.
+  const creditUsed = creditUsedOf(s.creditLine > 0 ? selRow.strikeBalance / s.creditLine : 0, selRow.strikeLtv);
   const cap = strikeAvailableCredit(s.creditLine, selRow.strikeCollateralBtc, selRow.price, selRow.strikeBalance);
   const overLine = selRow.strikeBalance > s.creditLine;
 

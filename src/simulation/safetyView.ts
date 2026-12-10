@@ -1,5 +1,5 @@
 import { cbMetrics, accruedCbBalance, accruedCbLiquidationPrice, barLevel, cbBarLevel, worseLevel, type SafetyLevel } from './cbMetrics';
-import { computeStrikeLtv, strikeAvailableCredit } from './strikeCredit';
+import { computeStrikeLtv, strikeAvailableCredit, STRIKE_MAX_DRAW_LTV } from './strikeCredit';
 import { CB_LLTV } from './runCoinbaseLoan';
 import { ceilingHeadroomUsd } from './supportPolicy';
 import { planCbLimitOf } from '../lib/planPolicy';
@@ -10,7 +10,7 @@ import type { StoreState } from '../store/useStore'; // TYPE-only → erased at 
  * Viewer Experience Revamp — V1.
  *
  * PURE single source of truth for the three safety dimensions BOTH the viewer home AND the owner's
- * SafetyDashboard render: Strike BLOC credit (capacity utilization), Strike BLOC LTV, and Coinbase LTV.
+ * SafetyDashboard render: Strike BLOC credit (of what Strike lets you borrow now — BL73), Strike BLOC LTV, and Coinbase LTV.
  * The owner-side dedup is DONE — SafetyDashboard.tsx now consumes deriveSafetyView (its inline copy is
  * gone), so the two surfaces cannot drift. `selectSafetyViewInputs` (below) is the single store→inputs
  * mapping shared by both call sites (and Viewer V2's safe-snapshot builder next).
@@ -38,9 +38,35 @@ export const LEVEL_COLOR: Record<SafetyLevel, string> = {
 };
 
 /** NEW for V1 — the credit gauge gets a risk band the owner UI lacks (capacity is "room", not risk
- *  in the owner view, so its bar is always green there). green < 75% used, amber 75-90%, red >= 90%. */
+ *  in the owner view, so its bar is always green there). green < 75% used, amber 75-90%, red >= 90% — of what Strike
+ *  lets you borrow now (`creditUsedOf`, BL73), so on a fall the band moves with the price once the collateral binds. */
 export const CREDIT_WARN_USED = 0.75;
 export const CREDIT_ACT_USED = 0.90;
+
+/**
+ * BL73 — "% used": the share of what Strike lets you borrow NOW that is drawn — drawn ÷ min(line, collateral × price ×
+ * 50%), the limit `strikeAvailableCredit` names and the "$X of $Y" beside the figure shows. Held as the larger of the
+ * line's share (drawn ÷ line, price-free) and the Strike LTV over its 50% draw limit — the same quantity, since
+ * drawn ÷ min(a, b) = max(drawn ÷ a, drawn ÷ b) — so a C-safe viewer, who holds only those two ratios, reads the owner's
+ * figure at any price (it re-prices the LTV; it could never re-price a sealed maximum). Nothing drawn: 0. A debt with no
+ * collateral: ∞, as its LTV. A balance with no line: ∞ too — the balance over a zero limit, beside its "$X of $0.00"
+ * (BL73's run, R3; it read 0%). The line's share is 0 with no line, so a positive LTV there means a balance: the viewer
+ * tells the two cases apart from the same two ratios.
+ */
+export function creditUsedOf(lineUsed: number, strikeLtv: number): number {
+  if (!(lineUsed > 0)) return strikeLtv > 0 ? Number.POSITIVE_INFINITY : 0;
+  return Math.max(lineUsed, strikeLtv / STRIKE_MAX_DRAW_LTV);
+}
+
+/**
+ * BL73's call (R5 — the owner, 2026-12-10: "Amber at most"): credit counts in the viewer's overall — the Dashboard's top
+ * line, a viewer's too — as amber at most. Near the most Strike will lend at the price, the line reads "Worth keeping an
+ * eye"; "Action needed" stays for liquidation risk, as Coinbase at support already does (D7). The credit gauge itself
+ * keeps its own red.
+ */
+export function creditForOverall(level: SafetyLevel): SafetyLevel {
+  return level === 'act' ? 'watch' : level;
+}
 
 export interface SafetyViewInputs {
   advisorActualBlocBalance: number;
@@ -166,7 +192,11 @@ function atSupportLtvText(ltv: number, limit: number, over: boolean): string {
 }
 
 export interface SafetyView {
-  capacityUsed: number; // advisorActualBlocBalance / creditLine (0..1+)
+  /** advisorActualBlocBalance ÷ creditLine (0..1+) — price-free; the C-safe copy's `capacityUsed` (BL73: not what a gauge
+   *  shows — that is `creditUsed`). */
+  lineUsed: number;
+  /** BL73 — "% used": drawn ÷ what Strike lets you borrow now (`creditUsedOf`; 0..1+, ∞ with debt and no collateral). */
+  creditUsed: number;
   creditLevel: SafetyLevel;
   strikeLtv: number; // 0..1+
   strikeLevel: SafetyLevel;
@@ -200,15 +230,16 @@ export function deriveSafetyView(inputs: SafetyViewInputs): SafetyView {
     supportToday: support,
   } = inputs;
 
-  // ── Strike credit (capacity utilization) ──
-  const capacityUsed = creditLine > 0 ? advisorActualBlocBalance / creditLine : 0;
-  const creditLevel = barLevel(capacityUsed, CREDIT_WARN_USED, CREDIT_ACT_USED);
-
   // ── Strike LTV (mirrors SafetyDashboard) ──
   const strikeLiqLtv = strikeLiquidationLtvPct / 100;
   const strikeLtv = computeStrikeLtv(advisorActualBlocBalance, currentBtcHeld, btcPrice);
   const crashLtv = computeStrikeLtv(advisorActualBlocBalance, currentBtcHeld, btcPrice * 0.2);
   const strikeLevel = barLevel(strikeLtv, strikeLiqLtv * 0.76, strikeLiqLtv * 0.82);
+
+  // ── Strike credit — BL73: of what Strike lets you borrow now, at this price ──
+  const lineUsed = creditLine > 0 ? advisorActualBlocBalance / creditLine : 0;
+  const creditUsed = creditUsedOf(lineUsed, strikeLtv);
+  const creditLevel = barLevel(creditUsed, CREDIT_WARN_USED, CREDIT_ACT_USED);
 
   // ── Coinbase LTV (mirrors SafetyDashboard; 'safe'/0 when no CB loan) ──
   // Intermediates hoisted with no-CB defaults so the return always carries them; when !hasCbLoan the
@@ -236,7 +267,7 @@ export function deriveSafetyView(inputs: SafetyViewInputs): SafetyView {
   });
 
   return {
-    capacityUsed, creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel,
+    lineUsed, creditUsed, creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel,
     accruedBalance, cbLiqPrice, cbLiqFrac, cbAtSupport,
   };
 }
@@ -267,10 +298,11 @@ export function selectSafetyViewInputs(s: StoreState): SafetyViewInputs {
 
 /** Viewer overall pill = worst of the gauges SHOWN (credit + strike, + cb when hasCbLoan) — and, since the plan of
  *  record's Run 4, Coinbase at support (amber at most).
- *  Intentionally INCLUDES credit (so no red card sits under a green overall) — differs from the
- *  owner's SafetyDashboard `state`, which excludes the always-green capacity. */
+ *  Intentionally INCLUDES credit (so no red card sits under a green overall) — since BL73 amber at most
+ *  (`creditForOverall`): credit is room to borrow, not liquidation risk. Differs from the owner's SafetyDashboard
+ *  `state`, which excludes the always-green capacity. */
 export function deriveViewerOverall(view: SafetyView, hasCbLoan: boolean): SafetyLevel {
-  const base = worseLevel(view.creditLevel, view.strikeLevel);
+  const base = worseLevel(creditForOverall(view.creditLevel), view.strikeLevel);
   // D7 — the verdict takes the worse reading: over the plan's limit at support is amber.
   return hasCbLoan ? worseLevel(worseLevel(base, view.cbLevel), view.cbAtSupport?.level ?? 'safe') : base;
 }
@@ -285,7 +317,10 @@ export function deriveViewerOverall(view: SafetyView, hasCbLoan: boolean): Safet
  * dust floor — an absolute — so within 50¢ of the plan's limit, or on a debt under 50¢, they carry one bit about size.
  */
 export interface ViewerSafeSafety {
+  /** The line's share drawn — SafetyView's `lineUsed` under the wire's old name. ⚠ BL73: never `creditUsed` — a viewer
+   *  works that out at its own price (`creditUsedOf(capacityUsed, strikeLtv × f)`); a sealed maximum can't be re-priced. */
   capacityUsed: number;
+  /** Sealed on `creditUsed` (BL73); a viewer re-derives it from the ratios, as it does `overall`. */
   creditLevel: SafetyLevel;
   strikeLtv: number;
   strikeLevel: SafetyLevel;
@@ -303,9 +338,10 @@ export interface ViewerSafeSafety {
 
 /** Owner-side: reduce the full SafetyView to the safe ratio/level block (drops accruedBalance + cbLiqPrice). */
 export function buildSafeSafety(view: SafetyView, hasCbLoan: boolean): ViewerSafeSafety {
-  const { capacityUsed, creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, cbLiqFrac } = view;
+  const { lineUsed, creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, cbLiqFrac } = view;
   return {
-    capacityUsed, creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, cbLiqFrac,
+    capacityUsed: lineUsed, // the line's share — never creditUsed (BL73: the viewer re-prices the LTV, not a maximum)
+    creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, cbLiqFrac,
     cbLtvAtSupport: view.cbAtSupport?.ltv ?? null,
     cbAtSupportLevel: view.cbAtSupport?.level ?? 'safe',
     overall: deriveViewerOverall(view, hasCbLoan),
@@ -328,26 +364,33 @@ export interface SafeSnapshot {
  * days nudges the true CB LTV up slightly between publishes; negligible for a safety gauge.)
  * livePrice unavailable (offline / feed down) → factor 1 → returns the at-snapshot levels (fallback).
  */
-export function scaleSafetyView(snap: SafeSnapshot, livePrice: number): ViewerSafeSafety & { strikeDropPct: number } {
+export function scaleSafetyView(
+  snap: SafeSnapshot, livePrice: number,
+): ViewerSafeSafety & { strikeDropPct: number; creditUsed: number } {
   // D9 — the at-support reading isn't price-scaled: it is the snapshot day's (support moves a little each day, and the
   // owner republishes on every change); its verdict is the owner's.
   const f = livePrice > 0 && snap.btcPriceAtSnapshot > 0 ? snap.btcPriceAtSnapshot / livePrice : 1;
   const { strikeLiqLtv, cbLtvTriggerPct, cbLiqFrac } = snap.thresholds;
-  const capacityUsed = snap.safety.capacityUsed; // price-free
-  const strikeLtv = snap.safety.strikeLtv * f;
-  const cbLtv = snap.safety.cbLtv * f;
+  const capacityUsed = snap.safety.capacityUsed; // the line's share — price-free
+  // R1 (BL73's run) — a sealed LTV crosses the wire as JSON, which writes ∞ (a debt with no collateral, `ltvOf`) as null;
+  // `ltvOf` gives only finite or +∞, so a null here is ∞. Read as 0, it showed a viewer "safe" beside the owner's ∞.
+  const sealedStrikeLtv: number | null = snap.safety.strikeLtv;
+  const sealedCbLtv: number | null = snap.safety.cbLtv;
+  const strikeLtv = (sealedStrikeLtv ?? Number.POSITIVE_INFINITY) * f;
+  const cbLtv = (sealedCbLtv ?? Number.POSITIVE_INFINITY) * f;
   const crashLtv = strikeLtv * 5; // Strike LTV at price × 0.2 (an 80% crash) — 1/0.2 = 5
-  const creditLevel = barLevel(capacityUsed, CREDIT_WARN_USED, CREDIT_ACT_USED);
+  const creditUsed = creditUsedOf(capacityUsed, strikeLtv); // BL73 — at the live price, the owner's figure
+  const creditLevel = barLevel(creditUsed, CREDIT_WARN_USED, CREDIT_ACT_USED);
   const strikeLevel = barLevel(strikeLtv, strikeLiqLtv * 0.76, strikeLiqLtv * 0.82);
   const cbLevel: SafetyLevel = snap.hasCbLoan ? cbBarLevel(cbLtv, cbLtvTriggerPct, cbLiqFrac) : 'safe';
-  const base = worseLevel(creditLevel, strikeLevel);
+  const base = worseLevel(creditForOverall(creditLevel), strikeLevel);   // BL73's call: credit amber at most
   const cbLtvAtSupport = snap.hasCbLoan ? snap.safety.cbLtvAtSupport ?? null : null;
   const cbAtSupportLevel: SafetyLevel = cbLtvAtSupport !== null ? snap.safety.cbAtSupportLevel ?? 'safe' : 'safe';
   const overall = snap.hasCbLoan ? worseLevel(worseLevel(base, cbLevel), cbAtSupportLevel) : base;
   const strikeDropPct = strikeLiqLtv > 0 ? Math.max(0, 1 - strikeLtv / strikeLiqLtv) : 0;
   return {
     capacityUsed, creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, cbLiqFrac,
-    cbLtvAtSupport, cbAtSupportLevel, overall, strikeDropPct,
+    cbLtvAtSupport, cbAtSupportLevel, overall, strikeDropPct, creditUsed,
   };
 }
 
@@ -355,7 +398,8 @@ export function scaleSafetyView(snap: SafeSnapshot, livePrice: number): ViewerSa
 /** Render shape consumed by ViewerHomeView — C-safe (scaled from a snapshot) OR C-trusted (live-derived). */
 export interface ViewerSafetyResult {
   mode: 'safe' | 'trusted';
-  capacityUsed: number; creditLevel: SafetyLevel;
+  /** BL73 — "% used", the credit gauge's figure: of what Strike lets you borrow now, at the price the result is for. */
+  creditUsed: number; creditLevel: SafetyLevel;
   strikeLtv: number;    strikeLevel: SafetyLevel;
   cbLtv: number;        cbLevel: SafetyLevel;
   hasCbLoan: boolean;   overall: SafetyLevel;
@@ -384,7 +428,7 @@ export function computeViewerSafety(
     const v = scaleSafetyView(safeSnap, livePrice);
     return {
       mode: 'safe',
-      capacityUsed: v.capacityUsed, creditLevel: v.creditLevel,
+      creditUsed: v.creditUsed, creditLevel: v.creditLevel,
       strikeLtv: v.strikeLtv, strikeLevel: v.strikeLevel,
       cbLtv: v.cbLtv, cbLevel: v.cbLevel,
       hasCbLoan: safeSnap.hasCbLoan, overall: v.overall,
@@ -407,7 +451,7 @@ export function computeViewerSafety(
     : 0;
   return {
     mode: 'trusted',
-    capacityUsed: view.capacityUsed, creditLevel: view.creditLevel,
+    creditUsed: view.creditUsed, creditLevel: view.creditLevel,
     strikeLtv: view.strikeLtv, strikeLevel: view.strikeLevel,
     cbLtv: view.cbLtv, cbLevel: view.cbLevel,
     hasCbLoan: inputs.hasCbLoan, overall, strikeDropPct,
@@ -435,10 +479,13 @@ export function previewSafeSnapFromPayload(payload: {
   hasCbLoan?: boolean;
 }): SafeSnapshot | null {
   if (payload.privacyMode !== 'safe') return null;
+  // R1 (BL73's run) — the preview reads the copy as a viewer does, through JSON (∞ crosses as null), so it shows what
+  // the wire carries ("fidelity ≡ wire payload", ViewerPreview) and not the builder's in-memory numbers.
+  const wire = JSON.parse(JSON.stringify(payload)) as typeof payload;
   return {
-    safety:             payload.safety!,
-    thresholds:         payload.thresholds!,
-    btcPriceAtSnapshot: payload.btcPriceAtSnapshot!,
-    hasCbLoan:          payload.hasCbLoan ?? false,
+    safety:             wire.safety!,
+    thresholds:         wire.thresholds!,
+    btcPriceAtSnapshot: wire.btcPriceAtSnapshot!,
+    hasCbLoan:          wire.hasCbLoan ?? false,
   };
 }

@@ -43,7 +43,10 @@ Strike's is); the Journal's stays the Engine's.
 
 **Loan figures ride the live price (BL72).** The Dashboard's figures — the pill, the three gauges, the venue and
 ownership bars, the goal tile — and the Journal's Safety card (its bars, "% used", the cushion lines and their buffer)
-are drawn at the Engine's price: `lib/shownPrice.ts` (`feedStateOf`, `shownPriceOf`), read through
+are drawn at the Engine's price — "% used" and the "Strike BLOC credit" gauge among them since BL73, which counts the
+balance against what Strike lets you borrow at that price (`creditUsedOf`: the larger of the line's share and the LTV
+over 50%), the limit the "$X of $Y" beside it names; under BL72 alone they were the line's share, with no price in
+them: `lib/shownPrice.ts` (`feedStateOf`, `shownPriceOf`), read through
 `hooks/useShownPrice.ts` — the live price while the feed is live, else the saved one (manual, stale, off). So they move
 each second while a LIVE strip or the Engine holds the per-second channel, every 5 s otherwise; the hook asks for no
 channel, and in manual mode hears no price (the typed price stands). On the Dashboard they are a component of their own

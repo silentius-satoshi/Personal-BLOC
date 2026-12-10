@@ -61,7 +61,8 @@ export interface DimensionDiff {
 }
 
 export interface ScenarioDiff {
-  capacityUsed: DimensionDiff;
+  /** BL73 — "Credit used": of what Strike lets you borrow now, so a price what-if moves it once the collateral binds. */
+  creditUsed: DimensionDiff;
   strikeLtv: DimensionDiff;
   cbLtv: DimensionDiff;
   crashLtv: { from: number; to: number };   // secondary — value the views already carry
@@ -86,10 +87,10 @@ export function diffScenarios(a: SafetyViewInputs, b: SafetyViewInputs): Scenari
   const va = deriveSafetyView(a);
   const vb = deriveSafetyView(b);
 
-  const capacityUsed: DimensionDiff = {
-    from: va.capacityUsed,
-    to: vb.capacityUsed,
-    delta: vb.capacityUsed - va.capacityUsed,
+  const creditUsed: DimensionDiff = {
+    from: va.creditUsed,
+    to: vb.creditUsed,
+    delta: vb.creditUsed - va.creditUsed,
     fromLevel: va.creditLevel,
     toLevel: vb.creditLevel,
     worsened: isWorse(va.creditLevel, vb.creditLevel),
@@ -112,12 +113,12 @@ export function diffScenarios(a: SafetyViewInputs, b: SafetyViewInputs): Scenari
   };
 
   const cbCounts = a.hasCbLoan;
-  const worsenedCount = (Number(capacityUsed.worsened) +
+  const worsenedCount = (Number(creditUsed.worsened) +
     Number(strikeLtv.worsened) +
     Number(cbCounts && cbLtv.worsened)) as 0 | 1 | 2 | 3;
 
   return {
-    capacityUsed,
+    creditUsed,
     strikeLtv,
     cbLtv,
     crashLtv: { from: va.crashLtv, to: vb.crashLtv },

@@ -84,7 +84,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   // creditLevel is intentionally NOT destructured — the owner's capacity bar is ALWAYS green (the
   // viewer colors it via creditLevel; wiring it up here is the single most likely future regression).
   const {
-    capacityUsed, strikeLtv, strikeLevel,
+    creditUsed, strikeLtv, strikeLevel,
     cbLtv, cbLevel, accruedBalance, cbLiqPrice, cbLiqFrac, cbAtSupport,
   } = view;
   const activeLiqPrice = cbLiqPrice; // alias → downstream JSX names unchanged
@@ -107,8 +107,9 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
     : 0;
   const strikeDropUsd = Math.max(0, btcPrice - strikeLiqPrice);
   const strikeDropPct = btcPrice > 0 ? strikeDropUsd / btcPrice : 0;
+  // BL73 — "% used" is of what Strike lets you borrow now (the "$X of $Y" below), so it rides the price with the LTV.
   const strikeFillPct = strikeView === 'capacity'
-    ? Math.max(0, Math.min(100, capacityUsed * 100))
+    ? Math.max(0, Math.min(100, creditUsed * 100))
     : Math.max(0, Math.min(100, (strikeLtv / strikeLiqLtv) * 100));
   const strikeFillColor = strikeView === 'capacity' ? 'var(--green)' : LEVEL_COLOR[strikeLevel];
 
@@ -178,7 +179,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
           <span className={styles.barHeaderLeft}>
             <span className={styles.barLabel}>STRIKE BLOC</span>
             <span className={styles.barValue}>
-              {strikeView === 'capacity' ? `${(capacityUsed * 100).toFixed(0)}% used` : `${fmtLtvPct(strikeLtv)} LTV`}
+              {strikeView === 'capacity' ? `${fmtLtvPct(creditUsed, 0)} used` : `${fmtLtvPct(strikeLtv)} LTV`}
             </span>
             <span className={styles.badge} style={{ color: LEVEL_COLOR[strikeLevel], borderColor: LEVEL_COLOR[strikeLevel] }}>
               {strikeLevel === 'safe' ? 'Safe' : strikeLevel === 'watch' ? 'Fair' : 'Poor'}

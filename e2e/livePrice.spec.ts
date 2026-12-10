@@ -263,6 +263,43 @@ test.describe('the live price (BL64)', () => {
     await expect(page.getByLabel('Coinbase LTV 50%', { exact: true }), 'LIVE FIGURES manual: the gauge stands').toBeVisible();
   });
 
+  test('⭐ CREDIT USED — live mode: the card\'s "% used" and the Dashboard\'s credit gauge ride the live price, as the "$X of $Y" beside them does (BL73)', async ({ page }) => {
+    // The owner, 2026-12-10: "% used" counts against what Strike lets you borrow now. The seed's Strike line is bound by its
+    // collateral: $10,000 drawn on a $30,000 line, 0.5 ₿ — Strike lends 0.5 × price × 50%: $25,000 at $100,000 (40% used),
+    // $20,000 at $80,000 (50%). Mutations: the figure kept on the line's share (33%, as before BL73) → red; the Dashboard's
+    // gauge on its own figure → red
+    await page.clock.install();                                       // the slow snapshot only when told: the saved price stays
+    const feed = await open(page, { seed: seedLoan('live') });
+    await expect(page.getByText('40% used', { exact: true }), 'CREDIT USED the card at $100,000: $10,000 of $25,000').toBeVisible();
+    await expect(page.getByText(/^\$10,000\.00 of \$25,000\.00 · \$15,000\.00 available$/), 'CREDIT USED premise: the line beside it').toBeVisible();
+    await expect.poll(() => feed.sockets.length).toBe(1);
+    await page.clock.fastForward(1_100);
+    feed.tick('80000.00');
+    await page.clock.runFor(600);
+    await expect(page.getByText('50% used', { exact: true }), 'CREDIT USED the card, at the live price').toBeVisible();
+    await expect(page.getByText(/^\$10,000\.00 of \$20,000\.00 · \$10,000\.00 available$/), 'CREDIT USED …with the line beside it').toBeVisible();
+    expect(await saved(page), 'CREDIT USED premise: the saved price has not moved').toBe(100_000);
+    await page.locator('[data-owner-header]').getByLabel('Dashboard', { exact: true }).click();
+    await expect(page.getByLabel('Strike BLOC credit 50%', { exact: true }), 'CREDIT USED the Dashboard\'s gauge, at the live price').toBeVisible();
+    await page.clock.fastForward(1_100);
+    feed.tick('100000.00');
+    await page.clock.runFor(600);
+    await expect(page.getByLabel('Strike BLOC credit 40%', { exact: true }), 'CREDIT USED …and back with it').toBeVisible();
+  });
+
+  test('⭐ CREDIT USED — manual mode: a typed price holds "% used" and the credit gauge, whatever the feed says (BL73)', async ({ page }) => {
+    const feed = await open(page, { seed: seedLoan('manual') });
+    await expect(page.getByText('40% used', { exact: true }), 'CREDIT USED manual premise: the card at the typed price').toBeVisible();
+    await expect.poll(() => feed.sockets.length).toBe(1);
+    await page.waitForTimeout(1_100);
+    feed.tick('80000.00');
+    await expect(chart(page).getByText('$80,000', { exact: true }), 'CREDIT USED manual premise: the chart heard it').toBeVisible();
+    await page.waitForTimeout(400);
+    await expect(page.getByText('40% used', { exact: true }), 'CREDIT USED manual: the card stands').toBeVisible();
+    await page.locator('[data-owner-header]').getByLabel('Dashboard', { exact: true }).click();
+    await expect(page.getByLabel('Strike BLOC credit 40%', { exact: true }), 'CREDIT USED manual: the gauge stands').toBeVisible();
+  });
+
   test('⭐ FIGURES FRAME — live mode: a price re-renders the figures that read it and the chart — the Safety card once a price, the Dashboard\'s figures once a price — never the screen, the header or the frame (BL72)', async ({ page }) => {
     // mutations: the Dashboard's screen reading the price (its header, greeting and chart re-drawn each second) → red; the
     // card re-rendered by more than its price (the headline's count) → red; Daily reading the price for its trio → red

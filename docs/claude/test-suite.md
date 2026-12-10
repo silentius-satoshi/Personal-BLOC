@@ -3259,6 +3259,39 @@ goes red.)
     a phone's tape — the price between — on baselines 52, 39 and 26 px over the box's bottom, the red band 72 px; one line
     with the buffer wider; every line inside the box).
 
+- **"% used" against what Strike lets you borrow now (BL73; 2026-12-10)** (spec `pbloc-spec-credit-used-v1`; Heavy — a
+  Safety figure; no store change, no wire change; +1 unit file, +11 unit tests, +2 e2e; with the look's four's M1, m1 and
+  m2; v1.1 from Claude Code's plan — R1 a sealed ∞ read back, R3 a balance with no line, R4 Scenario's price floor, R5 the
+  owner's call: the top line takes credit amber at most). Round figures: $10,000 drawn on a $30,000 line, 0.5 ₿ — Strike
+  lends $25,000 at $100,000 (40% used), $20,000 at $80,000 (50%), $10,000 at $40,000 (100%).
+  - `simulation/__tests__/creditUsed.test.ts` (new, 8): ⭐ IDENTITY (`creditUsedOf` — the larger of the line's share and
+    the LTV over 50% — against the balance over `strikeAvailableCredit`'s limit, over 3,136 cases to 1e-12, the edges
+    exact: nothing drawn 0, a debt with no collateral or no line ∞; each binding, each edge and the no-line case reached
+    more than 50 times) · ⭐ VIEWER (the copy through JSON, as the relay delivers it: a viewer's figure and tones — the
+    credit's, Strike's, the top line's — against the owner's, exact at the sealed price and where ∞, to 1e-12 elsewhere;
+    the preview the viewer; collateral 0 and no line in the grid; the figure moved in 246 of 1,024) · ⭐ JSON (a debt with
+    no collateral, Strike's and Coinbase's: the wire carries null, a viewer and the preview read ∞ and red, as the owner)
+    · ⭐ WIRE (sealed at $40,000, where the collateral binds, viewed at $150,000, where the line does: the viewer reads the
+    owner's third, which a sealed figure would hold at 100%; the safe block's eleven keys) · ⭐ SEALED LEVELS (every read of
+    a copy's field in the app is the scaler's five — the sealed `creditLevel` and `overall` are read by nothing) · TONE
+    (with the collateral binding, green at 66.7%, amber at 80%, red at 100%, the line's share a third; the top line amber
+    at most, a viewer's too; red stays for liquidation risk at $28,000) · THE CARD (the figure is the "$X of $Y" beside it;
+    "40%" at $100,000; ∞ with no collateral and with no line, "∞" through `fmtLtvPct`; 0 with nothing drawn) · ⭐ ONE
+    FIGURE (the card's words and fill, the Dashboard's gauge, Scenario's row and Ownership's — at the row's own LTV, A10 —
+    read `creditUsed`; Scenario's price lever starts at $1,000).
+  - `safetyView.test.ts`: the bands' premise (line-bound, the figure the line's share); creditLine 0 — the line's share 0,
+    "% used" ∞ with a balance and 0 with none; `scaleSafetyView`'s three prices carry `creditUsed` (1.0 at the sealed
+    price, 2.0 at half, the line's 0.70 at double) beside the line's share passed through; `deriveViewerOverall` — red
+    credit alone now amber (was red), amber credit amber. `scenarioDiff.test.ts`: the price-drop case's premise rewritten
+    (credit used rises with the drop but was already red at 100%) and a new case — a $50,000 price what-if takes
+    "Credit used" from 40% to 80%, green to amber, the LTV green.
+  - `lib/__tests__/shownPrice.test.ts` ⭐ READERS (new — the look's four's m2: the six files that read the shown price;
+    THIS MONTH's `usePlanCardInputs` on the saved price).
+  - `e2e/livePrice.spec.ts` ⭐ CREDIT USED ×2 (new: live mode, the clock installed — the Journal's card "40% used" beside
+    "$10,000.00 of $25,000.00", then at a live $80,000 "50% used" beside "$10,000.00 of $20,000.00", the saved price
+    unmoved; the Dashboard's "Strike BLOC credit 50%", and 40% back with the next price; manual mode: the card and the
+    gauge stand at 40% while the chart hears $80,000).
+
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 
 ---

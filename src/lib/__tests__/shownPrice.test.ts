@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { STALE_MS } from '../liveFeed';
 import { feedStateOf, shownPriceOf } from '../shownPrice';
 
@@ -16,6 +16,15 @@ const SAFETY = strip(read('src/components/SimpleMode/SafetyDashboard.tsx'));
 const FACTS = strip(read('src/components/Engine/useEngineFacts.ts'));
 const SCENE = strip(read('src/components/Engine/engineScene.ts'));
 const DAILY = strip(read('src/components/Daily/DailyModeView.tsx'));
+
+/** Every source file under `dir` — tests and specs left out. */
+function sources(dir: string): string[] {
+  return readdirSync(dir).flatMap((n) => {
+    const p = `${dir}/${n}`;
+    if (statSync(p).isDirectory()) return n === '__tests__' ? [] : sources(p);
+    return /\.(ts|tsx)$/.test(n) && !/\.(test|spec)\./.test(n) ? [p] : [];
+  });
+}
 
 /** `function name(` through its body's closing brace — its parameters' parentheses and its body's braces matched (a
  *  parameter type may span lines). */
@@ -99,5 +108,21 @@ describe('⭐ the shown price (BL72)', () => {
     expect(daily, 'FIGURES APART premise: Daily').toMatch(/^function DailyModeView\(/);
     expect(daily, 'FIGURES APART Daily reads no shown price, computes no available credit').not.toMatch(/useShownPrice\(|strikeAvailableCredit\(/);
     expect(daily, 'FIGURES APART …its trio\'s figure in its own component').toMatch(/<TrioAvailCredit creditLine=\{creditLine\} collateralBtc=\{currentBtcHeld\} drawn=\{advisorActualBlocBalance\} \/>/);
+  });
+  it('⭐ READERS — six files read the shown price, and no plan figure is among them', () => {
+    // The look's four's m2 (its run, 2026-12-10): the plan's figures stay on the saved price on purpose (BL72's U1) —
+    // THIS MONTH's crash gate (usePlanCardInputs), the Almanac, the Engine's month — and no test said who reads the shown
+    // one. Mutation: useShownPrice read by usePlanCardInputs.ts → red.
+    const readers = sources('src').filter((f) => /from '[^']*\b(?:useShownPrice|shownPrice)'/.test(read(f))).sort();
+    expect(readers, 'READERS the six').toEqual([
+      'src/components/Daily/DailyModeView.tsx',
+      'src/components/Engine/engineScene.ts',
+      'src/components/Engine/useEngineFacts.ts',
+      'src/components/SimpleMode/SafetyDashboard.tsx',
+      'src/components/Viewer/ViewerHomeView.tsx',
+      'src/hooks/useShownPrice.ts',
+    ]);
+    expect(read('src/components/SimpleMode/usePlanCardInputs.ts'), 'READERS premise: THIS MONTH reads the saved price')
+      .toMatch(/const btcPrice\s+= useStore\(\(s\) => s\.btcPrice\);/);
   });
 });

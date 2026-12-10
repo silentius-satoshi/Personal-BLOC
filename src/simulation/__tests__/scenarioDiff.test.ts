@@ -17,8 +17,9 @@ import { applyOverlay, diffScenarios, type ScenarioOverlay, type PinnedScenario 
 import { useStore, partializeState } from '../../store/useStore';
 import { buildSettingsPayload } from '../../store/payloads';
 
-// CB-bearing base — chosen so a 30% price drop crosses bands on BOTH Strike LTV and CB LTV, while credit
-// capacity (price-free) stays put. aprPct 0 + asOf null → accrued === balance (no accrual noise in the math).
+// CB-bearing base — chosen so a 30% price drop crosses bands on BOTH Strike LTV and CB LTV. Credit used (BL73: of what
+// Strike lets you borrow now) already sits at 100% here — $50,000 drawn on 1 ₿ at $100,000 is Strike's 50% draw limit —
+// so it stays red through the drop. aprPct 0 + asOf null → accrued === balance (no accrual noise in the math).
 const BASE: SafetyViewInputs = {
   advisorActualBlocBalance: 50000,   // Strike debt
   creditLine: 100000,
@@ -65,7 +66,7 @@ describe('scenarioDiff — applyOverlay (pure substitution)', () => {
 describe('scenarioDiff — diffScenarios (flows through deriveSafetyView)', () => {
   it('identity diff (base vs base): every dim delta 0, no worsening, levels equal', () => {
     const d = diffScenarios(BASE, BASE);
-    for (const dim of [d.capacityUsed, d.strikeLtv, d.cbLtv]) {
+    for (const dim of [d.creditUsed, d.strikeLtv, d.cbLtv]) {
       expect(dim.delta).toBe(0);
       expect(dim.worsened).toBe(false);
       expect(dim.fromLevel).toBe(dim.toLevel);
@@ -82,8 +83,8 @@ describe('scenarioDiff — diffScenarios (flows through deriveSafetyView)', () =
       const overlaid = applyOverlay(BASE, { [k]: v } as ScenarioOverlay);
       const d = diffScenarios(BASE, overlaid);
       const direct = deriveSafetyView(overlaid);
-      expect(d.capacityUsed.to).toBe(direct.capacityUsed);
-      expect(d.capacityUsed.toLevel).toBe(direct.creditLevel);
+      expect(d.creditUsed.to).toBe(direct.creditUsed);
+      expect(d.creditUsed.toLevel).toBe(direct.creditLevel);
       expect(d.strikeLtv.to).toBe(direct.strikeLtv);
       expect(d.strikeLtv.toLevel).toBe(direct.strikeLevel);
       expect(d.cbLtv.to).toBe(direct.cbLtv);
@@ -106,8 +107,10 @@ describe('scenarioDiff — diffScenarios (flows through deriveSafetyView)', () =
     // toLevel comes straight off deriveSafetyView's own band verdict — never re-derived here.
     expect(d.strikeLtv.toLevel).toBe(direct.strikeLevel);
     expect(d.cbLtv.toLevel).toBe(direct.cbLevel);
-    // credit capacity is price-free → unchanged
-    expect(d.capacityUsed.worsened).toBe(false);
+    // BL73 — credit used rises with the drop (the collateral binds) but was already red at 100%, so it can't worsen
+    expect(d.creditUsed.to, 'BL73 credit used moves with the price').toBeGreaterThan(d.creditUsed.from);
+    expect(d.creditUsed.fromLevel, 'PREMISE already red').toBe('act');
+    expect(d.creditUsed.worsened).toBe(false);
     expect(d.worsenedCount).toBe(2);
   });
 
@@ -116,8 +119,19 @@ describe('scenarioDiff — diffScenarios (flows through deriveSafetyView)', () =
     const overlaid = applyOverlay(noCbBase, { btcPrice: noCbBase.btcPrice * 0.7 });
     const d = diffScenarios(noCbBase, overlaid);
     expect(d.cbLtv.worsened).toBe(false);              // deriveSafetyView zeroes CB when !hasCbLoan
-    expect(d.worsenedCount).toBe(Number(d.strikeLtv.worsened) + Number(d.capacityUsed.worsened));
+    expect(d.worsenedCount).toBe(Number(d.strikeLtv.worsened) + Number(d.creditUsed.worsened));
     expect(d.worsenedCount).toBe(1);                   // only Strike worsened
+  });
+  it('BL73 — a price what-if moves "Credit used" across a band once the collateral binds', () => {
+    // $20,000 drawn on a $50,000 line, 1 ₿: Strike lends the whole line at $100,000 (40% used), half the coin's value below.
+    const base: SafetyViewInputs = { ...BASE, hasCbLoan: false, advisorActualBlocBalance: 20_000, creditLine: 50_000 };
+    const d = diffScenarios(base, applyOverlay(base, { btcPrice: 50_000 }));
+    expect(d.creditUsed.from).toBeCloseTo(0.4, 12);   // line-bound: the line's share
+    expect(d.creditUsed.to).toBeCloseTo(0.8, 12);     // $20,000 of the $25,000 Strike lends at $50,000
+    expect([d.creditUsed.fromLevel, d.creditUsed.toLevel]).toEqual(['safe', 'watch']);
+    expect(d.creditUsed.worsened).toBe(true);
+    expect(d.strikeLtv.worsened, 'PREMISE the LTV stays green (40% < 64.6%)').toBe(false);
+    expect(d.worsenedCount).toBe(1);
   });
 });
 
