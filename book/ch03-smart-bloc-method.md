@@ -77,6 +77,6 @@ The Smart BLOC method is one rule applied monthly with a position sized so the r
 - **Numbers:** operating ceiling 0.15 (single definition, `BLOC_OPERATING_CEILING`) · max draw LTV 0.50 (`STRIKE_MAX_DRAW_LTV`) · available = `min(line, collateral × price × 0.50) − drawn`, binding: collateral vs line · collateral tiers min 15% / rec 5% / ideal 2%, sized as `expenses / (ltv × price)` · Strike bands 65/70/85 (72h) · recommended credit line = peak balance × 1.10, rounded up to $500 · phases: 1 accumulate · 2 first paydown · 3 subsequent · 4 credit exceeded
 - **Tests:** `smartBloc.test.ts`, `strikeCredit.test.ts`
 
-*Related chapters: ch02 (the four strategies compared), ch04 (the Advisor that runs this ceiling alongside a second loan), ch09 (the live Strike LTV bar).*
+*Related chapters: ch02 (the four strategies compared), ch04 (the plan of record, which runs a second loan beside the line), ch09 (the live Strike LTV bar).*
 
 <!-- DRAFT v0.1 — Founder review -->

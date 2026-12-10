@@ -2,7 +2,7 @@
 
 *Part 2: Log (the journal) · The Personal ₿LOC Book*
 
-Day events are the raw material. The month is the unit of account. Once a month, Personal ₿LOC asks you to stop, look at what the journal rolled up, and put your name on it. This chapter is about that ritual — how days become a month, what happens when the month is incomplete, and why the projection refuses to move forward until you have signed.
+Day events are the raw material. The month is the unit of account. Once a month, Personal ₿LOC asks you to stop, look at what the journal rolled up, and put your name on it. This chapter is about that ritual — how days become a month, what happens when the month is incomplete, and what your signature seals.
 
 ## A month is an anniversary, not 30.44 days
 
@@ -36,15 +36,17 @@ The ritual itself takes a minute. When the current month's entry is unconfirmed,
 
 Confirm is one atomic write — the details land together with `confirmed: true`, nothing half-applied. And it is reversible in the honest direction: editing a confirmed month's events flips it back to unconfirmed and the banner returns, because the figures you attested are no longer the figures on file. Past months stay reachable through the ledger's month navigation, so a month you missed cannot hide from its own review.
 
-One more thing the sign-off does, quietly: the signed month's ending Strike balance is carried forward as the next month's projection base. Chapter 08 picks that thread up.
+One more thing the sign-off still does, quietly: it stamps the signed month's ending Strike balance as the next month's start balance. Nothing reads that figure since the plan of record (Chapter 08 explains why), and the field stays only so older backups restore.
 
-## Only a signed month anchors the projection
+## What a signature means now
 
-The current month is a living thing. Its rollup re-derives on every event you log; its entry sits in the log with `confirmed: false`, changing shape daily. If the twelve-month projection anchored on it, the projection would wobble with every draw — and worse, it would treat a half-lived month as a finished one.
+The current month is a living thing. Its rollup re-derives on every event you log; its entry sits in the log with `confirmed: false`, changing shape daily. The sign-off is the moment you say it happened: the month is sealed into the record, with the figures you attested.
 
-So the projection's start is computed from **confirmed entries only**. The advisor walks the log, keeps every signed-off month, ignores the living unconfirmed rollup, and starts projecting from the month after the last signature. No signatures yet? It starts from your configured baseline. The rule in the code is one comparison — `confirmed !== false` — and it is pinned by tests, because it carries the whole meaning of the ritual: *a month advances your plan when you say it happened, not when the calendar says it ended.*
+An earlier design also made the signature the anchor of the twelve-month projection: the advisor walked the log, kept every signed-off month, and started projecting from the month after the last signature. The plan of record (Chapter 04) retired that projection. Its plan starts every month from your position today, which your readings anchor, so it does not wait for a signature to move forward.
 
-That is what the sign-off buys you. Not bureaucracy — an anchor. Every projection in Chapter 08 stands on months you personally attested, read off the lender's own screen.
+What the signature still decides is what the screens tell you. Until you sign, the Monthly Playbook's current month points you to the Ledger — "Month N awaits sign-off in the Ledger" — and a past month without a signature says the same. Once signed, the month reads "Month N is logged", and the Playbook shows that month as the record, never the plan (Chapter 08). The rule in the code is one comparison — `confirmed === false` — and it carries the meaning of the ritual: *a month is finished when you say it happened, not when the calendar says it ended.*
+
+That is what the sign-off buys you. Not bureaucracy — a record you personally attested, read off the lender's own screen.
 
 Personal ₿LOC is planning software, not financial advice; the months it rolls up are records of your decisions, not recommendations.
 
@@ -52,10 +54,10 @@ Personal ₿LOC is planning software, not financial advice; the months it rolls 
 
 ## From the code
 
-- **Files:** `src/simulation/logUtils.ts` (`strategyMonthIndex`, `bucketEventToMonth`, `rollupMonth`, `priorStocksForMonth`, `sameRollupFields`, `strikeCollateralDelta`, `legacyBucketEventToMonth` — reconcile comparison only, `deriveAdvisorStart`), `src/simulation/runAdvisor.ts` (`getCurrentStrategyMonth`, `isStrategyComplete` — both delegate to the calendar clock), `src/components/Daily/ReviewSheet.tsx`, `src/components/Daily/DailyModeView.tsx` (banner, confirm handler)
-- **Numbers:** months 1–12 from `advisorStartDate`, calendar-anniversary spans with short-month clamping · the retired legacy bucket divisor 30.4375 days · stocks from the latest `balanceReading` by `ts` · projection anchor = entries where `confirmed !== false`
+- **Files:** `src/simulation/logUtils.ts` (`strategyMonthIndex`, `bucketEventToMonth`, `rollupMonth`, `priorStocksForMonth`, `sameRollupFields`, `strikeCollateralDelta`, `legacyBucketEventToMonth` — reconcile comparison only), `src/simulation/runAdvisor.ts` (`getCurrentStrategyMonth`, `isStrategyComplete` — both delegate to the calendar clock), `src/components/Daily/ReviewSheet.tsx`, `src/components/Daily/DailyModeView.tsx` (banner, confirm handler), `src/components/Almanac/planMonthView.ts` (`planSignoffLine`, `loggedMonthStatus`)
+- **Numbers:** months 1–12 from `advisorStartDate`, calendar-anniversary spans with short-month clamping · the retired legacy bucket divisor 30.4375 days · stocks from the latest `balanceReading` by `ts` · awaiting sign-off = entries where `confirmed === false`
 - **Tests:** `dailyMode.test.ts` (Jun-1 start: Jun 30 = M1, Jul 1 = M2; Jan-31 start clamps Feb 28; rollup flows/stocks/provisional carry-forward), `dailyModeStore.test.ts` (boundary reconcile, idempotent second run, confirm + reopen-on-edit), `collateral.test.ts` (fixtures re-expressed in calendar terms)
 
-*Related chapters: 06 (the events this rolls up), 08 (the projection the sign-off anchors), 13 (how the journal syncs).*
+*Related chapters: 06 (the events this rolls up), 08 (the Playbook, where a signed month reads as the record), 13 (how the journal syncs).*
 
-<!-- DRAFT v0.1 — Founder review -->
+<!-- DRAFT v0.1 — refreshed 2026-12 (the sign-off no longer anchors a projection); Founder review -->

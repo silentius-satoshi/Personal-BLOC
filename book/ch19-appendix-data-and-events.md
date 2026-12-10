@@ -163,7 +163,7 @@ Crash lens: the safety view also computes Strike's LTV at price × 0.2 — an 80
 
 ## State of the app, one line
 
-Store **v21** · 47 synced settings fields (42 plan + 5 prefs) · 850+ tests plus a Playwright gesture harness · event-sourcing shipped through Phase 4e (the settings bridge retired). These are the facts that drift; when this page and the repo disagree, the repo wins.
+Store **v21** · 47 synced settings fields (42 plan + 5 prefs) · more than 3,600 vitest tests plus a Playwright gesture harness · event-sourcing shipped through Phase 4e (the settings bridge retired). These are the facts that drift; when this page and the repo disagree, the repo wins.
 
 ---
 
@@ -171,7 +171,7 @@ Store **v21** · 47 synced settings fields (42 plan + 5 prefs) · 850+ tests plu
 
 - **Files:** `src/simulation/types.ts` (DayEvent, MonthlyLogEntry) · `src/lib/planEvents/types.ts` (PlanEvent) · `src/store/settingsFields.ts` (SETTINGS_FIELDS / PREFS_FIELDS / PLAN_EVENT_FIELDS) · `src/simulation/strikeCredit.ts`, `runCoinbaseLoan.ts`, `cbMetrics.ts`, `safetyView.ts`, `powerLaw.ts` (the constants) · the SyncEngine and `mergeRecords`/`foldPlanEvents` (channel semantics)
 - **Numbers:** Strike 0.50 / 0.15 / 0.65 / 0.70 (a 72h cure) / 0.85 (sold at once) · CB 0.86 / ≈1.04384 / warn 0.65 · trigger / target 75 / 65 · ladder 69/72/75/81 · safety 0.75/0.90, liq×0.76/0.82, liq×0.93, crash ×0.2 · power law 5.82, A fair 1.16e-17 / floor 0.42e-17 / ceiling 2.4e-17 · halving 210,000, next 1,050,000 · debounce 400ms/2s · quorum min(2, relays) · TTL 90 days · store v21
-- **Tests:** the 850+ suite pins every invariant cited here; the merge, fold, and gate predicates (`mergeRecords`, `foldPlanEvents`, `isBackupGateSatisfied`) are pure and node-tested
+- **Tests:** the vitest suite pins every invariant cited here; the merge, fold, and gate predicates (`mergeRecords`, `foldPlanEvents`, `isBackupGateSatisfied`) are pure and node-tested
 
 *Related chapters: ch06–ch07 (readings, flows, the sign-off), ch09–ch10 (the bands in use), ch13 (the channels in motion), ch12 and ch15 (the gate keys and the escape hatch).*
 

@@ -20,7 +20,8 @@ export interface StressLens {
  *
  * Both faces drop a stress scenario the moment any engine input changes — correct, since a run
  * measured against inputs that have since moved reports the wrong position. But `pricePath` is one of
- * those inputs and it is rebuilt from `s.btcPrice`, which the spot poll rewrites every few seconds.
+ * those inputs and it is rebuilt from `s.btcPrice`, which the live feed (lib/liveFeed.ts) rewrites on a
+ * 0.1% move or a minute, as often as about every 10 s.
  * A scenario therefore could not outlive one quote. Holding the anchor for the duration of the lens
  * makes the background quote invisible to the reset effect while leaving every deliberate change to
  * reset exactly as before. See `isAnchorHeld` / `stressAnchorPrice` for the full reasoning.

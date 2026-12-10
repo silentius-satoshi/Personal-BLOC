@@ -48,7 +48,7 @@ Your keys, your plan.
 
 - **Files:** the refusals are enforced across the codebase rather than in one file — `src/simulation/` (pure core, no execution paths) · `src/simulation/emergencyModel.ts` (clock-free, cycle-free) · `src/simulation/powerLaw.ts` / `cycleModel` (leaves no risk module imports — the power law's support line is handed in as a number) · the `/api/strike-*` proxies (read-only, owner-signed) · the diagnostics path (metadata only)
 - **Numbers:** none new — this chapter cites no threshold not already documented in ch03–ch11; the footer disclaimer as shipped: "Planning software, not financial advice. Bitcoin-collateralized borrowing carries liquidation risk — model it before you live it."
-- **Tests:** the import-wall invariants (speculative models never reach risk math) and the no-money-in-diagnostics discipline are pinned in the 850+ suite
+- **Tests:** the import-wall invariants (speculative models never reach risk math) and the no-money-in-diagnostics discipline are pinned in the vitest suite
 
 *Related chapters: ch00–ch01 (the pitch these refusals protect), ch05 (the Almanac wall), ch10 (the console that replaces panic), ch12–ch13 (no accounts, no server), ch17 (the business posture that makes restraint affordable).*
 
