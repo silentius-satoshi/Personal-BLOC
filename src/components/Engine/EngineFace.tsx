@@ -9,9 +9,18 @@ import {
 import { useEngineMonthLog } from './useEngineFacts';
 import EngineCanvas from './EngineCanvas';
 import EnginePlate from './EnginePlate';
+import EngineMacro from './EngineMacro';
+import { MACRO_OPENS_YEARS } from './macroRun';
+import { ENGINE_OPENS_ON, ENGINE_VIEW_LABEL, engineViews, type EngineViewKey } from './macroView';
+import { todayLocalISO } from '../../utils/format';
 import styles from './EngineFace.module.css';
 
 /**
+ * The Engine — the owner's page (BL67, in v2's look — BL68), in two views by v2's Micro · Macro switch (BL61 step 2,
+ * BL69): Micro, below, the engine right now; Macro (`EngineMacro`), the whole machine to the run's end, on the plan of
+ * record. The switch is under the price bar; the view is kept for the session, in memory, and a reload opens on Micro.
+ * Going to Macro lets go of a tried price and an open card: they are Micro's.
+ *
  * The Engine · Micro (BL61, step 1) — the owner's two loans as an engine, right now: a page of his header since BL67
  * (`EnginePage`, in v2's look — BL68), no longer an Almanac face. On v2's machine card: the price bar, the status (the
  * Dashboard's level in a pill, v2's sentence), the picture, and v2's month panel ("One month, one stroke"). The facts are the Dashboard's and THIS MONTH's (`useEngineFacts`); the picture and every word are
@@ -45,9 +54,21 @@ function pageScroller(from: HTMLElement): Element {
   return document.scrollingElement ?? document.documentElement;
 }
 
+/** The view and Macro's horizon, kept for the session — in memory, never stored (a reload opens on Micro, five years). */
+let lastView: EngineViewKey = ENGINE_OPENS_ON;
+let lastYears = MACRO_OPENS_YEARS;
+
+/** The switch's two marks: a lens that looks closer, a lens that looks wider (the prototype's). */
+const VIEW_MARK: Record<EngineViewKey, string> = {
+  micro: 'M12.7 12.7 17 17M6.1 8.5h4.8M8.5 6.1v4.8',
+  macro: 'M12.7 12.7 17 17M6.1 8.5h4.8',
+};
+
 export default function EngineFace() {
   const facts = useEngineFacts();
   const reducedMotion = useReducedMotion();
+  const [view, setViewState] = useState<EngineViewKey>(lastView);
+  const [years, setYearsState] = useState(lastYears);
   const [tried, setTried] = useState<number | null>(null);
   const [open, setOpen] = useState<Opened | null>(null);
   const faceRef = useRef<HTMLDivElement | null>(null);
@@ -74,7 +95,7 @@ export default function EngineFace() {
     const ro = new ResizeObserver((es) => { for (const e of es) fit(e.contentRect.width); });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [view]);   // each view draws in its own box: measured again when the view changes
 
   const scene = useMemo(() => engineScene(facts, width, tried), [facts, width, tried]);
   const card = open !== null ? partCard(open.part, scene.card) : null;
@@ -84,6 +105,16 @@ export default function EngineFace() {
   const tone = status.level === null ? '' : status.level === 'act' ? styles.lvAct : status.level === 'watch' ? styles.lvWatch : styles.lvSafe;
   const log = useEngineMonthLog();
   const stroke = scene.card.flows !== null ? monthStroke(scene.card.flows, log.loggedUsd, scene.card.cbLiq > 0) : null;
+  /** Micro or Macro. Macro is the plan from today's real price: a tried price and an open card are Micro's, and go. */
+  const setView = (v: EngineViewKey): void => {
+    if (v === view) return;
+    lastView = v;
+    setTried(null);
+    setOpen(null);
+    setViewState(v);
+  };
+  const setYears = (y: number): void => { lastYears = y; setYearsState(y); };
+  const views = engineViews(new Date(todayLocalISO()).getUTCFullYear() + years);
 
   /** Open a part's card beside `at` — or, if it is the one open, close it. */
   const show = (part: EnginePart, from: Opened['from'], at: Rect, opener: HTMLElement | null): void => {
@@ -149,6 +180,23 @@ export default function EngineFace() {
           <EnginePlate feed={facts.feed} price={scene.realPrice} livePrice={facts.livePrice} liveAt={facts.liveAt}
             reducedMotion={reducedMotion} />
         </header>
+        <div className={styles.mmBar}>
+          <div className={styles.mmSeg} role="group" aria-label={ENGINE_VIEW_LABEL}>
+            {views.map((v) => (
+              <button key={v.key} type="button" className={view === v.key ? styles.segOn : ''} aria-pressed={view === v.key} onClick={() => setView(v.key)}>
+                <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                  <circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" strokeWidth="1.7" />
+                  <path d={VIEW_MARK[v.key]} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+                </svg>
+                <span className={styles.mmT}><b>{v.name}</b><small>{v.sub}</small></span>
+              </button>
+            ))}
+          </div>
+        </div>
+        {view === 'macro' ? (
+          <EngineMacro facts={facts} today={scene.card} width={width} wrapRef={wrapRef} reducedMotion={reducedMotion}
+            years={years} onYears={setYears} />
+        ) : (<>
         <div className={styles.readout} data-engine-status="">
           {status.chip !== null && <span className={`${styles.zoneChip} ${tone}`}>{status.chip}</span>}
           <h1 className={styles.verdict}>
@@ -186,7 +234,9 @@ export default function EngineFace() {
             <p className={styles.mmSay}>{stroke.say}</p>
           </section>
         )}
+        </>)}
       </section>
+      {view === 'micro' && (<>
       <div className={styles.tryRow} role="group" aria-label="Try a price">
         <button type="button" className={styles.ghostBtn} onClick={() => step(0.9)}>{TRY_DOWN}</button>
         <span className={styles.tryValue}>{scene.labels.priceTitle} {scene.labels.priceText}</span>
@@ -209,6 +259,7 @@ export default function EngineFace() {
           </button>
         ))}
       </div>
+      </>)}
       {card !== null && (
         <section ref={cardRef} className={styles.pop} role="dialog" aria-labelledby={titleId} data-engine-card="">
           <div className={styles.popHead}>

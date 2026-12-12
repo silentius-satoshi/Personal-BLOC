@@ -41,7 +41,7 @@ export interface Tones {
 
 interface Particle { x: number; y: number; vx: number; vy: number; s: number }
 interface Ember { x: number; y: number; vy: number; ph: number; life: number; k: number; r: number }
-interface Layer { cv: HTMLCanvasElement; key: string }
+export interface Layer { cv: HTMLCanvasElement; key: string }
 
 /** Everything that moves between scenes, one per canvas (the prototypes' `E.v`, `FX` and their kin). Never saved. The
  *  tape's own — its scale and span, the live prices it has seen, its readout, the chart as drawn — is `TapeMotion`'s
@@ -128,8 +128,9 @@ function glowSprite(m: EngineMotion, col: string): HTMLCanvasElement {
   return c;
 }
 
-/** A part that is heavy to draw and hardly moves, drawn once into its own canvas and kept until its key changes. */
-function cachedLayer(ctx: CanvasRenderingContext2D, m: EngineMotion, dpr: number, name: string, key: string,
+/** A part that is heavy to draw and hardly moves, drawn once into its own canvas and kept until its key changes. (Macro's
+ *  flywheel is drawn through it too — `macroDraw.ts`.) */
+export function cachedLayer(ctx: CanvasRenderingContext2D, m: { layers: Map<string, Layer> }, dpr: number, name: string, key: string,
   x: number, y: number, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): void {
   const px0 = Math.floor(x * dpr);
   const py0 = Math.floor(y * dpr);
@@ -149,7 +150,7 @@ function cachedLayer(ctx: CanvasRenderingContext2D, m: EngineMotion, dpr: number
 }
 
 /** A pipe: its shadow, its body, its lit top and a fine highlight. */
-function pipe3d(ctx: CanvasRenderingContext2D, points: [number, number][]): void {
+export function pipe3d(ctx: CanvasRenderingContext2D, points: [number, number][]): void {
   const path = (dx: number, dy: number): void => {
     ctx.beginPath();
     points.forEach((p, i) => (i === 0 ? ctx.moveTo(p[0] + dx, p[1] + dy) : ctx.lineTo(p[0] + dx, p[1] + dy)));
@@ -547,8 +548,9 @@ function drawCylinders(ctx: CanvasRenderingContext2D, s: EngineScene, m: EngineM
   return geo;
 }
 
-/** The flywheel's body: drawn once and kept until its angle moves. */
-function rotorBody(g: CanvasRenderingContext2D, t: Tones, rodX: number, wy: number, wr: number, angle: number, dim: boolean): void {
+/** The flywheel's body: drawn once and kept until its angle moves. One wheel, drawn wherever it is wanted: the machine's
+ *  rotor here, and Macro's big flywheel (`macroDraw.ts`). */
+export function rotorBody(g: CanvasRenderingContext2D, t: Tones, rodX: number, wy: number, wr: number, angle: number, dim: boolean): void {
   const D = rotorDims(wr);
   const { big, band, tooth, Rt, Ro, depth } = D;
   const teeth = big ? 44 : 34;

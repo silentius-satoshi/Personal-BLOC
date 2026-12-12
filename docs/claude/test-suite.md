@@ -2425,7 +2425,7 @@ goes red.)
   - `e2e/viewerAlmanac.spec.ts` (9, new — the first viewer e2e: an owner's context builds the real trusted and safe
     payloads, the viewer's page applies them through the relay path's own `applyViewerSnapshot`; round synthetic
     figures, live prices aborted, the history stubbed, a fixed day): PARITY (a phone, the loan and a logged month:
-    eleven faces — the owner's twelve less FIRE — field for field and line for line but BL48's own lines; the
+    twelve faces — the owner's thirteen less FIRE — field for field and line for line but BL48's own lines; the
     Ledger's "→ Cold" the owner's) · PARITY LIST (a computer's list, no loan and no log: the same, face for face; FIRE's
     entry the owner's alone) · WAY IN · SAFE (and trusted-shaped snapshots that can't apply — settings not an object, and the independent check's
     `settings: null`, which threw nothing: wiped, never trusted) ·
@@ -2498,11 +2498,11 @@ goes red.)
     `backPlace.test.ts` ORDER (Branches I and J).
   - `e2e/viewerAlmanac.spec.ts` 10 → 16 (a describe of its own): PREVIEW BAR (Trusted: Home · Almanac · Settings; Safe:
     Home · Settings; the ⚙ and Settings disabled, a forced tap stays) · PREVIEW HUB (the owner's preview — his Mining
-    switch on — against a real trusted viewer handed his snapshot: eleven faces, field for field and line for line but
+    switch on — against a real trusted viewer handed his snapshot: twelve faces, field for field and line for line but
     the label) · PREVIEW SAVES NOTHING (five plan faces' sliders, Decision's dock Line, Scenario's lever: the faces move;
     the stored store, `planEvents`, the pin, FIRE's inputs and inflation unchanged; no FIRE, Pin or copies) · PREVIEW WAY
     BACK ("← Preview" and the swipe — its under-layer the preview — keep the choice; no Mining column in the preview's
-    Ledger; on a long face scrolled away, the label still on screen; Exit; his own Almanac: twelve faces, copies, Pin,
+    Ledger; on a long face scrolled away, the label still on screen; Exit; his own Almanac: thirteen faces, copies, Pin,
     his Mining column, no note; the choice ends with the preview) · SAFE PREVIEW (no way in; the Almanac tab put back; a
     roster turned safe with the grid open → the preview; Settings opened inside the hub, then the roster turned safe →
     "← Preview", never "← Almanac") · FULL MODE PREVIEW (the flag set in full mode, a safe roster and a trusted one:
@@ -3163,6 +3163,9 @@ goes red.)
     `backPlace`, `viewerAlmanac` (twelve faces, a viewer's eleven). With one tile, `readFace` reads the clock the
     face opens on, so PARITY, PARITY LIST and PREVIEW HUB turn the switch and compare the Cycle Clock too (v1.2:
     `readCycleClock`, its premise the Cycle Clock's own link — without the tap it is red); v1.1 had let it out of all three.
+    And the first read is held to the Halving Clock (`halvingRead`, cut with Macro: with the face opening on Cycle the
+    three stayed green and compared the Cycle Clock twice). ⚠ The entries above are dated: BL48's and BL50's keep the
+    counts they shipped with (thirteen, a viewer's twelve) — an entry here is its batch's record, never rewritten.
 - **The look's three (BL71; 2026-12-08; v1.1 the same night)** (spec `pbloc-spec-look-three-v1`; Standard; no store
   change; the owner's three words at the Light batch's look, built on its branch before the merge; +1 unit file,
   +4 unit tests, +4 e2e). Round figures: the Light batch's loan — $50,000 on 1 ₿ at $100,000. v1.1 is the review of
@@ -3291,6 +3294,196 @@ goes red.)
     "$10,000.00 of $25,000.00", then at a live $80,000 "50% used" beside "$10,000.00 of $20,000.00", the saved price
     unmoved; the Dashboard's "Strike BLOC credit 50%", and 40% back with the next price; manual mode: the card and the
     gauge stand at 40% while the chart hears $80,000).
+
+- **Engine · Macro (step 2 of the Engine, BL61, BL69; 2026-12-04)** (spec `pbloc-spec-engine-macro-v1`; Standard; no
+  store change; +5 unit files, +77 unit tests, +1 e2e file, +21 e2e — v1.1 added seven unit tests and four e2e, v1.3 six
+  and two, v1.4 four and two, with one more in `supportPolicyView.test.ts`, v1.5 one and one, with one more in
+  `supportPolicyWiring.test.ts`). Synthetic round figures throughout: $50,000 on 1 ₿
+  at Coinbase, $20,000 on 1 ₿ at Strike (the unit tests), $10,000 on 0.5 ₿ (the browser's seed, Micro's), $100,000.
+  - `src/components/Engine/__tests__/macroRun.test.ts` (10, new): ⭐ ONE SEQUENCE ×3 (THIS MONTH's run is `planPathRun`
+    on its flat year, field for field, and carries its facts; a path of any length — the support line, the rows and the
+    path as long as it; the caller's path never kept or changed) · ⭐ SAME RUN (on each path and at 5 and 20 years the
+    rows are the Decision face's own sequence's, built a second time in the test: the path, the support line, THE MOVE,
+    the engine's whole result) · ⭐ MONTH 0 (Macro starts where THIS MONTH starts: the same start date, move and
+    support, today's price exactly) · ⭐ PATHS · ⭐ HORIZON (5, 10, 20 years; junk opens on five; one year to twenty) ·
+    ⭐ DEFAULTS (read off `DecisionFace.tsx`: Support, on the line, 60 months, a 240-month cap, the cycle unshifted) ·
+    ⭐ CALENDAR ×2 (month m is m calendar months on, its leg the Cycle Clock's; the turns strictly inside the run, each
+    in the month that holds it).
+  - `macroScene.test.ts` (25, new): ⭐ LAYOUT ×2 (the prototype's phone machine at 390 px; never narrower than 300 px
+    or wider than 700) · ⭐ GEOMETRY · ⭐ SERIES (the run's path and support line; month-ends on the Decision chart's
+    own liquidation line, today's the Dashboard's; the zones; every line inside the scale) · ⭐ ROW VIEW ×2 (a travelled
+    month's status is `deriveSafetyView` on the row — levels, liquidation price, buffer, at-support reading; the
+    Dashboard's as-of date and an entered liquidation price never reach a row: the debt is not accrued again) ·
+    ⭐ TODAY ×2 (month 0 is Micro's card, the very object; with a move to make this month, the liquidation price, the
+    loans at support, "over" and cold storage are still the position as it stands — never the run's opening — and the
+    move shows as month 1's) · ⭐ LOANS (each loan at that month's support by `ltvOf`, under the plan's own stops; "over"
+    by the plan's month-end rule) · ⭐ TANKS (what the line paid this month and so far; who paid the rest — income, the
+    cash reserve, nothing: the four parts are the bill, and income never pays more than it is; at the goal; cold
+    storage against the run's peak, on a run handed in where it falls) · ⭐ GYRO · ⭐ OUTSIDE ×2 (today the day's move,
+    calm under 5%, rough from 10%, nothing to read for a typed price; a travelled month, the plan's zone) · ⭐ ENGINE ·
+    ⭐ PLAN (the whole run, the same at every month) · ⭐ VERDICT · ⭐ PLAY END (v1.1: Play stops at the last month, at
+    a sale's month, at month 1 for a run that sells in its opening month — on $95,000 against 1 ₿ at $100,000 the run's
+    `liqMonth` is 0 — never at today; over the grid the stop is a month of the run that says the sale) · ⭐ MONTH PART (v1.1: for every month of twenty runs
+    `macroMonth` is the scene's own month, card, sale, lamps and verdict — alone, and with the run's figures handed
+    in) · ⭐ MONTH · ⭐ WHEEL (the flywheel never turns back; a hand's angle finds its month) · ⭐ REGIONS · ⭐ STRIKE SOLD
+    (v1.3: on $25,000 against 0.5 ₿ at Strike with a $40,000 line, income $4,000 and bills $3,500 — month 1's call sells,
+    Coinbase never does — the plan's figure is each month's `strikeLiquidatedBtc` over the months shown, the engine's own
+    total; a month's sale its row's, today's none) · ⭐ EVERY COIN (v1.4: $35,000 on the same 0.5 ₿ — month 1's
+    immediate sale takes every coin and leaves debt: the month's sale carries what is still owed, the run's figure the
+    last sale's, and the faces' summary the same figure off the same run; a later sale back to 65% after coins came back
+    is the last sale's; a sale under the coins' value, none; coins unknown, never "every coin"; a call met in part by the
+    cash reserve carries the row's cash, cold under the display floor none) · ⭐ STRIKE LAMP (v1.3: the Plan lamp "coins sold" at every month;
+    Play plays the run) · ⭐ STRIKE SWEEP (v1.3: over 54 runs the plan's figure says a sale exactly where the engine sells
+    Strike's coins inside the horizon — sales and none both reached).
+  - `macroView.test.ts` (21, new): ⭐ SWITCH · ⭐ ONE MONTH (today "Today:", a travelled month its own name; the
+    sentence is Micro's on the month's figures) · ⭐ SOLD (the sale's sentence; no at-support line; the tank's "coins
+    sold: no new debt", on the engine's own rule — nothing drawn after a sale) · ⭐ AT SUPPORT (the Dashboard's line on
+    either side of the limit, every month with a reading; the move's clause today only) · ⭐ OUTSIDE WORDS · ⭐ ENGINE
+    WORDS · ⭐ PLAN WORDS · ⭐ BOARD WORDS · ⭐ BOARD CELL (a pressed lamp's reading over its name, in its own level) ·
+    ⭐ STEADY LIST (v1.1: on six kinds of run, whatever the page shows at any month with any lamp pressed — the
+    status's four texts, the bar's first cell, each lamp's reading, built as the page builds them from the whole scene —
+    is in `macroSteady`'s list, each once) · ⭐ STEADY TEXT (v1.1: the headline whole; the chip and the at-support line
+    only where the month has them; a run with a sale lists both kinds) ·
+    ⭐ LABELS (the flywheel, the chart's key with the month's figures, the limits by `limitText` — a held limit keeps
+    its decimals, "Both limits 45%" where they are alike — the titles, the note) · ⭐ TANK WORDS (who pays; why the line
+    rests in each zone, at the goal; never "pays" on a resting line; the cash reserve named; v1.3: a month with no bills
+    says so, never "no room to borrow" — every month of a run with no bills) · ⭐ COLD MOVE (v1.3: 4 ₿ at Coinbase, a move
+    this month that sends coins to cold — month 1 says them "since today" (v1.4: shorter, to read at 320 px), no later
+    month does, and a run with no move never) · ⭐ ARIA · ⭐ PLAYER (v1.3: Play names the year of the month it stops at; "again" only
+    once a Play reached it) · ⭐ STRIKE WORDS ×2 (v1.3: on STRIKE SOLD's run, the lamp names the coins and the month at
+    every month, never "no coins are sold"; the sale's month — "Jan 2027: Strike's margin call sold …" — and the
+    picture's words say it, the month after reads as before, and the list the status keeps its height for holds it;
+    several months of sales, with Coinbase's sale, with bills nothing pays — each said; v1.4: the sale's month keeps
+    Coinbase's own chip and headline — Safe, where v1.3 said "Poor" — with the sale the line under them; with no Coinbase
+    loan the sale heads the month with no chip, and the month after says "Coinbase can sell nothing"; the lamp's
+    every-coin words — one sale, several, nothing more owed) · ⭐ STRIKE MONTH (v1.4: the sale's month whole on a scene
+    handed in — the cure's cash, its cold, both; every coin and what is still owed, or nothing more; the chip and headline
+    Coinbase's; in Coinbase's sale month the sale joins its line, in the status and the picture; no reading, no chip) ·
+    ⭐ SLIVER (v1.5: `soldBtcText` — ₿0.500, ₿0.001 at the display floor, ₿0.00049, ₿0.00016, ₿0.00006, ₿0.00000040,
+    "under ₿0.00000001"; a ₿0.00016 sale in the status's second line, the no-chip headline, the picture's words and the
+    lamp; and against the engine a scan — Strike $25,000–$29,000 by $5 on 0.5 ₿, no Coinbase loan, a one-month
+    reserve, Support and the 4-yr cycle — where a cash cure a few dollars short sells a sliver: no sale's words say
+    "₿0.000", the sliver's say its five places; sales and slivers each asserted met. ⚠ its pattern reads a SALE's
+    amount alone — cold storage may well hold ₿0.000) ·
+    ⭐ STRIKE SAYS (v1.4: 108 runs — three Strike loans, four Coinbase positions (as given, none, selling in month 1,
+    already over its line today), a cash reserve or a little cold, three paths: every month Strike's call sells in says
+    the sale by `strikeOwedAfterSale` — every coin and what is still owed, never "back to 65%", or back to 65%, never
+    "every coin" — names the cure's cash and cold exactly when the row has them, keeps Coinbase's chip (or its sale's,
+    or none); the month after says nothing of it; and the lamp and the faces' sentence agree with Macro's figure. 43
+    sale months: 10 every coin, 33 back to 65%, 4 with cash, 4 with cold, 22 in or after Coinbase's sale — 11 after —
+    11 under Coinbase's chip, 10 with none; each kind asserted met. v1.5: the kind is read off the row's own coins and
+    `strikeOwedAfterSale` checked against it — it was the test's own oracle; no sale says "₿0.000"; and the run's
+    words — the lamp, the faces' sentence — say what the last sale left, "leaving $X owed", never "is still owed": met
+    in runs that left debt, and in runs that went on to repay it).
+  - `macroDraw.test.ts` (10, new; the frame drawn on a canvas that draws nothing and notes each call — the Engine's
+    recorder, its text as wide as its letters at the font's size): ⭐ FINITE (twelve kinds of position — no Coinbase
+    loan, nothing on Strike, a debt with no coins behind it, a sale, unpaid bills, a goal, a cash reserve, a move to
+    make, no bills, nothing anywhere — on three paths, three widths and five months, moving and still: no infinite or
+    NaN number reaches the canvas) · ⭐ WORDS (every word printed is one `macroLabels` handed it, or a year the scene
+    marks; the flywheel's, the chart's, the loans' and each tank's words are all printed) · ⭐ NARROW (the key names
+    every zone the run has at any width, in order, inside the chart; the title gives way to it — the long one, the
+    short one, then none; the pipe's note only where it fits; both limits named once where they are alike) · ⭐ FIT (a
+    tank's words at the size that fits the tank, 300 to 700 px, never past its wall) · ⭐ FIT (v1.1: the flywheel's
+    words inside the picture on a rising and a falling month, 300 to 700 px — the leg's two parts at one size, the rest
+    starting where the word ends, smaller at 300 px where at 12.5 px it would pass the edge; and again on a font a
+    fifth wider — the recorder's `LETTER` — where the foot at its own 11 px would pass a 300 px edge) · ⭐ KEY CLEAR (v1.1: over
+    four runs, four widths and four months no turn's year is printed over the chart's key, each turn keeps its mark,
+    and at least one year did give way) · ⭐ STILL (reduced motion: forty
+    frames on, the same calls — no bubbles, no wave, no moving dashes; a new month at once; with motion the same scene
+    does move; v1.3: chance held at 0 for the still frames, so a bubble or puff reduced motion failed to hold back rises
+    in every frame — a planted one is red every run, where v1.3's first plant run saw D2 green once; v1.4: each thing
+    that could move is one the months have — liquid deeper than the 8 px bubbles need, and a shut valve for steam — and
+    with motion each shows in forty frames; the stub let go in a `finally`) · ⭐ READABLE (v1.4: month 1's cold line after
+    today's move at 10 px or more at 300, 320 and 390 px — v1.3's "…, with this month's move" was drawn at 6 px at
+    320) · ⭐ PLAYHEAD (it
+    comes to the scene's month, never back, never past; held by a hand, at once) · ⭐ NEAR.
+  - `macroWiring.test.ts` (11, new; read off the source): ⭐ ONE RUN (the hook hands THIS MONTH's facts, the very
+    object, to the plan's builder; no engine or placement call in the Engine's folder; `planMonthRun` is `planPathRun`
+    on its flat year, one body; the builder stays belief-free) · ⭐ CROSSING (beliefs become numbers in two Engine
+    files: the facts hook and `macroRun.ts`) · ⭐ LAYERS (the drawing's imports; no figure and no dollar of its own;
+    the page writes no text between tags and no label in place) · ⭐ READS ONLY (no store, no storage; the path, the
+    view and the horizon in module variables) · ⭐ SWITCH · ⭐ DAY (the Outside lamp's day is the price bar's own
+    expression) · ⭐ BAR (one row; one lamp pressed at a time; each ring by its own lamp; never a fixed height) · ⭐ FIT
+    (the tanks' words fitted, measured; the pipe's note only where it fits) · ⭐ STILL (v1.3: Play's word by `playWordOf`
+    at the stop's own month; "again" marked by a Play that reached it, unmarked by a hand's travel; v1.4: the stop is
+    `stopKey` — path, horizon and month — never the run object; v1.5: the effect that stops Play sets the month to the
+    stop, `Math.min(m, end)`, before it marks it) · ⭐ HAND (v1.3: a finger's wobble still taps; the
+    chart's press captures its pointer; v1.4: a mouse's main button alone, on the chart and the wheel; a lost pointer
+    ends the press on both; v1.5: `onCancel` alone marks a press `cancelled`, and `onClick` returns on it) · ⭐ STEADY (v1.1: the
+    page and the list build a month's words by `monthWords`, on `macroMonth`; the text and the bar carry their least
+    heights; the twin has the status's own classes on its own elements, each twice in the file; the hook measures on a
+    new list and a new layout only — the twin's width and the headline's size, the window's resize heard as well as the
+    twin's — every text, cell and reading, and leaves the twin empty; it lays out only what it has not measured in this
+    layout, and a new layout forgets; `.statusText` is the readout's grid, declaration for declaration).
+  - Moved on purpose: `engineWiring.test.ts` WRITES NOTHING (the tried price is set in six places: the switch lets go
+    of it); `e2e/engine.spec.ts` POP COMPUTER (the switch's row puts Micro's pipes under an 800 px fold: the test
+    brings the picture on screen first, and asserts the pipes are on it); `onScreen.test.ts` ⭐ ONE RULE FOR BOTH is ⭐ ONE
+    RULE FOR ALL (v1.2: Macro's canvas is the app's third observer. It was written before LIVE's rule, on the old line —
+    "any entry on" — and ONE RULE turned red when Macro was cut on LIVE's tree; it reads its observer through
+    `onScreenNow` now, and `macroWiring.test.ts` ⭐ STILL pins the line. Mutation: Macro's canvas back on any entry →
+    both red).
+  - `e2e/engineMacro.spec.ts` (21, new; the Engine spec's seed and fixed clock — 23 Nov 2026 — so "Today" is Nov 2026
+    and month 14 is Jan 2028): ⭐ SWITCH (opens on Micro; Macro's status, picture and note; Micro's try row gone; kept
+    across the header's pages; nothing written; a reload opens on Micro) · ⭐ TODAY ×2 (Macro's status is Micro's under
+    "Today: ", word for word; with a move to make this month — 2 ₿ on Strike, nothing drawn — the status keeps the
+    move's clause, the picture reads Coinbase at support as it stands, 74%, and next month the plan's, within) ·
+    ⭐ BOARD (one bar, 52 px; each lamp's level and sentence; three full-size buttons; a pressed lamp's reading in the
+    cell, the bar's height unchanged; a travelled month reads the zone) · ⭐ TRAVEL with ⭐ STEADY (the slider, a key a
+    month; the status, the picture and the player name one month; the at-support line over and within; the picture
+    sits where it sat at seven months; Back to today) · ⭐ PLAY (2× first; Play beckons until played; the months go by;
+    Pause stays on its month; it stops at the last month and offers to play again; again starts from today; a hand on
+    the slider pauses it) · ⭐ HAND (a real finger's sideways stroke along the chart travels to month 30; an up-and-down
+    one scrolls the page and travels nowhere; a tap goes to month 45; a mouse drags; off the chart nothing; the wheel:
+    half a turn on, a quarter back, back past the start to today, never before it; a finger on the wheel never scrolls
+    the page; v1.3: a finger's tap that wobbles 6 px still goes there, and a mouse let go off the canvas, back over the
+    chart with no button, travels nowhere; v1.4: a right-button drag along the chart, or round the wheel, travels
+    nowhere, and a press whose pointer is released mid-drag travels no further; v1.5: a finger's press whose pointer
+    is released — after a 1 px move, so the capture was really held — taps nowhere, and the same touch with its pointer
+    kept taps to month 40) · ⭐ PATHS (Support, Fair, the 4-yr cycle; 20 years to 2046; a shorter run holds the month inside it;
+    kept for the session; nothing written; a reload opens on Support, five years) · ⭐ SAME PLAN (3 ₿ behind the loan:
+    the Decision face's "By the end" on Support — the month and the coins in cold storage — is Macro's last month's) ·
+    ⭐ STILL (reduced motion: no frames asked for, a still frame a month, Play still steps) · ⭐ MOVING (the loop runs
+    on screen) · ⭐ OFF SCREEN (v1.3: at 390 × 500 the picture starts under the fold — no loop; on screen, the loop; Play
+    pressed and the page scrolled away, none; the canvas's own observer handed a fling's "on, then off" in one callback:
+    still none — S22, "any entry on", runs 31 frames there; back on screen, the loop) · ⭐ NARROW (320 px: no sideways scroll, the bar and each lamp inside the screen, no word cut) · ⭐ EVERY
+    MONTH (v1.1: every month of four runs, each on a page of its own — 390 px; 440 px, where the headline is one line
+    today and two from next month; 480 px on the twenty-year cycle, where the line under it gains a line; and a seed on
+    which Coinbase sells coins, so the at-support line leaves — the picture sits in one place, the words and the bar
+    keep one height, exactly the tallest month's; the hidden twin is left empty and outside the status; a new width
+    measures again — 70 px narrower, where the words need more room. v1.0's STEADY saw seven months at 390 px, and at
+    440 px the picture moved 23 px leaving today. Where a line wraps is the font's: the run with a sale changes height on
+    any font, and that is the premise asserted) · ⭐ COMPUTER (v1.1: an 840 px window, the 4-yr cycle and a sale —
+    every month kept at one height; widened to 1130 px, where the column is as wide but the headline grows from 19 to
+    26 px and the tallest month takes more room, and narrowed back: each time the picture sits in one place and the
+    words are kept exactly as tall as the tallest month there) · ⭐ SELLING TODAY (v1.1: $90,000 on 1 ₿, past the liquidation level
+    today, at 351 px: the status as it stands — "would sell"; the Engine lamp's "under liquidation" takes two lines in
+    the bar's cell, a fifth wider than its room, and the bar is that tall pressed or not, the picture in one place; Play
+    is "Play the plan to 2026" (v1.3: the year it stops at), plays to month 1 — "Coinbase sold coins in Nov 2026 on this
+    path." — and only then offers "again"; travelled past the stop by hand, it is not "again") · ⭐ STRIKE SELLS (v1.3:
+    the browser's seed with $25,000 on Strike and a $40,000 line — the run v1.2's check found the lamp saying "no coins
+    are sold" over: the Plan lamp names the coins and Dec 2026 at today, pressed "Strike sold Dec 2026"; month 1's status
+    and the picture's words say the same coins; month 2 reads as before; Play plays on past it; v1.4: month 1's headline
+    is Coinbase's own buffer, its chip Safe, with the sale the line under it) · ⭐ EVERY COIN (v1.4: $37,000 on Strike's
+    0.5 ₿ — the lamp says every coin behind its loan (₿0.500) in Dec 2026 and what it left owed; month 1 and the
+    picture say what is still owed, never "back to 65%"; v1.5: at the run's last month the Engine lamp says nothing is
+    owed on Strike — the run repaid it — and the Plan lamp says the same "leaving $… owed", never "is still owed") ·
+    ⭐ NO COINBASE LOAN (v1.4: no Coinbase loan, $25,000 on Strike — today
+    and month 2 say "There is no Coinbase loan, so Coinbase can sell nothing."; month 1's sale heads the status, with no
+    chip) · ⭐ LIVE TICK (v1.1: the feed live, the clock running: a price 0.09% up — the saved price stays, so
+    the run is the same — changes today's headline, and the hidden twin sees a handful of changes, at most 40: one text
+    laid out, not sixty-one; v1.4: Play from month 59 stops at the end with "again", and a price 0.5% up — a new run —
+    keeps it) · ⭐ STOP MOVES (v1.5: the feed live, the clock running, Play at 1×: past month 6 the price falls to
+    $55,000, under the loan's liquidation price — the new run sells in Dec 2026, so its stop is month 1, behind the
+    playhead: Play stops AT month 1 and offers "Play the plan again"; again plays to the same stop).
+  - `src/components/Almanac/__tests__/supportPolicyView.test.ts` (v1.4, +1): the faces' every-coin sentence — one sale,
+    nothing more owed, several months — and the summary reading the run's LAST sale; against the engine, `callRun` with
+    $55,000 on Strike sells its whole 1 ₿ and leaves debt, and $45,000's immediate sale stops at 65% ("every coin" is
+    never read from the call's state). v1.5: named ⭐ EVERY COIN SAID; the sentence says what the sale left —
+    "leaving $600 owed", "leaving nothing owed" (`owedLeftWords`) — and the month's own words stay `owedAfterWords`.
+    `supportPolicyWiring.test.ts` (v1.5, +1): ⭐ FOOTER — Strategy's footer and Decision's disclaimer both end the
+    model's sale "…back to 65%, or of every coin where the loan has reached their value." `decisionView.test.ts`'s G4
+    string moved with it. `engineView.test.ts`'s no-loan and nothing-owed sentences moved on purpose: "…so
+    Coinbase can sell nothing." (the owner's call, 2026-12-11: Micro and Macro alike).
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

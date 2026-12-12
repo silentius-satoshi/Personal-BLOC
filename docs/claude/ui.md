@@ -27,9 +27,11 @@ Which screen prints through which formatter: § Critical Constraints ("THIS MONT
 to the cent").
 
 **Percents that carry a promise go through their one formatter** (`utils/format.ts`): a loan level through `fmtLtvPct`
-(an infinite one is "∞", never "Infinity%"), and the room to a liquidation price through `fmtBufferPct` — "41.86%
-buffer", two decimals (BL71; one until then), rounded DOWN, so it never shows more room than there is (BL64: the Engine's
-word, the Safety card's Coinbase and Strike lines too).
+(an infinite one is "∞", never "Infinity%"), and a "buffer" — the room to a liquidation price as the Engine and the
+Safety card's Coinbase and Strike lines say it — through `fmtBufferPct`: "41.86% buffer", two decimals (BL71; one
+until then), rounded DOWN, so it never shows more room than there is (BL64). Every other sentence for that distance
+keeps its own rule — F11's "N% below today" first among them; `rules-in-full.md`'s buffer row lists each, and
+moving one is the owner's call.
 
 **The price that ticks is ONE price (BL71).** The price chart's headline — on the Dashboard, on THIS MONTH and Daily
 and on a viewer's home, in whole dollars everywhere (BL72, the owner's look of 2026-12-09: the Journal's to the cent no
@@ -529,9 +531,10 @@ socket's subscribe messages lands first is a race (the strip's hold against the 
 channel the socket is left on (`subscribedChannels`, e2e/helpers.ts), never the exact messages. The helper is strict
 (v1.1): it reads one log per socket and returns `unexpected: …` for a second subscribe, a subscribe before the other
 channel is given back, an unsubscribe of a channel that is off, or any message that is not the feed's own — keep a
-fake feed's log per socket (`sent: string[][]`), or a reconnect's first subscribe reads as a second one. (8) A third
-IntersectionObserver must read its entries through `onScreenNow` — `onScreen.test.ts` ONE RULE FOR BOTH lists the only
-two observers and the one place an entry is read.
+fake feed's log per socket (`sent: string[][]`), or a reconnect's first subscribe reads as a second one. (8) Another
+IntersectionObserver must read its entries through `onScreenNow` — `onScreen.test.ts` ONE RULE FOR ALL lists the only
+three observers (the Engine's two canvases — Macro's the third, which met the rule red — and the strip) and the one
+place an entry is read.
 
 Pinned by `liveStrip.test.ts` and `e2e/liveChart.spec.ts` (`docs/claude/test-suite.md`, "LIVE on the price chart").
 

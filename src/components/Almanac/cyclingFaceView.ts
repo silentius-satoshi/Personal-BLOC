@@ -983,7 +983,7 @@ export function strikeCapReading(
     'strikeMarginMonth' | 'firstSurvivalYieldMonth' | 'strikeTopUpExhaustedMonth' | 'firstStrikeTopUpMonth'
     | 'totalStrikeTopUpBtc' | 'liqMonth'
     | 'firstStrikeCallMonth' | 'strikeCallsCured' | 'strikeCallsSold' | 'totalCashToCureUsd'
-    | 'totalStrikeCureColdBtc' | 'totalStrikeLiquidatedBtc'>,
+    | 'totalStrikeCureColdBtc' | 'totalStrikeLiquidatedBtc' | 'rows'>,
   capPct: number,
 ): StrikeCapReading {
   const on = capPct > 0;

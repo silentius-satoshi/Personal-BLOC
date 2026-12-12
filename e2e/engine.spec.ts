@@ -475,8 +475,12 @@ test.describe('the Engine · Micro (BL61)', () => {
       await start(page);
       await openEngine(page);
       await expect(status(page)).toBeVisible();
+      // BL61 step 2 — the Micro · Macro switch sits over the status, so on an 800 px screen the picture's foot is under
+      // the fold: bring the picture on screen first, as a hand would
+      await canvas(page).scrollIntoViewIfNeeded();
       const c = (await canvas(page).boundingBox())!;
       expect(c.width, 'POP COMPUTER premise: the canvas at its widest').toBe(700);
+      expect(c.y + 510, 'POP COMPUTER premise: the pipes are on the screen').toBeLessThanOrEqual(800);
       for (const [name, x, y, w, h, title] of [
         ['the gauge', 14, 9, 80, 80, 'Loan level 50.0%'], ['the price', 630, 126, 62, 30, 'Bitcoin $100,000'],
         ['Coinbase\'s tube', 487, 110, 83, 268, 'Coinbase'], ['the pipes', 0, 456, 700, 54, 'This month'],

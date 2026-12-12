@@ -248,7 +248,7 @@ describe('⭐ strikeCallVerdict — Ownership enters its Strike-call branch on t
       strikeMarginMonth: null, firstSurvivalYieldMonth: null, strikeTopUpExhaustedMonth: null,
       firstStrikeTopUpMonth: null, totalStrikeTopUpBtc: 0, liqMonth: null,
       firstStrikeCallMonth: null, strikeCallsCured: 0, strikeCallsSold: 0, totalCashToCureUsd: 0,
-      totalStrikeCureColdBtc: 0, totalStrikeLiquidatedBtc: 0, ...o,
+      totalStrikeCureColdBtc: 0, totalStrikeLiquidatedBtc: 0, rows: [], ...o,
     });
     expect(strikeCallVerdict(strikeCapReading(res({ strikeMarginMonth: 46 }), 60)))
       .toEqual({ color: 'var(--red)', text: 'Strike margin call in month 46. 72-hour cure window, unlike Coinbase.' });

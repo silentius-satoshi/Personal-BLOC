@@ -79,7 +79,8 @@ describe('⭐ it writes nothing', () => {
       expect(code, `WRITES NOTHING ${f}: no raw write, no storage`).not.toMatch(/useStore\.setState|getState\(\)|localStorage|sessionStorage/);
     }
     expect(FACE, 'WRITES NOTHING the tried price is the face\'s state').toContain('const [tried, setTried] = useState<number | null>(null);');
-    expect(FACE.match(/\bsetTried\b/g)?.length, 'WRITES NOTHING set by the drag, the two steps and the two ways back only').toBe(5);
+    // …and let go of by the switch to Macro (BL61 step 2): Macro is the plan from today's real price
+    expect(FACE.match(/\bsetTried\b/g)?.length, 'WRITES NOTHING set by the drag, the two steps, the two ways back and the switch only').toBe(6);
     expect(CANVAS, 'WRITES NOTHING the canvas only reports a tried price, kept in the frame')
       .toContain('onTry(Math.min(Math.exp(hi) * 0.985, Math.max(Math.exp(lo) * 1.01, price)));');
   });

@@ -171,7 +171,7 @@ export function cbAtSupportLine(
 /** Run 4.1 (BL29) — the plan's limit as a percentage, with its own decimals when it has them, at most two (a restored
  *  setting can be 45.5; §16.11): "45%", "45.5%", "45.25%" — and a 45.0951% limit, "45.1%". Printed from the hundredths
  *  the figure is held against (`atSupportLtvText`), so the line reads one limit: a 40.305% limit prints "40.31%". */
-function limitText(limit: number): string {
+export function limitText(limit: number): string {
   const hundredths = Math.round(limit * 10_000);
   return fmtLtvPct(hundredths / 10_000, hundredths % 100 === 0 ? 0 : hundredths % 10 === 0 ? 1 : 2);
 }

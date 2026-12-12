@@ -1049,7 +1049,7 @@ export default function UnifiedFace() {
         {(CB_LLTV * 100).toFixed(0)}% with no cure window, Strike calls at{' '}
         {(STRIKE_MARGIN_CALL_LTV * 100).toFixed(0)}% with 72 hours to cure.{' '}
         {applied
-          ? `With the support policy on, a Strike margin call is modelled — cash, then cold, then a sale back to ${Math.round(STRIKE_CURE_LTV * 100)}%.`
+          ? `With the support policy on, a Strike margin call is modelled — cash, then cold, then a sale back to ${Math.round(STRIKE_CURE_LTV * 100)}%, or of every coin where the loan has reached their value.`
           : 'The engine flags a Strike call but does not model the seizure.'}{' '}
         Not financial advice.
       </div>

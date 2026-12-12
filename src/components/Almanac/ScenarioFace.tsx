@@ -29,7 +29,9 @@ interface Lever {
   decimals: number;
   cbOnly?: boolean;
   /** R4 (BL73's run) — the lever's floor: the price starts at $1,000, as the app's own price field does (`ltvOf` reads a
-   *  $0 price as no LTV, so "Credit used" fell back to the line's share there; $1 read 4,000,000%). Others at 0. */
+   *  $0 price as no LTV, so "Credit used" fell back to the line's share there; $1 read 4,000,000%). Others at 0. The
+   *  what-if takes the floor as it is typed (`onChange` below): the field's own `min` binds only when it is left, so a
+   *  "0" still being typed read the line's share, green, "No dimension worsens" (BL73's run, its Minor 1). */
   min?: number;
 }
 const LEVERS: Lever[] = [
@@ -127,7 +129,7 @@ export default function ScenarioFace() {
               decimals={l.decimals}
               min={l.min ?? 0}
               value={overlay[l.key] ?? currentInputs[l.key]}
-              onChange={(v) => setOverlay((o) => ({ ...o, [l.key]: v }))}
+              onChange={(v) => setOverlay((o) => ({ ...o, [l.key]: Math.max(l.min ?? 0, v) }))}
               save="live"
             />
           ))}

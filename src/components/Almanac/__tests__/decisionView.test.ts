@@ -834,7 +834,7 @@ describe('⭐ G4 — the disclaimer is Strategy\'s policy-aware wording, as one 
       + 'calculation. Both facilities are full-recourse; Morpho liquidates instantly at 86% with no cure window, '
       + 'Strike calls at 70% with 72 hours to cure. ';
     expect(decisionDisclaimer(true)).toBe(`${head}With the support policy on, a Strike margin call is modelled — `
-      + 'cash, then cold, then a sale back to 65%. Not financial advice.');
+      + 'cash, then cold, then a sale back to 65%, or of every coin where the loan has reached their value. Not financial advice.');
     expect(decisionDisclaimer(false))
       .toBe(`${head}The engine flags a Strike call but does not model the seizure. Not financial advice.`);
   });

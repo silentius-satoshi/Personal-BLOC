@@ -6,7 +6,7 @@ import {
   DEFAULT_SUPPORT_POLICY_SETTINGS, DEFAULT_BREAKER_REARM_MONTHS, SUPPORT_POLICY_RANGES, PAY_DOWN_MIN_GAP,
   effectivePolicySettings, ZONE_LABEL, ZONE_LETTER, ZONE_ORDER, ZONE_COLOR, policyReading, policyHeadline,
   policyDetails, neverDrawsNote, policyPauseReason, drawPauseClause, zoneStrip, policyLimitPct, coldShown,
-  strikeCallSummary, strikeCallSentence, billsRemainderTail, policyUnpaidNote, policyAlert, policyStopSentence,
+  strikeCallSummary, strikeCallSentence, strikeOwedAfterSale, owedAfterWords, owedLeftWords, billsRemainderTail, policyUnpaidNote, policyAlert, policyStopSentence,
   policyIgnoredNote, zoneStripLabel, settingReadouts, defenseLineNote, policyTileSub, policyColdNote, policyTip,
   fmtPolicyPct, DUST_USD, shownUsd, DISPLAY_DUST_BTC, shownBtc, policyReserveNote, repaidTail, fmtBelowPct,
   type PolicyReading, type PolicyTone, type SupportPolicySettings, type NeverDraws,
@@ -217,7 +217,7 @@ describe('ZONE_LABEL / ZONE_LETTER', () => {
 // ── 10 · the reading, the headline, the details ──────────────────────────────────────────────────────────────────
 
 describe('strikeCallSummary / strikeCallSentence — one sentence for the card and the state line', () => {
-  const c = { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0.05, soldBtc: 0 };
+  const c = { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0.05, soldBtc: 0, owedAfterUsd: null };
   it('the spec\'s two sentences', () => {
     expect(strikeCallSentence(c)).toBe('Strike margin call in month 18 — cured with $4,000 of cash and 0.0500 ₿ from cold; nothing sold.');
     expect(strikeCallSentence({ ...c, cured: 0, sold: 1, cashUsd: 0, coldBtc: 0, soldBtc: 0.1429 }))
@@ -233,10 +233,41 @@ describe('strikeCallSummary / strikeCallSentence — one sentence for the card a
     expect(strikeCallSentence({ ...c, cashUsd: 0, coldBtc: 0.000002 })).toContain('0.00000200 ₿ from cold');
   });
 
+  it('⭐ EVERY COIN SAID — a last sale that took every coin behind the loan says so, and what it left owed: never "back to 65%", never "is still owed" (v1.4, v1.5)', () => {
+    // mutations: the 65% sentence over every coin → red; the summary reading the run's FIRST sale, not its last → red;
+    // "every coin" read from the call's state (an immediate sale can still stop at 65%) → red
+    const sold = { ...c, cured: 0, sold: 1, cashUsd: 0, coldBtc: 0, soldBtc: 0.5 };
+    expect(strikeCallSentence({ ...sold, owedAfterUsd: 600 })).toBe('Strike margin call in month 18 — 0.5000 ₿ sold, every coin behind the loan, leaving $600 owed.');
+    expect(strikeCallSentence({ ...sold, owedAfterUsd: 0 })).toBe('Strike margin call in month 18 — 0.5000 ₿ sold, every coin behind the loan, leaving nothing owed.');
+    expect(strikeCallSentence({ ...sold, cured: 1, sold: 2, soldBtc: 0.6, owedAfterUsd: 600 }))
+      .toBe('Strike margin calls in 3 months, the first in month 18 — 0.6000 ₿ sold, every coin behind the loan, leaving $600 owed.');
+    // v1.5 (Claude Code's M1): a run's summary says what the sale LEFT — the run goes on, and may repay it — while the
+    // sale's own month says what is still owed (mutation: the month's words in the summary → red)
+    expect([owedLeftWords(600), owedLeftWords(0), owedLeftWords(0.4)]).toEqual(['leaving $600 owed', 'leaving nothing owed', 'leaving nothing owed']);
+    expect([owedAfterWords(600), owedAfterWords(0)]).toEqual(['$600 is still owed', 'nothing more is owed']);
+    // the run's LAST sale says how it ended
+    const row = (m: number, soldBtc: number, coll: number, bal: number): CyclingRow =>
+      ({ m, strikeLiquidatedBtc: soldBtc, strikeCollateralBtc: coll, strikeBalance: bal }) as unknown as CyclingRow;
+    const sim = (rows: CyclingRow[]) => ({ firstStrikeCallMonth: 1, strikeCallsCured: 0, strikeCallsSold: 2, totalCashToCureUsd: 0, totalStrikeCureColdBtc: 0, totalStrikeLiquidatedBtc: 0.6, rows });
+    expect(strikeCallSummary(sim([row(0, 0, 0.5, 30_000), row(1, 0.1, 0.4, 20_000), row(2, 0.4, 0, 600), row(3, 0, 0, 610)]))!.owedAfterUsd, 'the last sale took every coin').toBe(600);
+    expect(strikeCallSummary(sim([row(0, 0, 0.5, 30_000), row(1, 0.5, 0, 600), row(2, 0, 0.3, 600), row(3, 0.1, 0.2, 9_000)]))!.owedAfterUsd, 'the last sale left coins: back to 65%').toBeNull();
+    // against the engine: a loan over its coins' value at the call sells them all and leaves debt; one under it — even an
+    // immediate sale — stops at 65%
+    const all = callRun({}, { strikeBalance: 55_000, strikeCreditLine: 55_000 });
+    const r1 = all.rows[1];
+    expect([r1.strikeCall, r1.strikeCollateralBtc < DISPLAY_DUST_BTC, shownUsd(r1.strikeBalance)], 'premise: every coin sold, debt left').toEqual(['soldImmediate', true, true]);
+    expect(strikeCallSummary(all)!.owedAfterUsd).toBe(r1.strikeBalance);
+    expect(strikeCallSentence(strikeCallSummary(all)!)).toBe(`Strike margin call in month 1 — 1.0000 ₿ sold, every coin behind the loan, leaving ${fmtUSD(r1.strikeBalance)} owed.`);
+    const part = callRun({}, { strikeBalance: 45_000, strikeCreditLine: 45_000 });
+    expect([part.rows[1].strikeCall, part.rows[1].strikeCollateralBtc > 0.1], 'premise: an immediate sale that stops at 65%').toEqual(['soldImmediate', true]);
+    expect(strikeOwedAfterSale(part.rows[1])).toBeNull();
+    expect(strikeCallSentence(strikeCallSummary(part)!)).toMatch(/ sold to bring it back to 65%\.$/);
+  });
+
   it('the summary reads the run\'s totals, and is null without a modelled call', () => {
     const r = callRun({ openingCashUsd: CASH_6_USD });
     expect(strikeCallSummary(r)).toEqual({
-      firstMonth: 1, cured: 1, sold: 0, cashUsd: r.totalCashToCureUsd, coldBtc: 0, soldBtc: 0,
+      firstMonth: 1, cured: 1, sold: 0, cashUsd: r.totalCashToCureUsd, coldBtc: 0, soldBtc: 0, owedAfterUsd: null,
     });
     expect(strikeCallSummary(runPolicy(pathP1()))).toBeNull();
   });
@@ -244,11 +275,11 @@ describe('strikeCallSummary / strikeCallSentence — one sentence for the card a
 
 describe('policyHeadline — ONE line, the bad tone first', () => {
   const LATCHED: Partial<PolicyReading> = { brokenMonth: 11, breakCount: 1, brokenAtEnd: true };
-  const SOLD: Partial<PolicyReading> = { call: { firstMonth: 18, cured: 0, sold: 1, cashUsd: 0, coldBtc: 0, soldBtc: 0.1429 } };
+  const SOLD: Partial<PolicyReading> = { call: { firstMonth: 18, cured: 0, sold: 1, cashUsd: 0, coldBtc: 0, soldBtc: 0.1429, owedAfterUsd: null } };
   const REARMED: Partial<PolicyReading> = { brokenMonth: 11, rearmMonth: 36, breakCount: 1, brokenAtEnd: false };
   const OVER: Partial<PolicyReading> = { cb: { roomUsd: -6_300, roomMonths: 0, over: true } };
   const COLD: Partial<PolicyReading> = { coldAboveSupportBtc: 0.31 };
-  const CURED: Partial<PolicyReading> = { call: { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0.05, soldBtc: 0 } };
+  const CURED: Partial<PolicyReading> = { call: { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0.05, soldBtc: 0, owedAfterUsd: null } };
   const PAUSED: Partial<PolicyReading> = { zone: 'paused', multiple: 0.94 };
   /** The order, top to bottom: latched break > sold > re-armed break > over > cold > cured > paused > zone. */
   // v1.2 #12 (a moved pin): with the faces' re-arm rule (6) a break that never re-arms in-run still STATES the rule —
@@ -314,7 +345,7 @@ describe('policyDetails — the card\'s lines, in a fixed order', () => {
   it('room (CB, Strike), breaker, call, cash, unpaid, then the cold alarm — the spec\'s sentences', () => {
     const r = reading({
       brokenMonth: 11, rearmMonth: 36, breakCount: 1,
-      call: { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0.05, soldBtc: 0 },
+      call: { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0.05, soldBtc: 0, owedAfterUsd: null },
       cash: { openingUsd: 36_000, leftUsd: 12_000, toBillsUsd: 20_000, toCureUsd: 4_000 },
       unpaid: { firstMonth: 12, totalUsd: 72_000, zone: 'paused' },
       coldAboveSupportBtc: 0.31,
@@ -1066,8 +1097,8 @@ describe('⭐ policyUnpaidNote — ONE sentence for the card and the constraints
 });
 
 describe('policyAlert — the headline for a face\'s alert slot: warn / bad only, the call left to strikeCapNote', () => {
-  const SOLD = { call: { firstMonth: 18, cured: 0, sold: 1, cashUsd: 0, coldBtc: 0, soldBtc: 0.1429 } };
-  const CURED = { call: { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0, soldBtc: 0 } };
+  const SOLD = { call: { firstMonth: 18, cured: 0, sold: 1, cashUsd: 0, coldBtc: 0, soldBtc: 0.1429, owedAfterUsd: null } };
+  const CURED = { call: { firstMonth: 18, cured: 1, sold: 0, cashUsd: 4_000, coldBtc: 0, soldBtc: 0, owedAfterUsd: null } };
   const REARMED = { brokenMonth: 11, rearmMonth: 36, breakCount: 1, brokenAtEnd: false };
 
   it('a sale or a cure alone raises no alert — the cap note already says it; what ranks below still shows', () => {

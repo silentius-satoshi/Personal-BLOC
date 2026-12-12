@@ -1069,7 +1069,7 @@ export function decisionDisclaimer(policyApplied: boolean): string {
     + `window, Strike calls at ${pctInt(STRIKE_MARGIN_CALL_LTV)} with 72 hours to cure. `
     + (policyApplied
       ? 'With the support policy on, a Strike margin call is modelled — cash, then cold, then a sale back to '
-        + `${pctInt(STRIKE_CURE_LTV)}.`
+        + `${pctInt(STRIKE_CURE_LTV)}, or of every coin where the loan has reached their value.`
       : 'The engine flags a Strike call but does not model the seizure.')
     + ' Not financial advice.';
 }

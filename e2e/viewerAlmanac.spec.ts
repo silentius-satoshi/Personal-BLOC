@@ -164,6 +164,13 @@ async function settled(page: Page): Promise<{ lines: string[]; fields: string[] 
 /** The Clocks are one face for two clocks (BL63), and `readFace` reads the clock the face opens on — the Halving Clock.
  *  The Cycle Clock was a face of its own and in every comparison here; it stays in them by the switch. */
 const CYCLE = 'Clocks · Cycle';
+/** The plain "Clocks" read is taken for the Halving Clock by every comparison here. It is, on a fresh page (the face
+ *  opens on Halving); on a page left on Cycle the Halving Clock would leave the comparison unseen. Premise: the
+ *  Cycle Clock's own link is not in it. Mutation: the face opening on Cycle → red here. */
+function halvingRead<T extends { lines: string[] }>(r: T, tag: string): T {
+  expect(r.lines.filter((l) => l.includes('Open Halving Clock')), `${tag} premise: the Clocks open on the Halving Clock`).toHaveLength(0);
+  return r;
+}
 async function readCycleClock(page: Page, tag: string): Promise<{ lines: string[]; fields: string[] }> {
   await page.getByRole('tablist', { name: 'Clock' }).getByRole('tab', { name: 'Cycle', exact: true }).click();
   const r = await settled(page);
@@ -188,6 +195,7 @@ async function parity(page: Page, browser: Browser, c: { loan: boolean; width: n
   expect(ownerFaces, `${c.tag} premise: the Clocks among them`).toContain('Clocks');
   for (const f of ownerFaces) {
     ownerRead[f] = await readFace(owner.page, f);
+    if (f === 'Clocks') halvingRead(ownerRead[f], `${c.tag} the owner's`);
     if (f === 'Clocks') ownerRead[CYCLE] = await readCycleClock(owner.page, `${c.tag} the owner's`);
   }
 
@@ -210,7 +218,9 @@ async function parity(page: Page, browser: Browser, c: { loan: boolean; width: n
     if (f === 'Ledger') expect(v.lines.some((l) => l.includes('₿0.10000')), `${c.tag} Ledger: the owner's → Cold (V2)`).toBe(true);
   };
   for (const f of viewerFaces) {
-    same(f, await readFace(page, f));
+    const v = await readFace(page, f);
+    if (f === 'Clocks') halvingRead(v, c.tag);
+    same(f, v);
     if (f === 'Clocks') same(CYCLE, await readCycleClock(page, c.tag));
   }
   await owner.close();
@@ -497,6 +507,7 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     expect(faces, 'PREVIEW HUB premise: the Clocks among them').toContain('Clocks');
     for (const f of faces) {
       previewRead[f] = await readFace(owner.page, f);
+      if (f === 'Clocks') halvingRead(previewRead[f], 'PREVIEW HUB the preview\'s');
       if (f === 'Clocks') previewRead[CYCLE] = await readCycleClock(owner.page, 'PREVIEW HUB the preview\'s');
     }
     await viewerDevice(page, owner.trusted);
@@ -509,7 +520,9 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
       expect(p.lines.filter((l) => !LABEL('Trusted').test(l)), `PREVIEW HUB ${f}: line for line`).toEqual(v.lines);
     };
     for (const f of faces) {
-      same(f, await readFace(page, f));
+      const v = await readFace(page, f);
+      if (f === 'Clocks') halvingRead(v, 'PREVIEW HUB the viewer\'s');
+      same(f, v);
       if (f === 'Clocks') same(CYCLE, await readCycleClock(page, 'PREVIEW HUB the viewer\'s'));
     }
     await owner.close();

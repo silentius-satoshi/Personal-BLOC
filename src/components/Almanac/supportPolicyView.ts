@@ -171,14 +171,50 @@ export interface StrikeCallSummary {
   cashUsd: number;
   coldBtc: number;
   soldBtc: number;
+  /** When the run's last sale took every coin behind the loan: what it left owed (0 when the coins covered it all) —
+   *  else null (`strikeOwedAfterSale`). v1.4: the sentence said "back to 65%" over a sale that left debt on no coins. */
+  owedAfterUsd: number | null;
+}
+
+/**
+ * A month Strike's modelled margin call sold coins in, read for one thing: did the sale take EVERY coin behind the loan
+ * (a loan at or over its coins' value: `resolveStrikeCall`'s immediate sale cannot bring it back to 65%, so it sells
+ * what there is and the rest stays owed)? Then what is still owed — the row's balance, or 0 under a whole dollar; else
+ * null (no sale, or a sale that brought the loan back to 65%). The call is the month's last move on Strike's loan
+ * (cyclingSim: after the top-up, and the sweep moves Coinbase's coins alone), so the row's month-end collateral and
+ * balance are the sale's own. Only a collateral provably under the display floor counts as none. ⚠ THE one test — the
+ * faces' sentence and Macro's words (macroScene `strikeSale`) both read it.
+ */
+export function strikeOwedAfterSale(row: Pick<CyclingRow, 'strikeLiquidatedBtc' | 'strikeCollateralBtc' | 'strikeBalance'>): number | null {
+  if (!(row.strikeLiquidatedBtc > 0) || !(row.strikeCollateralBtc < DISPLAY_DUST_BTC)) return null;
+  return shownUsd(row.strikeBalance) ? row.strikeBalance : 0;
+}
+
+/** "$X is still owed", or — when the coins covered it all — "nothing more is owed". ⚠ The sale's OWN MONTH's words
+ *  alone (Macro's status, its second line, its aria): there the row's balance is what is owed. A run's summary says
+ *  `owedLeftWords` — the run goes on, and may repay it. */
+export function owedAfterWords(owedUsd: number): string {
+  return shownUsd(owedUsd) ? `${fmtUSD(owedUsd)} is still owed` : 'nothing more is owed';
+}
+
+/** A run's summary of that sale — the faces' sentence, Macro's Plan lamp: "leaving $X owed", or "leaving nothing owed".
+ *  What the sale left, never what "is" owed: the run goes on and often repays it (v1.5: v1.4's summaries said "…is still
+ *  owed" over a debt the run had repaid, beside an Engine lamp saying "nothing is owed on Strike"). */
+export function owedLeftWords(owedUsd: number): string {
+  return shownUsd(owedUsd) ? `leaving ${fmtUSD(owedUsd)} owed` : 'leaving nothing owed';
 }
 
 /** The run's modelled Strike margin calls (support policy), or null when there were none — always null with the
  *  policy off, where a call is only flagged (`strikeMarginMonth`). */
 export function strikeCallSummary(sim: Pick<CyclingResult,
   'firstStrikeCallMonth' | 'strikeCallsCured' | 'strikeCallsSold' | 'totalCashToCureUsd' | 'totalStrikeCureColdBtc'
-  | 'totalStrikeLiquidatedBtc'>): StrikeCallSummary | null {
+  | 'totalStrikeLiquidatedBtc' | 'rows'>): StrikeCallSummary | null {
   if (sim.firstStrikeCallMonth === null) return null;
+  // the run's LAST sale says how it ended: every coin gone with debt left, or back to 65%
+  let owedAfterUsd: number | null = null;
+  for (let i = sim.rows.length - 1; i >= 0; i--) {
+    if (sim.rows[i].strikeLiquidatedBtc > 0) { owedAfterUsd = strikeOwedAfterSale(sim.rows[i]); break; }
+  }
   return {
     firstMonth: sim.firstStrikeCallMonth,
     cured: sim.strikeCallsCured,
@@ -186,12 +222,16 @@ export function strikeCallSummary(sim: Pick<CyclingResult,
     cashUsd: sim.totalCashToCureUsd,
     coldBtc: sim.totalStrikeCureColdBtc,
     soldBtc: sim.totalStrikeLiquidatedBtc,
+    owedAfterUsd,
   };
 }
 
 /**
  * cured → "Strike margin call in month 18 — cured with $4,000 of cash and 0.0500 ₿ from cold; nothing sold."
  * sold  → "Strike margin call in month 18 — 0.1429 ₿ sold to bring it back to 65%."
+ * a last sale that took every coin (`owedAfterUsd`) → "… — 0.5000 ₿ sold, every coin behind the loan, leaving $600
+ * owed." (v1.4: never "back to 65%" there — the loan is left on no coins; v1.5: what the sale LEFT, `owedLeftWords` —
+ * the run may repay it later).
  * Calls in several months → "Strike margin calls in 3 months, the first in month 18 — …" (the amounts are run totals,
  * so a single-month head would pin them all on the first call). A cure names only the sources it actually used.
  */
@@ -200,7 +240,11 @@ export function strikeCallSentence(c: StrikeCallSummary): string {
   const head = months > 1
     ? `Strike margin calls in ${months} months, the first in month ${c.firstMonth}`
     : `Strike margin call in month ${c.firstMonth}`;
-  if (c.sold > 0) return `${head} — ${fmtBtc(c.soldBtc)} sold to bring it back to ${Math.round(STRIKE_CURE_LTV * 100)}%.`;
+  if (c.sold > 0) {
+    return c.owedAfterUsd !== null
+      ? `${head} — ${fmtBtc(c.soldBtc)} sold, every coin behind the loan, ${owedLeftWords(c.owedAfterUsd)}.`
+      : `${head} — ${fmtBtc(c.soldBtc)} sold to bring it back to ${Math.round(STRIKE_CURE_LTV * 100)}%.`;
+  }
   const sources = [
     ...(shownUsd(c.cashUsd) ? [`${fmtUSD(c.cashUsd)} of cash`] : []),
     ...(c.coldBtc > 0 ? [`${fmtBtc(c.coldBtc)} from cold`] : []),

@@ -97,6 +97,16 @@ describe('the 2b copy fixes, pinned at the face', () => {
   });
 });
 
+describe('the footers\' model of a Strike margin call, whole (Engine · Macro v1.5)', () => {
+  // The Strategy face prints "…sold, every coin behind the loan" over a run whose loan outgrew its coins, so the footer
+  // under it may not stop at "a sale back to 65%" (Claude Code's lead 3; the owner's "fix both faces").
+  it('⭐ FOOTER — Strategy\'s footer and Decision\'s disclaimer both say the sale back to 65%, or of every coin', () => {
+    const clause = 'or of every coin where the loan has reached their value.';
+    expect(readAlmanac('UnifiedFace.tsx'), 'FOOTER Strategy').toContain('then a sale back to ${Math.round(STRIKE_CURE_LTV * 100)}%, ' + clause + '`');
+    expect(readAlmanac('decisionView.ts'), 'FOOTER Decision').toContain('`${pctInt(STRIKE_CURE_LTV)}, ' + clause + '`');
+  });
+});
+
 describe('the 2b.2 cash-flow helpers, pinned at the face', () => {
   it.each(['CyclingFace.tsx', 'UnifiedFace.tsx'] as const)(
     '⭐ %s renders a stopped month through stoppedCashFlowNote(', (face) => {

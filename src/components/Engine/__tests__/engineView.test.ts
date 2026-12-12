@@ -78,11 +78,11 @@ describe('⭐ the Dashboard\'s words', () => {
     expect(under.head.strong, 'STATUS the bold part').toBe('would sell coins');
     expect(under.sub, 'STATUS what it would sell').toMatch(/^That is under the liquidation price of \$58,140\. It would sell up to ₿\d\.\d{3} of the ₿1\.000 behind the loan\. This is a price you're trying, not the live one\.$/);
     expect(engineStatus(engineScene(facts({ hasCbLoan: false }), 390, null).card), 'STATUS no loan').toEqual({
-      level: null, chip: null, head: { pre: 'There is no Coinbase loan, so nothing can be sold.', strong: '', post: '' },
+      level: null, chip: null, head: { pre: 'There is no Coinbase loan, so Coinbase can sell nothing.', strong: '', post: '' },
       sub: 'With no loan there is no liquidation price. Strike holds ₿0.500.',
     });
     expect(statusText(engineStatus(engineScene(facts({ cbLoanBalance: 0 }), 390, null).card)), 'STATUS nothing owed')
-      .toBe('Coinbase: nothing owed, so nothing can be sold.');
+      .toBe('Coinbase: nothing owed, so Coinbase can sell nothing.');
     // a debt with no coins held against it is owed, not "nothing" (v1.4). Mutation: the no-coins words gone → red
     const bare = engineScene(facts({ cbCollateralBtc: 0 }), 390, null).card;
     expect([statusText(engineStatus(bare)), engineStatus(bare).level], 'STATUS owed, no coins').toEqual(['Coinbase: $50,000 owed, with no coins held against it.', null]);

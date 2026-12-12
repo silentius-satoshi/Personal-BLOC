@@ -96,6 +96,11 @@ export const MAT = {
   emberCore: 'rgba(255,240,210,0.9)',
   // the backing under the names
   labelBack: 'rgba(17,19,23,0.88)',
+  // Macro (BL61 step 2): a valve's body, a tank's wall, the steam a shut valve gives off, the ink on the playhead's grip
+  valve: ['#39424f', '#141920'],
+  tank: ['#20242c', '#15181e'],
+  steam: [232, 232, 232] as const,
+  grip: '#0A0B0D',
 } as const;
 
 /** One of the material triples at an alpha. */

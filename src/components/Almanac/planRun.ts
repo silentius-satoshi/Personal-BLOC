@@ -191,6 +191,9 @@ export interface PlanMonthFacts {
 }
 
 export interface PlanMonthRun {
+  /** The facts this run was built from — so a longer run of the same plan (the Engine's Macro, `planPathRun`) starts from
+   *  the very same facts, never a second gathering of them. */
+  facts: PlanMonthFacts;
   startDate: Date;
   policySettings: EffectivePolicySettings;
   supportPath: number[];
@@ -215,9 +218,21 @@ export function planPolicySettingsOf(plan: PlanPolicySettings): EffectivePolicyS
 /** The plan of record, run: THE MOVE at today's price and support, then months 0..12 on a flat path at today's price
  *  (D4), from the saved plan — no what-if. The Decision face builds the same objects through the same two builders. */
 export function planMonthRun(f: PlanMonthFacts): PlanMonthRun {
+  return planPathRun(f, Array.from({ length: PLAN_RUN_MONTHS + 1 }, () => f.price));
+}
+
+/**
+ * The plan of record on ANY price path — THE sequence (`planMonthRun` is this on its flat year; the Engine's Macro, on a
+ * modelled path to its horizon — BL61 step 2). Month 0 is today, so `pricePath[0]` is today's price and the run is
+ * `pricePath.length − 1` months long; the support path is built to the same length, here, through its one builder.
+ * The path arrives as plain numbers: the caller crosses §2 (a flat fill, or a face's modelled path), never this file.
+ * THE MOVE is the same for every path — it reads today's price and support, not the path.
+ */
+export function planPathRun(f: PlanMonthFacts, pricePath: readonly number[]): PlanMonthRun {
+  const months = Math.max(0, pricePath.length - 1);
   const startDate = new Date(f.todayISO);
   const policySettings = planPolicySettingsOf(f.plan);
-  const supportPath = buildSupportPath(startDate, PLAN_RUN_MONTHS);
+  const supportPath = buildSupportPath(startDate, months);
   const supportPolicy = supportPolicyFor(policySettings, supportPath, f.expenses, f.strikeLiquidationLtvPct, 'cycle');
   const holdMonths = holdMonthsFrom(f.hold.throughISO, startDate);
   const placementInput = placementInputOf({
@@ -236,9 +251,9 @@ export function planMonthRun(f: PlanMonthFacts): PlanMonthRun {
     goalNetBtc: f.goalNetBtc,
   });
   const placement = placementPlan(placementInput);
-  const pricePath = Array.from({ length: PLAN_RUN_MONTHS + 1 }, () => f.price);
+  const path = pricePath.slice();
   const seedFromMove = seedsFromMove(placement.seeded, {
-    ...PLAN_ENGINE_CONTEXT, supportPolicy, pricePath, expenses: f.expenses,
+    ...PLAN_ENGINE_CONTEXT, supportPolicy, pricePath: path, expenses: f.expenses,
   });
   const engineInputs = engineInputsOf({
     startDate, seedFromMove, placement,
@@ -258,10 +273,10 @@ export function planMonthRun(f: PlanMonthFacts): PlanMonthRun {
     strikeMinFromIncome: f.strikeMinFromIncome,
     goalNetBtc: f.goalNetBtc,
   });
-  const sim = runCyclingSim({ ...engineInputs, pricePath });
+  const sim = runCyclingSim({ ...engineInputs, pricePath: path });
   return {
-    startDate, policySettings, supportPath, supportPolicy, placementInput, placement, seedFromMove, holdMonths,
-    engineInputs, pricePath, sim,
+    facts: f, startDate, policySettings, supportPath, supportPolicy, placementInput, placement, seedFromMove, holdMonths,
+    engineInputs, pricePath: path, sim,
   };
 }
 

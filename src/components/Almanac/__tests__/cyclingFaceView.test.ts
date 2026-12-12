@@ -697,7 +697,7 @@ describe('strikeCapReading / strikeCapNote — what the Strike cap did, in plain
     strikeMarginMonth: null, firstSurvivalYieldMonth: null, strikeTopUpExhaustedMonth: null,
     firstStrikeTopUpMonth: null, totalStrikeTopUpBtc: 0, liqMonth: null,
     firstStrikeCallMonth: null, strikeCallsCured: 0, strikeCallsSold: 0, totalCashToCureUsd: 0,
-    totalStrikeCureColdBtc: 0, totalStrikeLiquidatedBtc: 0, ...o,
+    totalStrikeCureColdBtc: 0, totalStrikeLiquidatedBtc: 0, rows: [], ...o,
   });
 
   it('the shared defaults: 60, on, and a 50–68 slider (67/68 run as the engine\'s 66.5 ceiling)', () => {
@@ -853,7 +853,7 @@ describe('strikeCapReading — the support policy\'s modelled calls: sold and cu
     strikeMarginMonth: null, firstSurvivalYieldMonth: null, strikeTopUpExhaustedMonth: null,
     firstStrikeTopUpMonth: null, totalStrikeTopUpBtc: 0, liqMonth: null,
     firstStrikeCallMonth: null, strikeCallsCured: 0, strikeCallsSold: 0, totalCashToCureUsd: 0,
-    totalStrikeCureColdBtc: 0, totalStrikeLiquidatedBtc: 0, ...o,
+    totalStrikeCureColdBtc: 0, totalStrikeLiquidatedBtc: 0, rows: [], ...o,
   });
   const SOLD = { firstStrikeCallMonth: 18, strikeCallsSold: 1, totalStrikeLiquidatedBtc: 0.1429 };
   const CURED = { firstStrikeCallMonth: 18, strikeCallsCured: 1, totalCashToCureUsd: 4_000, totalStrikeCureColdBtc: 0.05 };

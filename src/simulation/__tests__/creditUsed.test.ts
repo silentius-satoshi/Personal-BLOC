@@ -142,19 +142,34 @@ describe('⭐ "% used" against what Strike lets you borrow now (BL73)', () => {
   it('⭐ SEALED LEVELS — a viewer reads five fields of the safe block and re-derives every level but the at-support one: the sealed creditLevel and overall, re-based by BL73, are read by nothing', () => {
     // R2 (Claude Code's plan): BL73 seals creditLevel and overall on the new base — kill criterion 1 allows it only
     // because nothing reads them off a copy. Every read of a copy's field, anywhere in the app, is the scaler's.
-    // Mutation: the scaler reading the sealed overall → red
+    // Widened with Macro (BL73's run, its Minor 2): a read is found under ANY name — the copy travels as `snap`,
+    // `storeSnap`, `safeSnap` and the store's `viewerSafeSnapshot` — and no copy's block may be unpacked, where a read
+    // would pass under another name. The Engine's own facts (`facts.safety`, not a copy) are listed by name.
+    // Mutations: the scaler reading the sealed overall → red; a read of it under another name → red; the block
+    // destructured, or given a name of its own → red
     const strip = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
     const files = (dir: string): string[] => readdirSync(dir).flatMap((n) => {
       const p = `${dir}/${n}`;
       if (statSync(p).isDirectory()) return n === '__tests__' ? [] : files(p);
       return /\.(ts|tsx)$/.test(n) && !/\.(test|spec)\./.test(n) ? [p] : [];
     });
-    const reads = files('src').flatMap((f) =>
-      [...strip(readFileSync(f, 'utf8')).matchAll(/\b(?:snap|snapshot|payload|wire)\.safety!?\.(\w+)/g)].map((m) => `${f} ${m[1]}`));
-    expect([...new Set(reads)].sort(), 'SEALED LEVELS every read of a copy\'s field').toEqual([
-      'src/simulation/safetyView.ts capacityUsed', 'src/simulation/safetyView.ts cbAtSupportLevel',
-      'src/simulation/safetyView.ts cbLtv', 'src/simulation/safetyView.ts cbLtvAtSupport', 'src/simulation/safetyView.ts strikeLtv',
+    const text = files('src').map((f) => [f, strip(readFileSync(f, 'utf8'))] as const);
+    const reads = text.flatMap(([f, s]) =>
+      [...s.matchAll(/([\w$]+)\s*\??!?\.safety!?\??\.(\w+)/g)].map((m) => `${f} ${m[1]}.safety.${m[2]}`));
+    expect([...new Set(reads)].sort(), 'SEALED LEVELS every read of a copy\'s field, under any name').toEqual([
+      'src/components/Engine/engineScene.ts facts.safety.btcPrice',   // the Engine's own inputs, not a copy
+      'src/simulation/safetyView.ts snap.safety.capacityUsed', 'src/simulation/safetyView.ts snap.safety.cbAtSupportLevel',
+      'src/simulation/safetyView.ts snap.safety.cbLtv', 'src/simulation/safetyView.ts snap.safety.cbLtvAtSupport',
+      'src/simulation/safetyView.ts snap.safety.strikeLtv',
     ]);
+    const unpacked = text.flatMap(([f, s]) => [
+      ...s.matchAll(/\}\s*=\s*[\w$.?!()[\]]*\.safety\b/g),                          // const { overall } = snap.safety
+      ...s.matchAll(/\{[^{}]*\bsafety\b[^{}]*\}\s*=(?![=>])/g),                      // const { safety } = snap
+      ...s.matchAll(/\(\s*\{[^{}]*\bsafety\b[^{}]*\}\s*(?::[^()]*)?\)\s*(?:=>|\{)/g),   // ({ safety }) => …
+      ...s.matchAll(/=\s*[\w$.?!()[\]]*\.safety\b(?!\s*[.?!]\s*[\w.])/g),               // const block = snap.safety
+      ...s.matchAll(/\[\s*['"]safety['"]\s*\]/g),                                       // snap['safety']
+    ].map((m) => `${f} ${m[0]}`));
+    expect(unpacked, 'SEALED LEVELS no copy\'s block is unpacked, named again or read by a bracket').toEqual([]);
   });
 
   it('TONE — with the collateral binding, amber from 75% and red from 90% of what you can borrow; the top line takes it amber at most (C1, the owner\'s call)', () => {
@@ -210,6 +225,10 @@ describe('⭐ "% used" against what Strike lets you borrow now (BL73)', () => {
     // line's share. Mutation: its floor back to 0 → red
     expect(scenario, 'ONE FIGURE Scenario\'s price lever starts at $1,000').toMatch(/key: 'btcPrice',[^}]*min: 1_000 \}/);
     expect(scenario, 'ONE FIGURE …through the lever\'s own floor').toContain('min={l.min ?? 0}');
+    // …and as it is typed: the field's `min` binds only when it is left (BL73's run, its Minor 1; `e2e/livePrice.spec.ts`
+    // LEVER FLOOR). Mutation: the change written as typed → red
+    expect(scenario, 'ONE FIGURE …the what-if takes the floor as it is typed')
+      .toContain('onChange={(v) => setOverlay((o) => ({ ...o, [l.key]: Math.max(l.min ?? 0, v) }))}');
     // Ownership: the row's own LTV — its own price, a plan figure. Mutation: the line's share alone (today's) → red
     expect(ownership, 'ONE FIGURE Ownership, through the one rule at the row\'s price')
       .toContain('const creditUsed = creditUsedOf(s.creditLine > 0 ? selRow.strikeBalance / s.creditLine : 0, selRow.strikeLtv);');

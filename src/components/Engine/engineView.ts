@@ -25,6 +25,12 @@ export function turnDate(ms: number): string {
   return `${d.getUTCDate()} ${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+/** A month as the Engine names it — "Mar 2028" (UTC; the same fixed month table). */
+export function monYear(ms: number): string {
+  const d = new Date(ms);
+  return `${MON[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
 /** A coin amount in a card or the headline: three decimals, two from ₿10. */
 export function btcText(btc: number): string {
   return `₿${Number.isFinite(btc) ? btc.toFixed(Math.abs(btc) >= 10 ? 2 : 3) : '—'}`;
@@ -303,8 +309,8 @@ const TRIED_SAY = " This is a price you're trying, not the live one.";
 export function engineStatus(f: Pick<LabelFigures, 'hasCbLoan' | 'cbDebt' | 'cbLiq' | 'cbCoins' | 'cbLtv' | 'cbLevel' | 'cbLiqFrac'
   | 'drop' | 'sells' | 'tried' | 'price' | 'sellBtc' | 'skCoins'>): EngineStatus {
   const plain = (head: string, sub: string): EngineStatus => ({ level: null, chip: null, head: { pre: head, strong: '', post: '' }, sub });
-  if (!f.hasCbLoan) return plain('There is no Coinbase loan, so nothing can be sold.', `With no loan there is no liquidation price. Strike holds ${btcText(f.skCoins)}.`);
-  if (!shownUsd(f.cbDebt)) return plain('Coinbase: nothing owed, so nothing can be sold.', 'With nothing owed there is no liquidation price.');
+  if (!f.hasCbLoan) return plain('There is no Coinbase loan, so Coinbase can sell nothing.', `With no loan there is no liquidation price. Strike holds ${btcText(f.skCoins)}.`);
+  if (!shownUsd(f.cbDebt)) return plain('Coinbase: nothing owed, so Coinbase can sell nothing.', 'With nothing owed there is no liquidation price.');
   if (!(f.cbLiq > 0) || f.drop === null) return plain(noCoinsWords(f.cbDebt), 'With no coins behind it there is no liquidation price.');
   const tried = f.tried ? TRIED_SAY : '';
   if (f.sells) {

@@ -300,6 +300,25 @@ test.describe('the live price (BL64)', () => {
     await expect(page.getByLabel('Strike BLOC credit 40%', { exact: true }), 'CREDIT USED manual: the gauge stands').toBeVisible();
   });
 
+  test('⭐ LEVER FLOOR — Scenario\'s price lever: a "0" still being typed reads the $1,000 floor, not only once the field is left (BL73 R4; its run\'s Minor 1)', async ({ page }) => {
+    // mutation: the lever's change written as typed (v1.1 — the floor bound only on leaving the field) → red: "0" read
+    // `ltvOf`'s zero-price guard, "Credit used" back to the line's share, 33.3% in green, and "No dimension worsens"
+    await open(page, { seed: seedLoan('manual') });
+    await page.getByLabel('Almanac').click();
+    await openAlmanacFace(page, 'Scenario');
+    const field = page.getByText('BTC price', { exact: true }).locator('xpath=..').locator('input[type="number"]');
+    const row = page.getByText('Credit used', { exact: true }).locator('xpath=..');
+    await expect(row, 'LEVER FLOOR premise: no what-if yet — $10,000 of $25,000 at $100,000').toContainText('40.0%→40.0%');
+    await field.fill('0');
+    await expect(field, 'LEVER FLOOR premise: the field still holds what is typed').toBeFocused();
+    await expect(field).toHaveValue('0');
+    await expect(row, 'LEVER FLOOR "0" reads $1,000: $10,000 over $250, half of 0.5 ₿ at $1,000').toContainText('40.0%→4000.0%');
+    await expect(page.getByText('No dimension worsens', { exact: true }), 'LEVER FLOOR …and it worsens').toHaveCount(0);
+    await page.keyboard.press('Tab');
+    await expect(field, 'LEVER FLOOR leaving the field sets the floor, as before').toHaveValue('1000');
+    await expect(row).toContainText('40.0%→4000.0%');
+  });
+
   test('⭐ FIGURES FRAME — live mode: a price re-renders the figures that read it and the chart — the Safety card once a price, the Dashboard\'s figures once a price — never the screen, the header or the frame (BL72)', async ({ page }) => {
     // mutations: the Dashboard's screen reading the price (its header, greeting and chart re-drawn each second) → red; the
     // card re-rendered by more than its price (the headline's count) → red; Daily reading the price for its trio → red
