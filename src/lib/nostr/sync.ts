@@ -16,6 +16,7 @@ import {
   manifestAsRecords, unionParts, v1BridgeTarget, pageItemCount, utf8Bytes, type JournalManifest, type JournalPage, type BuiltJournal,
 } from './journalPages';
 import { journalKnown, inJournalLane, type JournalKnown } from './journalState';
+import { pullLanding } from './pullGate';
 import { recordPlanPull, errorName } from './planLoad';
 
 // Structural subset of a nostr event — satisfied by querySync results, live-sub events, and test fixtures.
@@ -79,7 +80,8 @@ export async function applyRemoteEvent(
   }
   const remoteTs = event.created_at;
   // ── PLAN EVENTS (v1) — the ONLY plan channel since 4e; the source of truth for the plan partition.
-  // Union+fold is order-independent, so there is NO watermark gate (lastPlanEventsSyncAt is observability only). ──
+  // Union+fold is order-independent, so there is NO watermark gate: lastPlanEventsSyncAt never gates a pull — it is what
+  // Settings shows, and the floor of this device's next plan publish (A3-6, syncEngine). ──
   if (isPlan) {
     if (!Array.isArray(data?.events)) {
       nostrLog('warn', 'plan unreadable — not a plan log (skipped)', { plainBytes });
@@ -92,10 +94,15 @@ export async function applyRemoteEvent(
       const merged = unionPlanEvents(s.planEvents, remote);
       const idKey = (evs: PlanEvent[]) => JSON.stringify(evs.map((e) => e.id).sort());   // unionPlanEvents already (ts,id)-sorts; sort ids for a stable set-compare
       if (idKey(merged) !== idKey(s.planEvents)) {
+        const rosterBefore = (s.viewers ?? []).map((v) => v.pubkeyHex);
         useStore.getState().setPlanEvents(merged);                     // log first
         useStore.getState().applyPlanFold(foldPlanEvents(merged));     // then derived scalars (raw — no event, no dirty)
+        // A3-3 — a viewer the fold dropped (removed on another device) is revoked from here too: a tombstone sent again
+        // is harmless, and it replaces any snapshot this device fed that viewer before the removal reached it.
+        const rosterAfter = new Set((useStore.getState().viewers ?? []).map((v) => v.pubkeyHex));
+        for (const hex of rosterBefore) if (!rosterAfter.has(hex)) useStore.getState().queueViewerRevocation(hex);
       }
-      useStore.getState().setLastPlanEventsSyncAt(remoteTs);          // observability ONLY
+      useStore.getState().setLastPlanEventsSyncAt(remoteTs);          // the copy last seen: Settings' row, and the next plan publish's floor (A3-6)
       useStore.getState().setPlanLoaded(true);                        // 5c — this device now holds the plan
       recordPlanPull({ status: 'applied', at: Date.now(), plainBytes });
       // Relay behind → repair (mirrors the records pattern). 5c: also when the relays' copy is past NIP-44's padding step —
@@ -105,7 +112,10 @@ export async function applyRemoteEvent(
       if (oversized) nostrLog('info', `the relays' plan is ${plainBytes} B plain, past the ${PLAIN_STEP_BYTES} B step — republishing it trimmed`);
       if (idKey(merged) !== idKey(remote) || oversized) {
         useStore.getState().setPlanDirty(true);
-        void publishPlanEventsNow();
+        // A3-3 — inside syncNow's pull the repair is syncNow's own plan publish, right after the pull lands (planDirty is
+        // set; it would wait on the pull here and then send the same log a second time). A live event's pull has no
+        // syncNow behind it, so it repairs here.
+        if (!pullLanding()) void publishPlanEventsNow();
       }
     } catch (e) {
       nostrLog('warn', 'plan unreadable — applying it failed (skipped)', { error: errorName(e), plainBytes });

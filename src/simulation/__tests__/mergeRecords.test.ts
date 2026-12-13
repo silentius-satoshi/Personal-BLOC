@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { mergeRecords, type RecordsState } from '../mergeRecords';
+import { mergeRecords, nextJournalStamp, type RecordsState } from '../mergeRecords';
 import type { MonthlyLogEntry, DayEvent } from '../types';
 
 const NOW = Date.now();
@@ -85,6 +85,15 @@ describe('mergeRecords', () => {
   it('tombstone older than 90 days is GC’d from output', () => {
     const out = mergeRecords(state([], { 4: NOW - 91 * DAY }), state([]), { preferLocalOnTie: true });
     expect(out.deletions[4]).toBeUndefined();
+  });
+
+  it('⭐ STAMP (A3-6) — nextJournalStamp is at least one past every stamp it supersedes, and never behind the clock', () => {
+    const future = Date.now() + 3_600_000;   // the copy written on a device whose clock ran an hour fast
+    expect(nextJournalStamp(future), 'past the copy it replaces').toBe(future + 1);
+    expect(nextJournalStamp(future, future + 5), 'past every stamp it supersedes').toBe(future + 6);
+    const t = nextJournalStamp(undefined, 0);
+    expect(t, 'the clock when nothing is newer').toBeGreaterThanOrEqual(NOW);
+    expect(t).toBeLessThanOrEqual(Date.now());
   });
 
   it('output entries sorted ascending by month', () => {

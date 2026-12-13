@@ -941,6 +941,17 @@ vercel.json                         # Catch-all rewrite → index.html (required
   `partializeState` exclusion, reset each boot + in `clearViewerData`; never in `SETTINGS_FIELDS`). It is set
   `true` in `syncNow` right after `fetchAndSync` returns (the pull query resolved — whether it applied real
   data or the relay was empty; NOT set if `fetchAndSync` threw).
+- **A removed viewer is never fed from a stale device** (A3-3, `pullGate.ts`): `syncNow` marks its pull in flight
+  (`pullStarts` — before it restores its signer, so a remote signer's reconnect is inside the wait — landed after
+  `fetchAndSync` and on every way out); the viewer fan-out (`publishViewerSnapshotNow`) and the plan publish
+  (`publishPlanEventsNow`) wait it out — the fan-out owed ONCE after it for every call made meanwhile, on the merged
+  roster — so a plan edit or a journal write made while the pull is out never publishes the pre-pull log or feeds a
+  viewer another device removed. Inside that pull the plan's repair (the relays behind) is `syncNow`'s own publish after
+  the landing — one publish, not two; a live event's pull, with no `syncNow` behind it, still repairs at once. And a pull
+  whose fold drops a viewer's key from the roster queues its revocation (`sync.ts`), so whichever device sees the removal
+  sends the tombstone again. Not covered: a pull that FAILS lands too, and what waited on it goes out on this device's
+  own roster, as before the gate. Pinned by `removedViewer.test.ts` (⭐ PLAN EDIT, ⭐ JOURNAL, ⭐ RE-TOMBSTONE, ⭐ SIGNER,
+  ⭐ LANDS, ⭐ ONE REPAIR, ⭐ EVERY WAY OUT, CONTROL).
   - **Fix A — KEPT:** `publishPlanEventsNow` and `publishPrefsNow` refuse before the pull (their own first-line
     gate, and `syncNow`'s `planDirty && initialSettingsPullDone` / `prefsDirty && …`). On the plan channel a fresh
     device's seed is ABSENT from its log (§6), so there is nothing seed-valued to publish anyway; the gate keeps a
@@ -961,6 +972,15 @@ vercel.json                         # Catch-all rewrite → index.html (required
   surviving copy deletes it, and a copy at or after its tombstone survives (re-log, edit-after-delete) and drops it;
   90-day tombstone GC. Applied verbatim (`btcHeld` is recorded per entry, never re-chained). If the next publish would
   write anything, `recordsDirty` + the repair. With no journal on the relays, nothing merges. NO receive gates.
+- **The sync's clocks** (A3-6): every stamp the journal writes over an entry — an edit (past the event's own stamp and
+  its Strike move's own reading's), a delete, an Undo, a month's write, its delete — is `nextJournalStamp`: at least one
+  past every stamp it supersedes (the plan's `nextPlanEventTs` guard), so a slow clock's delete, correction or sign-off
+  holds at the merge. And the owner's three merged channels publish newer than the copy last seen — the journal's pages
+  and manifest (`seenAt + 1`, 5b), the plan (`lastPlanEventsSyncAt + 1`), the prefs (`lastPrefsSyncAt + 1`) — so a slow
+  clock's write lands on a relay that keeps the newer copy. Not floored: a viewer's snapshot or revocation across devices
+  (A3-3's re-tombstone covers the case that matters) and the NIP-65 relay list. The tombstones' 90-day GC is unchanged:
+  a deleted entry coming back after it (A3-5) is its own item. Pinned by `syncClocks.test.ts` (⭐ DELETE, ⭐ EDIT,
+  ⭐ OWN READING, ⭐ UNDO, ⭐ SIGN-OFF, ⭐ MONTH DELETE, ⭐ PLAN, ⭐ PREFS) and `mergeRecords.test.ts` (⭐ STAMP).
 - **The plan** applies by union-by-id + fold — order-independent, NO watermark gate (§ Phase 4); **the prefs**
   (`prefs:v1`) apply whole-object via `hydratePrefs` when newer than `lastPrefsSyncAt`. The pull asks for
   `records:v1`, `records:v2:manifest`, `plan-events:v1` and `prefs:v1` (the pages by a second query); a stale
@@ -1428,7 +1448,7 @@ VIEWER_SETTINGS_FIELDS — an absent key is skipped, an unknown one ignored.)
 | `nostrRelays` | string[] | ✅ | From NIP-65 discovery. **Option C: SYNCED** across the owner's devices as a plan event (also in `SETTINGS_FIELDS`/`buildSettingsPayload`); a folded list always applies (4e retired the receive guard); stripped from the viewer snapshot. **User edits go through `setNostrRelaysAndSync`** (set + a plan event → `planDirty` → publishes on its own); the plain `setNostrRelays` is retained RAW for the `syncNow` boot bootstrap (`fetchUserRelays` discovery) so fetched/default relays don't spuriously publish |
 | `lastRecordsSyncAt` | number | ✅ | Unix SECONDS (event.created_at) of the newest `records:v1` / v2 manifest seen (5b) — or of this device's last journal publish — observability ONLY, not a gate |
 | `recordsDirty` | boolean | ✅ | Publish-needed marker + merge tie-breaker ONLY (NOT a receive gate); set on local edit or when the relay is behind; cleared on successful publish |
-| `planDirty` / `prefsDirty` | boolean | ✅ (device-local) | Phase 4c — the plan / prefs publish-needed markers (set by `emitPlanSets` / `emitPrefs`; cleared on a successful publish). With `recordsDirty` and a pending revocation they arm the iOS retry (`syncDirty`). `lastPlanEventsSyncAt` (unix seconds) is observability only — Settings → SYNC's "Plan synced" reads it; `lastPrefsSyncAt` (unix seconds) is also the prefs pull's watermark — a `prefs:v1` applies only when newer. ⚠ `settingsDirty` / `lastSettingsSyncAt` (and 4d's `lastV1FallbackApplyAt`) were RETIRED at 4e — `partializeState` drops a pre-4e blob's copies |
+| `planDirty` / `prefsDirty` | boolean | ✅ (device-local) | Phase 4c — the plan / prefs publish-needed markers (set by `emitPlanSets` / `emitPrefs`; cleared on a successful publish). With `recordsDirty` and a pending revocation they arm the iOS retry (`syncDirty`). `lastPlanEventsSyncAt` (unix seconds) never gates a pull — Settings → SYNC's "Plan synced" reads it, and it is the floor of this device's next plan publish (A3-6: one past the copy last seen); `lastPrefsSyncAt` (unix seconds) is also the prefs pull's watermark — a `prefs:v1` applies only when newer. ⚠ `settingsDirty` / `lastSettingsSyncAt` (and 4d's `lastV1FallbackApplyAt`) were RETIRED at 4e — `partializeState` drops a pre-4e blob's copies |
 | `planLoaded` | boolean | ✅ (device-local) | 5c — does this device hold the owner's plan? Set when it applies the relays' plan (an empty log included), by `applyPlanBackup`, when it mints the key (`setKeyProvenance('generated')`), and by the owner's "Start a new plan" after a pull found nothing (`startNewPlanHere`) — **never inferred from an empty pull**. Cleared by a fresh store (Disconnect, the escape hatch), `clearViewerData` / `resetPlanToSeeds`, and the key stamp's `null` clear (a failed mint or import, Disconnect). A blob from before 5c derives it at hydration — a plan log and a plan sync time, or a minted key (`hydrateDeviceFlags`); with no blob nothing is derived. **NEVER synced.** While a signed-in owner device lacks it, `planMissing` (`lib/nostr/planLoad`) refuses every journal write and plan edit (but the `backupVerifiedAt` stamp), keeps relay edits local, and holds the plan, journal, viewer and relay-list publishes |
 | `deletedMonths` | Record<number, number> | ✅ | month → deletedAt (Unix ms) tombstones for synced deletes; cleared per-month on re-log; 90-day GC in merge |
 | `nostrLogin` | string | ✅ | JSON NIP-46 login (bunkerPubkey/clientNsec/relays/pubkey) — reconnect-free restore |

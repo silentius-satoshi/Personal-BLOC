@@ -102,8 +102,8 @@ discipline verbatim.
 
 - **INVARIANT — dayLog `ts` is the MERGE VERSION CLOCK; `date` is occurrence.** Same-id conflict resolves
   higher-ts-wins, tie → local (self-pull idempotence — pulling your own just-published copy back must not
-  thrash). Therefore **`updateDayEvent` MUST bump `ts` to `Date.now()` on every edit** (`addDayEvent` uses
-  the event's creation ts; `deleteDayEvent` already stamps `Date.now()` on its tombstone). A preserved-ts
+  thrash). Therefore **`updateDayEvent` MUST bump `ts` on every edit** — `nextJournalStamp(before.ts, …)`: the clock, or one past the copy it replaces, whichever is later (A3-6) (`addDayEvent` uses
+  the event's creation ts; `deleteDayEvent` stamps its tombstone `nextJournalStamp(event.ts)` — past the event's own stamp, A3-6). A preserved-ts
   edit would tie with the stale remote copy on every other device → tie→local → the edit loses everywhere
   → permanent split-brain (the P3 edit-propagation bug — fixed). **Hotfix 1 reverses the old "acceptable
   consequences"** — an edited event moving to edit-time in same-day ts ordering, an edited `balanceReading` becoming
@@ -126,7 +126,7 @@ discipline verbatim.
   setter**, so the hydrate path (`sync.ts`) stays actions-only — it calls `setDayLog`, no `deriveCbCollateral`
   import, no `setState`.
 - **`deleteDayEvent` records a tombstone:** the same `set` adds `deletedDayEvents: { ...s.deletedDayEvents,
-  [id]: Date.now() }` + `recordsDirty: true`.
+  [id]: nextJournalStamp(before.ts) }` + `recordsDirty: true` (A3-6 — past the event's own stamp, on any clock).
 - **All THREE dayLog mutators publish explicitly:** `addDayEvent`/`updateDayEvent`/`deleteDayEvent` each set
   `recordsDirty: true` AND call `void publishRecordsNow()` at the end. **Why branch-free:** journal-only events
   (`cbCollateralReading`, `target:'cb'`) have `monthOf===null` → no `rerollMonth` → would otherwise never

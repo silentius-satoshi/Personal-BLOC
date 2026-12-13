@@ -8,6 +8,7 @@ import { todayLocalISO } from '../../utils/format';
 import { kickRecordsPublish } from '../bootstrap';
 import { refreshCbCollateralCache, refreshStrikeCollateralCache, refreshBalanceAnchors, readingCtx, monthOf, rerollMonth, buyDollarsOnlyEdit, monthEntryCurrent } from '../dailyRouting';
 import { refuseWithoutPlan } from '../../lib/nostr/planLoad';
+import { nextJournalStamp } from '../../simulation/mergeRecords';
 
 type DayLogSlice = Pick<StoreState,
   | 'dayLog' | 'cbLtvAction' | 'addDayEvent' | 'updateDayEvent' | 'deleteDayEvent' | 'undoDayEventDeletion'
@@ -39,7 +40,10 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     // stale copy on other devices; date carries occurrence. Hotfix 1 — `at` keeps the event's place in its day
     // (orderTs), read off the STORED copy: the sheet rebuilds the event from scratch, and its ts may be an earlier edit's.
     const before = get().dayLog.find((e) => e.id === event.id);
-    const ts = Date.now();
+    // A3-6 — past the copy it replaces, and past the move's own reading below (the same version clock), so a device
+    // whose clock runs behind still writes the newest copy (nextJournalStamp).
+    const ownBefore = before ? ownReadingAfterEdit(get().dayLog, before, event, 0) : null;
+    const ts = nextJournalStamp(before?.ts, ownBefore ? get().dayLog.find((e) => e.id === ownBefore.id)?.ts : undefined);
     const bumped = (before ? { ...event, ts, at: orderTs(before) } : { ...event, ts }) as DayEvent;
     // Hotfix 1 (A2-3) — a corrected Strike move carries its own reading (the one its Save wrote), so the total that
     // reading states moves with it; same version clock, one write.
@@ -68,7 +72,8 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     if (refuseWithoutPlan(get(), 'day event write')) return;   // 5c
     const before = get().dayLog.find((e) => e.id === id);
     if (!before) return;
-    set((s) => ({ dayLog: s.dayLog.filter((e) => e.id !== id), deletedDayEvents: { ...s.deletedDayEvents, [id]: Date.now() }, recordsDirty: true }));
+    // A3-6 — the tombstone past the event's own stamp, so a slow clock's delete still holds at the merge.
+    set((s) => ({ dayLog: s.dayLog.filter((e) => e.id !== id), deletedDayEvents: { ...s.deletedDayEvents, [id]: nextJournalStamp(before.ts) }, recordsDirty: true }));
     refreshCbCollateralCache(set, get);
     refreshStrikeCollateralCache(set, get);   // Collateral-Truth v20 — reading-anchored Strike collateral cache
     refreshBalanceAnchors(set, get, readingCtx(before));   // §5b — deleting the anchor-source reading falls back to the date-latest survivor
@@ -77,14 +82,15 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     kickRecordsPublish();
   },
   // P2 undo (Snackbar) — restore a just-deleted event. The store discarded the object on delete, so the CALLER
-  // passes the retained DayEvent. Re-add with a FRESH ts (Date.now()) + strip the tombstone — the canonical
+  // passes the retained DayEvent. Re-add with a FRESH ts (nextJournalStamp) + strip the tombstone — the canonical
   // edit-after-delete revive (mergeRecords: an event survives iff tombstone.ts is NOT strictly > event.ts, so a
   // bumped-ts restore beats any tombstone already published within the 5s window on every device). Mirrors the
   // add/delete mutators' cache/reroll/publish tail. Hotfix 1 (A2-3) — `at` keeps its place in its day, so every figure is
   // as before the delete (a Strike move restored after its own reading isn't counted twice); a month it reopened stays open (LD4).
   undoDayEventDeletion: (event) => {
     if (refuseWithoutPlan(get(), 'day event write')) return;   // 5c
-    const restored = { ...event, ts: Date.now(), at: orderTs(event) } as DayEvent;
+    // A3-6 — past the tombstone it lifts and the copy it restores (nextJournalStamp), on any device's clock.
+    const restored = { ...event, ts: nextJournalStamp(event.ts, get().deletedDayEvents[event.id]), at: orderTs(event) } as DayEvent;
     set((s) => {
       const rest = { ...s.deletedDayEvents };
       delete rest[event.id];

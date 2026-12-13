@@ -6,6 +6,7 @@ import { nostrLog } from '../../lib/nostr/log';
 import { refuseWithoutPlan } from '../../lib/nostr/planLoad';
 import { kickRecordsPublish } from '../bootstrap';
 import { isMonthlyMeaningful, rerollMonth } from '../dailyRouting';
+import { entryTs, nextJournalStamp } from '../../simulation/mergeRecords';
 
 type AdvisorJournalSlice = Pick<StoreState,
   | 'monthBucketReconcileDone' | 'advisorStartDate' | 'advisorActualBlocBalance' | 'advisorActualBlocBalanceAsOf'
@@ -72,8 +73,11 @@ export const createAdvisorJournalSlice = (set: StoreSet, get: StoreGet): Advisor
       // stored values stay (historical ledger — never "fix" the data). btcHeld obeys the same rule: it is RECORDED
       // per entry (rollupMonth stamps it from the month's reading) and never recomputed — there is no chain. Current
       // Strike collateral is reading-anchored (deriveStrikeCollateral over dayLog), independent of this entry.
-      const existingAdj = state.monthlyLog.find((e) => e.month === entry.month)?.collateralAdjustment ?? 0;
-      const stamped = { ...entry, updatedAt: Date.now(), collateralAdjustment: existingAdj };
+      const existing = state.monthlyLog.find((e) => e.month === entry.month);
+      const existingAdj = existing?.collateralAdjustment ?? 0;
+      // A3-6 — past the entry it replaces and any tombstone it lifts (nextJournalStamp): a sign-off on a slow clock holds.
+      const updatedAt = nextJournalStamp(existing ? entryTs(existing) : undefined, state.deletedMonths[entry.month]);
+      const stamped = { ...entry, updatedAt, collateralAdjustment: existingAdj };
       const { [entry.month]: _gone, ...restDel } = state.deletedMonths;   // re-log clears the tombstone
       return {
         monthlyLog: upsertEntry(state.monthlyLog, stamped),
@@ -88,9 +92,10 @@ export const createAdvisorJournalSlice = (set: StoreSet, get: StoreGet): Advisor
     set((state) => {
       // Collateral-Truth v20 — restore-on-delete retired (no pending). Surviving entries keep their RECORDED btcHeld
       // (there is no chain to re-derive); current Strike collateral is reading-anchored, unaffected.
+      const existing = state.monthlyLog.find((e) => e.month === month);
       return {
         monthlyLog: state.monthlyLog.filter((e) => e.month !== month),
-        deletedMonths: { ...state.deletedMonths, [month]: Date.now() },
+        deletedMonths: { ...state.deletedMonths, [month]: nextJournalStamp(existing ? entryTs(existing) : undefined) },   // A3-6
         recordsDirty: true,
       };
     });

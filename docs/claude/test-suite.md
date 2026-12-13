@@ -2880,7 +2880,7 @@ goes red.)
 - `src/lib/store/__tests__/storeMigration.test.ts` — Phase C migration (PIN path, localStorage shim, `decryptBlob` vi.mock for the fault path): plaintext→encrypted round-trips to the EXACT original + idempotent; **VERIFY-BEFORE-DELETE — a forced verify mismatch returns false AND the plaintext SURVIVES** (the critical encryption-arc test); no-key → false untouched; encrypted→plaintext restores exactly; decrypt failure → false, envelope intact
 - `src/store/__tests__/writerKeyStandalone.test.ts` — the wrap credential is standalone-backed: `setWriterKeyWrapped`/`setWriterKeyWrapMeta` write through to `personal-bloc-writer-key-wrapped`/`-meta` (NOT the persist blob); setting null clears them
 - `src/lib/store/__tests__/escapeHatch.test.ts` — escape hatch: `resetPlanToSeeds` (plan/records/strike → seeds; writer credential + nostr identity/relays PRESERVED; 5c: the case marks its signed-in store loaded first — a store without the plan refuses the setters, and the case then proved nothing about income, expenses, credit line and cold; MC64); `resetAndResync` is now RELOAD-BASED — clears all four (enc flag + pending-decrypt marker + on-disk `personal-bloc-store` blob + in-memory key via `clearStoreEncryptionState`) then `window.location.reload()` (node `window`/`localStorage` shims; `reloadMock`); idempotent (no flag/blob/key → still reloads, no throw); + **THE STRUCTURAL GUARANTEE — the module references NO publish symbol** (source-read assertion — a push is impossible by construction, relay data can never be erased; 4e widened the regex to `/\bpublish\w*\(|syncEngine|schedule\w*Publish/`, so the plan and prefs publishers are covered too — F8)
-- `mergeRecords.test.ts` — per-month entries merge table: union, newest-wins, loggedAt fallback, tie rule, tombstones, 90-day GC, string-key coercion. P3 dayLog block: union-by-id, higher-ts-wins (edit in place), exact-ts tie→local, tombstone-newer→suppressed, edit-after-delete→survives + stale tombstone dropped, >90d GC, idempotent
+- `mergeRecords.test.ts` — per-month entries merge table: union, newest-wins, loggedAt fallback, tie rule, tombstones, 90-day GC, ⭐ STAMP (`nextJournalStamp`, A3-6), string-key coercion. P3 dayLog block: union-by-id, higher-ts-wins (edit in place), exact-ts tie→local, tombstone-newer→suppressed, edit-after-delete→survives + stale tombstone dropped, >90d GC, idempotent
 - `aprAnchors.test.ts` — pins APR unit conventions: runBlocYearOne=decimal (runCoinbaseLoan=percentage left with its projection in 5e, D5-A: 2 → 1)
 - `strikeCredit.test.ts` — strikeAvailableCredit = min(line, collateral×50%) − drawn; computeStrikeLtv (value + zero-collateral/price guards)
 - `src/hooks/__tests__/useBtcHistory.test.ts` — pure `parseCandles` (newest-first → asc, close index 4, s→ms, slice newest `count`, empty/malformed guards) + `RANGE_CFG` (1H/1D/1W granularity/count ≤300)
@@ -3484,6 +3484,40 @@ goes red.)
     model's sale "…back to 65%, or of every coin where the loan has reached their value." `decisionView.test.ts`'s G4
     string moved with it. `engineView.test.ts`'s no-loan and nothing-owed sentences moved on purpose: "…so
     Coinbase can sell nothing." (the owner's call, 2026-12-11: Micro and Macro alike).
+
+- **The sync fixes — Hardening 2's A3-3 and A3-6 (BL70's item 2a; 2026-12-12)** (spec `pbloc-spec-sync-fixes-v1` v1.2;
+  Standard; no store change; +2 unit files, +21 unit tests; e2e unchanged; every ⭐ red with its line planted out, every
+  control green). A3-5 — a deleted entry back after the tombstones' 90 days — is NOT in it: its first cut (a rebuild for
+  a device away past them) dropped entries a relay didn't return, and it became its own item:
+  - `src/lib/nostr/__tests__/syncClocks.test.ts` (12, new; A3-6 — two devices through the REAL sync — publish, pull,
+    merge — on one fake relay that keeps the newest event per d-tag, each wake a fresh module graph, the clock moved by
+    fake Date): ⭐ DELETE · DELETE CONTROL · ⭐ EDIT · EDIT CONTROL (the laptop an hour slow) · ⭐ SIGN-OFF
+    (`upsertLogEntry` stamps past the copy it replaces) · ⭐ MONTH DELETE (`deleteLogEntry`'s tombstone past the entry's
+    stamp) · ⭐ UNDO (the restored event past its tombstone, which a merge then drops) · ⭐ OWN READING (a corrected Strike
+    move stamped past its own reading's later stamp, so the reading's new total holds) · ⭐ PLAN · PLAN CONTROL · ⭐ PREFS ·
+    PREFS CONTROL (a slow clock's plan edit and preference reach the relays, newer than the copy last seen).
+  - `src/lib/nostr/__tests__/removedViewer.test.ts` (8, new; A3-3 — the pull held at the relays' query, or at the
+    signer's restore, every publish recorded, never sent): ⭐ PLAN EDIT (no plan published while the pull is out; the one
+    after it carries the removal; V gets nothing but a tombstone) · ⭐ JOURNAL (a day event logged meanwhile: the journal
+    publishes, its fan-out waits, V not fed — ⚠ its premise, "the journal published", is waited for by the real clock
+    and read BEFORE the pull lands: a page's digest is real crypto, off the thread, and read after the landing the test
+    passes on a busy machine with the fan-out's wait taken out) · CONTROL (the same edit after the landing feeds nobody removed) ·
+    ⭐ RE-TOMBSTONE (the fold that dropped V queues V's revocation, sent by this device) · ⭐ SIGNER (a NIP-46 signer still
+    reconnecting: nothing is published until the pull behind it lands) · ⭐ LANDS (a pull that fails still lands: the
+    edit that waited goes out, the gate open again) · ⭐ ONE REPAIR (the relays' plan behind: one publish of the merged
+    plan, not two) · ⭐ EVERY WAY OUT (no signer to pull with, or a restore that throws: the pull is landed).
+  - Changed: `mergeRecords.test.ts` + ⭐ STAMP (`nextJournalStamp`: one past every stamp it supersedes, never behind the
+    clock).
+  - Mutations (18, each an exact-once edit, red where named, the file restored and md5-checked; `plants.py`):
+    `nextJournalStamp` the clock → STAMP · the edit, its own-reading stamp, the delete, the Undo, the month's write and
+    the month's delete stamped by the clock → EDIT, OWN READING, DELETE, UNDO, SIGN-OFF, MONTH DELETE · the plan floor
+    and the prefs floor off → PLAN, PREFS · the fan-out's wait off → JOURNAL · the plan publish's wait off → PLAN EDIT ·
+    the fold's revocation off → RE-TOMBSTONE · the pull marked after the signer's restore → SIGNER · a failed pull never
+    landed → LANDS · the repair also fired inside `syncNow`'s pull → ONE REPAIR · the pull not landed before `syncNow`'s
+    own publishes → PLAN EDIT (it never returns) · the no-signer exit, and a restore's throw, leaving the pull marked →
+    EVERY WAY OUT.
+  - `src/lib/__tests__/rulesDiet.test.ts` — the budget 84 → 86 KiB, raised on purpose in this change (the test's own
+    rule): "The sync's clocks" row needs the room — the rules are 86,437 bytes with it (85,976 before).
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

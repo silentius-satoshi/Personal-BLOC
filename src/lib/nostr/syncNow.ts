@@ -5,6 +5,7 @@ import { useStore } from '../../store/useStore';
 import { publishRecordsNowImmediate, publishPlanEventsNow, publishPrefsNow, flushViewerRevocations, refusedForSize, heldWithoutPlan } from './syncEngine';
 import { isBackupGateSatisfied } from '../backupGate';
 import { firstPullStarts, firstPullLands } from './firstPull';
+import { pullStarts } from './pullGate';
 
 let lastReconnectAt = 0;   // NIP-46 signer-rebuild throttle (moved here from useNostrSync)
 
@@ -16,12 +17,16 @@ async function doSyncNow(nostr: NostrParam): Promise<boolean> {
   // Backup gate: a generated-but-unverified key runs NO sync at all — not even a pull (a pull sets
   // initialSettingsPullDone, which would re-arm publishing). Consulted at the same layer as the pubkey check.
   if (viewerMode || !nostrPubkey || !isBackupGateSatisfied({ keyProvenance, backupVerifiedAt })) return false;
+  // A3-3 — the fan-out and the plan publish wait this pull out (pullGate). Marked before the signer's restore: a remote
+  // signer takes seconds to reconnect, and a write made meanwhile would fan out on the roster from before the pull.
+  // Landed on every way out: a restore that throws, no signer, after the pull, and in the finally.
+  const landed = pullStarts();
   let signer = useStore.getState().nostrSigner;
   if (!signer || (nostrSigningMethod === 'nip46' && Date.now() - lastReconnectAt > 20000)) {
-    const fresh = await restoreSigner(nostr);
+    const fresh = await restoreSigner(nostr).catch((e: unknown) => { landed(); throw e; });
     if (fresh) { signer = fresh; lastReconnectAt = Date.now(); }
   }
-  if (!signer) { useStore.getState().setNostrReconnectNeeded(true); return false; }
+  if (!signer) { landed(); useStore.getState().setNostrReconnectNeeded(true); return false; }
   useStore.getState().setNostrSyncing(true);
   try {
     firstPullStarts(useStore.getState());   // 5e (F1) — "Loading your plan…" for this pull, if it's the session's first on a device without its plan
@@ -32,6 +37,7 @@ async function doSyncNow(nostr: NostrParam): Promise<boolean> {
     }
     const { ok: pullOk, planFound } = await fetchAndSync(signer, nostrPubkey, useStore.getState().nostrRelays);
     firstPullLands();   // 5e (F1) — the pull has landed (the plan, then the journal): the screen goes, before any publish
+    landed();           // A3-3 — and the publishes waiting on it go (pullGate)
     // R2b-2: record whether this key has a plan on the relays — set EXACTLY ONCE per session (the store action
     // holds a module-level latch), so the notice's Dismiss (which writes null) can never be re-opened by the
     // next foreground sync. Viewer installs never reach doSyncNow, and a backup-gated key returns above.
@@ -72,6 +78,7 @@ async function doSyncNow(nostr: NostrParam): Promise<boolean> {
     return false;
   } finally {
     firstPullLands();   // 5e (F1) — …and on every other way out (a throw): never longer than the pull
+    landed();           // A3-3 — …nor a waiting publish
     useStore.getState().setNostrSyncing(false);
   }
 }

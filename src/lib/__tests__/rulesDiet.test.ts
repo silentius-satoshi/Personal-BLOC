@@ -11,7 +11,9 @@ import { join, sep } from 'node:path';
 const ROOT = process.cwd();
 const RULES = join(ROOT, '.claude/rules');
 const FULL = join(ROOT, 'docs/claude/rules-in-full.md');
-const BUDGET_BYTES = 84 * 1024;     // all the rules — 77,345 bytes at Sweep 2a
+// 84 KiB from Sweep 2a (77,345 bytes then); 86 KiB from Hardening 2's sync fixes (BL70 2a), raised on purpose in that
+// change: "The sync's clocks" row needs the room — the rules are 86,437 bytes with it
+const BUDGET_BYTES = 86 * 1024;
 const FILE_CAP_BYTES = 32 * 1024;   // any one file — the largest, engine.md, 23,148 bytes at Sweep 2a
 
 describe('⭐ RULES DIET', () => {

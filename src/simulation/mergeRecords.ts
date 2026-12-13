@@ -10,6 +10,12 @@ export interface RecordsState {
 
 const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;   // 90 days
 
+/** A3-6 — the journal's version clock never steps back: a stamp written over an entry (an edit, a delete, an undo, a
+ *  month's write, its delete) is at least one past every stamp it supersedes — the plan's guard (`nextPlanEventTs`) —
+ *  so a device whose clock runs behind still writes the newest copy, and its delete, correction or sign-off holds. */
+export const nextJournalStamp = (...superseded: Array<number | undefined>): number =>
+  Math.max(Date.now(), ...superseded.map((t) => (t ?? 0) + 1));
+
 export const entryTs = (e: MonthlyLogEntry): number => e.updatedAt ?? e.loggedAt ?? 0;   // 5b: exported for unionParts
 
 /**
@@ -21,7 +27,8 @@ export const entryTs = (e: MonthlyLogEntry): number => e.updatedAt ?? e.loggedAt
  * Both maps GC tombstones older than 90 days. Idempotent — applying any fetched state is always safe.
  *
  * CONTRACT: dayLog `ts` is the merge version clock — dayLog edits MUST carry a fresh ts (updateDayEvent
- * bumps it to Date.now()); a preserved-ts edit ties with the stale remote copy and loses (tie → local).
+ * bumps it with nextJournalStamp — past the copy it replaces, A3-6); a preserved-ts edit ties with the stale remote copy
+ * and loses (tie → local).
  */
 export function mergeRecords(
   local: RecordsState,

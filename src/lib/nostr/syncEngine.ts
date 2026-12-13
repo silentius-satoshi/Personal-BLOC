@@ -7,6 +7,7 @@
 import { useStore } from '../../store/useStore';
 import { buildViewerSnapshotPayload } from '../../store/payloads';
 import { publishRecords, publishRelayListNip65, publishViewerSnapshot, publishEncrypted, PLAN_EVENTS_DTAG, PREFS_DTAG, RECORDS_DTAG, type ViewerSnapshot } from './publish';
+import { pullLanding } from './pullGate';
 import { importNip65RelayList, DEFAULT_RELAYS } from './relays';
 import { foldPlanEvents } from '../planEvents/fold';
 import { compactPlanEvents } from '../planEvents/compact';
@@ -208,6 +209,11 @@ async function publishJournal(
 // settings:v1 bridge until 4e). Fire-and-forget — neither affects the plan result.
 export async function publishPlanEventsNow(): Promise<boolean> {
   delete lastRefusal.plan;
+  // A3-3 — a pull in flight first: its log may hold a removal this device's lacks, and the newest replaceable event
+  // would stand in for the merged plan meanwhile. (syncNow's own plan publish runs after its pull has landed, so it
+  // never waits here; the pull's repair is that publish — sync.ts.)
+  const landing = pullLanding();
+  if (landing) await landing;
   const state = useStore.getState();
   if (!state.isAuthenticated || !state.nostrSigner || !state.nostrPubkey || state.viewerMode || !isBackupGateSatisfied(state)) return false;
   if (!state.initialSettingsPullDone) return false;   // never publish before the baseline pull (mirrors Fix A)
@@ -231,6 +237,7 @@ export async function publishPlanEventsNow(): Promise<boolean> {
       { events: compacted },
       state.nostrRelays.length ? state.nostrRelays : undefined,   // ⚠ .length ? … : undefined — a bare [] would publish to zero relays
       signerOpTimeout(state.nostrSigningMethod),
+      (state.lastPlanEventsSyncAt ?? 0) + 1,   // A3-6 — newer than the copy last seen (the journal's floor): a relay keeps the newer, so a slow clock's edit still lands
     );
     useStore.getState().setLastPlanEventsSyncAt(createdAt);
     useStore.getState().setPlanDirty(false);
@@ -276,6 +283,7 @@ export async function publishPrefsNow(): Promise<boolean> {
       prefs,
       s.nostrRelays.length ? s.nostrRelays : undefined,
       signerOpTimeout(s.nostrSigningMethod),
+      (s.lastPrefsSyncAt ?? 0) + 1,   // A3-6 — as the plan's: newer than the copy last seen
     );
     useStore.getState().setLastPrefsSyncAt(createdAt);
     useStore.getState().setPrefsDirty(false);
@@ -365,7 +373,16 @@ export async function publishRelayListToNip65(): Promise<boolean> {
 // viewer's pubkey on its own d-tag (viewerDTag). Gated on the roster being non-empty; log-only on failure.
 // MUST NOT touch the dirty flags/nostrReconnectNeeded/nostrSyncing — the owner's own sync result
 // is independent. The payload is built ONCE PER DISTINCT TIER (at most 2 builds), encrypted N times.
+let fanOutOwed = false;
 export async function publishViewerSnapshotNow(): Promise<void> {
+  // A3-3 — a pull in flight first, and once after it for every call made meanwhile: the roster read below is then the
+  // merged one, so a viewer another device removed is never fed from this device's stale roster.
+  const landing = pullLanding();
+  if (landing) {
+    if (fanOutOwed) return;
+    fanOutOwed = true;
+    try { await landing; } finally { fanOutOwed = false; }
+  }
   const s = useStore.getState();
   if (s.viewerMode || !s.viewers.length || !s.isAuthenticated || !s.nostrSigner || !s.nostrPubkey || !isBackupGateSatisfied(s)) return;
   if (planMissing(s)) return;   // 5c — never a snapshot of the seed plan (a roster added here, before the plan loaded)

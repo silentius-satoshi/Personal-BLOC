@@ -942,6 +942,13 @@ src/
                                 # src/lib/__tests__/ledgerCsv.test.ts and ledgerCold.test.ts
                                 # + src/lib/__tests__/ledgerCsvHardening.test.ts (HJ-23, HJ-24 — Hardening 1: CB bal / CB LTV under their own headers; RFC 4180 quote doubling)
 
+    nostr/                      # The sync layer — its files are described in nostr.md § Key Files and § Sync Architecture
+      pullGate.ts               # Hardening 2 (A3-3) — syncNow marks its pull in flight (pullStarts, before it restores its
+                                # signer → the call that marks it landed, after fetchAndSync and on every way out);
+                                # pullLanding() is what the viewer fan-out and the plan publish wait out (syncEngine.ts),
+                                # so neither publishes the pre-pull roster or log, and what tells the plan's repair it is
+                                # inside syncNow's pull (sync.ts). A failed pull lands too. Module state, no store.
+                                # Tested in src/lib/nostr/__tests__/removedViewer.test.ts
     nostr/__tests__/            # Hardening 1 — the keys tests (HK-01, HK-02, HK-06, HK-07, HK-08; each title names its identity.md row)
       keyVaultHardening.test.ts   # Hardening 1 — HK-01, HK-02
       establishOwnerHardening.test.ts   # Hardening 1 — HK-06
