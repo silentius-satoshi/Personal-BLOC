@@ -941,7 +941,7 @@ vercel.json                         # Catch-all rewrite → index.html (required
   `partializeState` exclusion, reset each boot + in `clearViewerData`; never in `SETTINGS_FIELDS`). It is set
   `true` in `syncNow` right after `fetchAndSync` returns (the pull query resolved — whether it applied real
   data or the relay was empty; NOT set if `fetchAndSync` threw).
-- **A removed viewer is never fed from a stale device** (A3-3, `pullGate.ts`): `syncNow` marks its pull in flight
+- **A stale device's plan edit or journal write doesn't feed a removed viewer** (A3-3, `pullGate.ts`): `syncNow` marks its pull in flight
   (`pullStarts` — before it restores its signer, so a remote signer's reconnect is inside the wait — landed after
   `fetchAndSync` and on every way out); the viewer fan-out (`publishViewerSnapshotNow`) and the plan publish
   (`publishPlanEventsNow`) wait it out — the fan-out owed ONCE after it for every call made meanwhile, on the merged
@@ -950,7 +950,9 @@ vercel.json                         # Catch-all rewrite → index.html (required
   the landing — one publish, not two; a live event's pull, with no `syncNow` behind it, still repairs at once. And a pull
   whose fold drops a viewer's key from the roster queues its revocation (`sync.ts`), so whichever device sees the removal
   sends the tombstone again. Not covered: a pull that FAILS lands too, and what waited on it goes out on this device's
-  own roster, as before the gate. Pinned by `removedViewer.test.ts` (⭐ PLAN EDIT, ⭐ JOURNAL, ⭐ RE-TOMBSTONE, ⭐ SIGNER,
+  own roster, as before the gate; and the sharing list itself — one last-writer-wins plan field, with its next-slot
+  counter another — edited on a device that is behind brings a removed viewer back and feeds it, and can hand a slot's
+  key out twice (the queue's 5c, its own item: until it lands, sharing changes on one device only, after it has synced). Pinned by `removedViewer.test.ts` (⭐ PLAN EDIT, ⭐ JOURNAL, ⭐ RE-TOMBSTONE, ⭐ SIGNER,
   ⭐ LANDS, ⭐ ONE REPAIR, ⭐ EVERY WAY OUT, CONTROL).
   - **Fix A — KEPT:** `publishPlanEventsNow` and `publishPrefsNow` refuse before the pull (their own first-line
     gate, and `syncNow`'s `planDirty && initialSettingsPullDone` / `prefsDirty && …`). On the plan channel a fresh
@@ -980,7 +982,82 @@ vercel.json                         # Catch-all rewrite → index.html (required
   clock's write lands on a relay that keeps the newer copy. Not floored: a viewer's snapshot or revocation across devices
   (A3-3's re-tombstone covers the case that matters) and the NIP-65 relay list. The tombstones' 90-day GC is unchanged:
   a deleted entry coming back after it (A3-5) is its own item. Pinned by `syncClocks.test.ts` (⭐ DELETE, ⭐ EDIT,
-  ⭐ OWN READING, ⭐ UNDO, ⭐ SIGN-OFF, ⭐ MONTH DELETE, ⭐ PLAN, ⭐ PREFS) and `mergeRecords.test.ts` (⭐ STAMP).
+  ⭐ OWN READING, ⭐ UNDO, ⭐ SIGN-OFF, ⭐ RE-LOG, ⭐ MONTH DELETE, ⭐ PLAN, ⭐ PREFS) and `mergeRecords.test.ts` (⭐ STAMP).
+- **The sync fixes' leftovers** (5d; spec `pbloc-spec-sync-leftovers-v1`; pinned by `planPublishLane.test.ts`):
+  - *One plan publish at a time, only while something is unsent* (`publishPlanEventsNow` → `publishPlanOnce`, in a
+    lane): an edit made while a sync's pull was held went out twice — its own debounce's publish, which waits the pull
+    out, and `syncNow`'s — the same merged log, each with its fan-out. In the lane the second finds `planDirty` cleared
+    and returns true without an event. At most ONE run waits behind the one in flight, and every call made meanwhile
+    shares it (it reads the store when it starts, so an edit made after it was asked for is in it); a call made during
+    THAT run waits behind it in turn. A run per call would hold a sync behind every edit made while the signer was
+    slow, each for its full timeout. And NO attempt behind one that FAILED (its publish threw — `lastRefusal.plan` is
+    `'failed'`): those waiting are told it failed and `planDirty` stays set. The edit goes out with the first publish
+    that has NO failing one ahead of it and a signer that answers — a later sync's (the dirty retry's ticks, the next
+    0–60 s on: a failure does not restart its backoff; or a tap's; `syncNow` rebuilds a remote signer at most once in
+    20 s) or the next edit's own. A caller behind a failure waits out the rest of that attempt only. (v1.2's run
+    behind tried again at once, with the signer the store held — the one that had just failed, unless a sync had
+    rebuilt it meanwhile: where that did not answer either, a second full timeout, during which a sync could not end
+    and a tap on Reconnect, joining it, was told to re-authorize a signer that had come back.) ⚠ The rule's own cost
+    (v1.4, v1.5; the owner's call, 2026-12-14; measured in Claude Code's run of v1.3): ANY sync that waits behind a
+    failing publish is told "plan FAILED" — one that began after an earlier failure, too, and one whose own signer
+    works (rebuilt after that publish began). A retry's tick then leaves the edit to a later tick; a tap is offered
+    "Re-authorize" with its rebuilt signer never tried, and the offer goes with the next send that succeeds. No rule
+    in the lane is right both ways (to attempt behind a failure is the fault above); the fix is the tap's, outside the
+    lane — the Reconnect piece, backlog. Behind a publish that went, or was refused or held, the run still follows: a
+    caller there waits out the rest of that publish and, if an edit came meanwhile, one attempt of its own (measured
+    in that run: a sync held 37.5 s where the signer's timeout is 20 s, 113.5 s where it is 60 s; on `main` each call
+    made only its own attempt, and the edit made meanwhile could be left unsent).
+    (Never two at once. A call made in the very tick a run ends can start its own run ahead of the one
+    waiting; the waiting one then runs after it — three in a row, still one at a time. Nothing in the app calls
+    then: the callers are the debounce's timer, `syncNow`, the pull's repair and `applyPlanBackup` (through
+    `import().then`) — none chained on a run's own resolution; Claude Code's sweep of the hops around a settle, in its
+    run of v1.2, found no way in.) `planDirty` is cleared only if the store's log is still the array that was sent
+    (the journal's rule: the store replaces it on every edit and every merge that adds to it), so an edit made while an
+    event is going out stays unsent and its own debounce sends it. Every caller sets `planDirty` first (`emitPlanSets`,
+    `applyPlanBackup`, the pull's repair, the absent-plan put-back); `syncNow` asks only while it is set. One "nothing
+    unsent" is not a success: the publish ahead in the lane refused for its size clears `planDirty` too, so the one
+    behind it returns false with the size refusal — `syncNow` then logs "too large to sync", never "sync ok".
+  - *The plan's floor is the NEWEST copy seen* (`sync.ts`): `lastPlanEventsSyncAt` is a max, as the journal's `seenAt`
+    is. An older copy is applied too — the live sub takes any event of the last minute in arrival order, and a pull takes
+    what the relays that answered hold — and no longer sets the floor back under a copy already seen. A publish's OWN
+    stamp is a max too, the plan's and the prefs': a newer copy applied while the event was going out stays the floor
+    (set back under it, the plan's next edit could be stamped below that copy, and an older `prefs:v1` arriving later
+    was applied over the newer one — the prefs' apply takes any copy past its floor).
+  - *Left as it is — Reconnect comes down at a publish that succeeds, whatever is unread* (the audit's m5): a decrypt
+    that fails in a pull or on a live event raises Reconnect, and the next publish that succeeds takes it down, though
+    the copy the relays hold is still unread on this device until its next pull (focus, visibility, "Sync now", the
+    dirty retry). 5d's first two cuts kept Reconnect up with a module mark (`pullGate`) and were taken out at v1.2,
+    unshipped: the mark was set at the failure, not by what failed, so a live decrypt that began before a pull's query
+    and timed out after it stayed marked though that pull had read the copy — and the corner's first tap, when it
+    joined a sync already under way (`syncNow` shares one run; that run could not clear a mark set after it began),
+    then offered "Re-authorize" with the signer fine. The design that holds is a re-sync when the signer next answers,
+    not a flag held up (the queue's backlog).
+  - *Stamps ahead of the clock are said* (`clockAhead.ts`, `ClockAheadNotice`): every publish is floored past the newest
+    copy seen, so one device publishing with its clock set ahead carries every device's stamps ahead until the clocks
+    pass that time; a relay that refuses events from the future then refuses them, and where enough of them do, the
+    quorum fails and Reconnect is up with nothing wrong with the signer (on `main` before A3-6 the right-clock device's
+    edit was dropped in silence instead). It stays loud: the publish still goes out, a `warn` line names the channel and how far ahead (a duration,
+    no amounts), and from ten minutes Settings › SYNC says so in plain words under a title that is an instruction
+    ("Check your devices' clocks" — never a claim: the stamps stay ahead a while after the clock that was wrong is
+    right), each cause with what is true of it: a device's clock that is, or was, set ahead (relays MAY refuse changes,
+    and the app MAY then ask to reconnect — two relays that take the event keep the quorum — until that clock is right
+    AND the real time has passed the stamp: a clock still ahead stamps ahead again at its next publish), or this
+    device's clock behind (its floored stamps sit at the true time, so that ALONE refuses nothing) — this device
+    cannot tell which, and both can be true at once. One sentence, last, says when it goes: once EVERY clock is right
+    and the real time has passed the stamp. ⚠ The device whose own clock is ahead reads level (its stamps are its
+    clock): it may get Reconnect, and gets no words, while it is ahead. Once its clock is set right it reads the words
+    as the others do — at once if it holds a copy stamped ahead (its own publish that went, or a pull that read one),
+    else from its next pull that reads one. Until then its publishes can still be stamped ahead with nothing said:
+    `publish.ts` keeps each d-tag's last stamp in memory and stamps past it, and the log's line reads the floor, not
+    the stamp sent (older than this piece; a reload ends it — the queue's backlog, with the check against the host's
+    time).
+  - *Left as it is:* in a pull that throws after the plan applied, the plan's repair waits for the next sync that
+    completes its pull — the dirty retry's next tick (`useNostrSync`: 5 s on where the repair is what marks the plan
+    unsent, else up to 60 s — a failure does not restart its backoff) after a one-off throw, longer while the throw
+    recurs; an edit meanwhile carries the merged log out. The direct repair is `syncNow`'s own publish, which a throw
+    skips. (A throw on the session's FIRST pull leaves `initialSettingsPullDone` false, so the plan and the prefs
+    wait — Fix A's gate, above, by design; the journal's `records:v1` bridge still goes out, as before its pull, and
+    so do the viewer fan-out and a queued revocation — the plan HAS loaded — as on `main`.)
 - **The plan** applies by union-by-id + fold — order-independent, NO watermark gate (§ Phase 4); **the prefs**
   (`prefs:v1`) apply whole-object via `hydratePrefs` when newer than `lastPrefsSyncAt`. The pull asks for
   `records:v1`, `records:v2:manifest`, `plan-events:v1` and `prefs:v1` (the pages by a second query); a stale
@@ -1448,7 +1525,7 @@ VIEWER_SETTINGS_FIELDS — an absent key is skipped, an unknown one ignored.)
 | `nostrRelays` | string[] | ✅ | From NIP-65 discovery. **Option C: SYNCED** across the owner's devices as a plan event (also in `SETTINGS_FIELDS`/`buildSettingsPayload`); a folded list always applies (4e retired the receive guard); stripped from the viewer snapshot. **User edits go through `setNostrRelaysAndSync`** (set + a plan event → `planDirty` → publishes on its own); the plain `setNostrRelays` is retained RAW for the `syncNow` boot bootstrap (`fetchUserRelays` discovery) so fetched/default relays don't spuriously publish |
 | `lastRecordsSyncAt` | number | ✅ | Unix SECONDS (event.created_at) of the newest `records:v1` / v2 manifest seen (5b) — or of this device's last journal publish — observability ONLY, not a gate |
 | `recordsDirty` | boolean | ✅ | Publish-needed marker + merge tie-breaker ONLY (NOT a receive gate); set on local edit or when the relay is behind; cleared on successful publish |
-| `planDirty` / `prefsDirty` | boolean | ✅ (device-local) | Phase 4c — the plan / prefs publish-needed markers (set by `emitPlanSets` / `emitPrefs`; cleared on a successful publish). With `recordsDirty` and a pending revocation they arm the iOS retry (`syncDirty`). `lastPlanEventsSyncAt` (unix seconds) never gates a pull — Settings → SYNC's "Plan synced" reads it, and it is the floor of this device's next plan publish (A3-6: one past the copy last seen); `lastPrefsSyncAt` (unix seconds) is also the prefs pull's watermark — a `prefs:v1` applies only when newer. ⚠ `settingsDirty` / `lastSettingsSyncAt` (and 4d's `lastV1FallbackApplyAt`) were RETIRED at 4e — `partializeState` drops a pre-4e blob's copies |
+| `planDirty` / `prefsDirty` | boolean | ✅ (device-local) | Phase 4c — the plan / prefs publish-needed markers (set by `emitPlanSets` / `emitPrefs`; cleared on a successful publish — the plan's only if its log is still the one sent, 5d). With `recordsDirty` and a pending revocation they arm the iOS retry (`syncDirty`). `lastPlanEventsSyncAt` (unix seconds) never gates a pull — Settings → SYNC's "Plan synced" reads it, and it is the floor of this device's next plan publish (A3-6: one past the NEWEST copy seen — a max since 5d); `lastPrefsSyncAt` (unix seconds) is also the prefs pull's watermark — a `prefs:v1` applies only when newer. ⚠ `settingsDirty` / `lastSettingsSyncAt` (and 4d's `lastV1FallbackApplyAt`) were RETIRED at 4e — `partializeState` drops a pre-4e blob's copies |
 | `planLoaded` | boolean | ✅ (device-local) | 5c — does this device hold the owner's plan? Set when it applies the relays' plan (an empty log included), by `applyPlanBackup`, when it mints the key (`setKeyProvenance('generated')`), and by the owner's "Start a new plan" after a pull found nothing (`startNewPlanHere`) — **never inferred from an empty pull**. Cleared by a fresh store (Disconnect, the escape hatch), `clearViewerData` / `resetPlanToSeeds`, and the key stamp's `null` clear (a failed mint or import, Disconnect). A blob from before 5c derives it at hydration — a plan log and a plan sync time, or a minted key (`hydrateDeviceFlags`); with no blob nothing is derived. **NEVER synced.** While a signed-in owner device lacks it, `planMissing` (`lib/nostr/planLoad`) refuses every journal write and plan edit (but the `backupVerifiedAt` stamp), keeps relay edits local, and holds the plan, journal, viewer and relay-list publishes |
 | `deletedMonths` | Record<number, number> | ✅ | month → deletedAt (Unix ms) tombstones for synced deletes; cleared per-month on re-log; 90-day GC in merge |
 | `nostrLogin` | string | ✅ | JSON NIP-46 login (bunkerPubkey/clientNsec/relays/pubkey) — reconnect-free restore |

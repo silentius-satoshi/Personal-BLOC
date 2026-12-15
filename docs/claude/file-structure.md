@@ -949,6 +949,12 @@ src/
                                 # so neither publishes the pre-pull roster or log, and what tells the plan's repair it is
                                 # inside syncNow's pull (sync.ts). A failed pull lands too. Module state, no store.
                                 # Tested in src/lib/nostr/__tests__/removedViewer.test.ts
+      clockAhead.ts             # 5d — the sync's stamps against this device's clock, pure: clockAheadSeconds (the newest
+                                # stamp past the clock), clockAheadWords (Settings' words from CLOCK_AHEAD_S, ten minutes),
+                                # clockAheadLog (the publish's warn line — a duration, no amounts). A fast clock on another
+                                # device and a slow one here read the same: the words say what is true of each. The device
+                                # whose own clock is ahead reads level, and gets no words.
+                                # Tested in __tests__/clockAhead.test.ts
     nostr/__tests__/            # Hardening 1 — the keys tests (HK-01, HK-02, HK-06, HK-07, HK-08; each title names its identity.md row)
       keyVaultHardening.test.ts   # Hardening 1 — HK-01, HK-02
       establishOwnerHardening.test.ts   # Hardening 1 — HK-06
@@ -2457,6 +2463,14 @@ src/
                                 # lost or overwritten meanwhile (usePlanLoad); after a pull that found nothing at all, the
                                 # two readings and "Start a new plan". Renders nothing once the plan is loaded, or before
                                 # a pull has settled why
+      ClockAheadNotice.tsx      # 5d — Settings › SYNC: the newest sync stamp this device has seen runs ten minutes or more
+                                # ahead of its clock (lib/nostr/clockAhead.ts) — a device's clock is, or was, ahead (relays
+                                # may refuse changes until it is right and the real time has passed the stamp), or this
+                                # one's is behind (that alone refuses nothing). The words are clockAheadWords', each cause with
+                                # what is true of it. Its own minute
+                                # clock (useNow); renders nothing while the stamps are level. Tested in
+                                # __tests__/clockAheadNotice.test.tsx (the store's selectors are handed their state there:
+                                # a server render reads the store's INITIAL state)
 
     Summary/
       SummaryBar.tsx            # Smart BLOC summary (local sign-preserving fmtUSD)

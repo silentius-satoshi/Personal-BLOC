@@ -3485,6 +3485,91 @@ goes red.)
     string moved with it. `engineView.test.ts`'s no-loan and nothing-owed sentences moved on purpose: "…so
     Coinbase can sell nothing." (the owner's call, 2026-12-11: Micro and Macro alike).
 
+- **The sync fixes' leftovers (the queue's 5d; 2026-12-14)** (spec `pbloc-spec-sync-leftovers-v1` v1.5; Standard; no
+  store change; +4 unit files, +26 unit tests; e2e unchanged; every ⭐ red with its line planted out):
+  - `src/lib/nostr/__tests__/planPublishLane.test.ts` (15, new; the pull held at the relays' query, every publish
+    recorded, never sent, and able to be held, failed or found too large): ⭐ ONE AT A TIME (an edit made while a
+    sync's pull is held — its debounce's timer proved spent, which proves the timer and not that its publish waited:
+    with a debounce that asks for nothing this test stays green and seven others go red — ONE plan publish after it, the edit and the other device's
+    removal both in it — the state read after the wait — and nothing left unsent) · ⭐ MID-PUBLISH EDIT (an edit made
+    while an event is going out: the first publish proved FINISHED by its log line, `planDirty` still set, and its own
+    debounce sends it) · ⭐ ONE WAITING (by behaviour, not by the promise: three calls made while a publish is going out
+    are one run behind it, which reads the log when it starts — the edit made after the calls is in it; a call made
+    during that run waits behind it in turn, and the third run carries its edit) · ⭐ ONE ATTEMPT (while a
+    publish fails, three calls made meanwhile cost no further attempt — one waiting would make two, a run per call
+    four; each is told it failed, the edit stays unsent, and the next call publishes: the lane is free) · ⭐ FAILED AHEAD
+    (v1.3, Claude Code's M3: a sync waiting behind a publish that fails ends at once, "plan FAILED", with no attempt
+    of its own; a tap that joined it is told the same; a sync begun after it sends the edit and takes Reconnect
+    down) · ⭐ NOTHING TO SEND (a publish with nothing
+    unsent sends no event and returns true) · ⭐ ONE FAN-OUT OWED / OWED AGAIN (three asks during a held pull are one
+    fan-out; the next held pull is owed its own — the early return and the reset) · ⭐ FLOOR HOLDS (an older plan copy
+    applied after a newer one leaves `lastPlanEventsSyncAt` at the newest; the next publish's floor is one past it) ·
+    PREFS FLOOR (a guard: an older prefs copy is not applied) · ⭐ OWN STAMP and ⭐ OWN STAMP, PREFS (a newer copy
+    applied while this device's own event is going out stays the floor; the next plan edit is stamped past it; an older
+    prefs copy arriving afterwards is not applied) · ⭐ REFUSED AHEAD (the publish ahead in the lane refused for its
+    size: the sync behind it returns false and logs "plan TOO LARGE", never "sync ok") · RECONNECT (a guard: a plan
+    publish that fails raises Reconnect and the next that succeeds takes it down, as before 5d — m5 is left as it is)
+    · ⭐ AHEAD (a publish floored a day ahead of the clock is said in the log once, as a duration, with no amount; a
+    level one says nothing; the prefs' and the journal's publishes say it of their own floors) · a guard that the d-tags
+    the file mocks are the app's. ⚠ The size stub throws the guard's own `PayloadTooLargeError` (from `syncGuard`, not
+    `publish`): a stub that throws anything else is a FAILED publish, and the test's premise (one attempt) says so.
+    ⚠ Its tests share the lane's module state (`lastRefusal`, `planWaiting`) from one to the next: a wrong lane can be
+    caught there by what an earlier test left behind — the pins below take fresh modules.
+  - `src/lib/nostr/__tests__/planPublishLanePins.test.ts` (3, new at v1.4 — Claude Code's own, from its run of v1.3;
+    every test takes fresh modules, `vi.resetModules()` and dynamic imports, so each is red by its own assertion, run
+    alone or together): ⭐ A MARK OF ITS OWN (after a plan publish failed, a sync waiting behind a LATER one that goes
+    is told it went, Reconnect is down and no "plan FAILED" is logged — the failure mark is cleared at every run's
+    start; with that line gone the whole suite was green before this file) · ⭐ IN TURN AFTER A SKIP (once a call was
+    told of a failure ahead, a call made during a later publish still waits behind it, and the run behind sends the
+    edit made meanwhile — the waiter's place is freed before the guard returns; the lane file caught that only by test
+    order) · ⭐ NOT TOLD BEFORE IT WENT (a call made while a publish is going out, with an edit made after that publish
+    read the log, is told it went only once that edit has gone out — a lane whose calls join the run in flight, or
+    that never runs behind, tells it early; the lane file caught those only at ONE WAITING's premise).
+  - `src/lib/nostr/__tests__/clockAhead.test.ts` (4, new; pure): AHEAD BY · ⭐ THE LINE (nothing under ten minutes; the
+    words give each cause what is true of it, in order — a clock that is, or was, set ahead: relays MAY refuse and the
+    app MAY ask to reconnect, until that clock is right and the real time has passed the stamp; this clock behind:
+    that ALONE refuses nothing; and last, one sentence for both — it clears once EVERY clock is right and the real time
+    has passed the stamp — with no amount, never "then asks you to reconnect", never "then this clears by itself",
+    never "nothing is refused": true or vacuous in the six mixes of Claude Code's run of v1.2) · HOW LONG · THE LOG'S LINE ("is, or was, ahead").
+  - `src/components/Settings/__tests__/clockAheadNotice.test.tsx` (3, new): ⭐ SAYS SO (nothing while level; the title —
+    "Check your devices' clocks", an instruction, never "disagree" — and the words once any of the three stamps runs
+    ahead; gone when the clock passes it) · ⭐ MINUTE CLOCK (its own `useNow(60_000)`,
+    no time read as it renders — off the source, as syncTick's CLOCK) · ⭐ MOUNTED (Settings draws it in SYNC,
+    after the other two notices, before "Sync now"). ⚠ A server render reads the store's INITIAL state, so the test
+    hands the selectors their state.
+  - Changed: `syncClocks.test.ts` + ⭐ RE-LOG (a month logged again on a slow clock is stamped past the tombstone it
+    lifts — `upsertLogEntry`'s tombstone argument, which no test held: the month write's plant replaced the whole
+    stamp); and its four tests that write without a sync (SIGN-OFF, MONTH DELETE, UNDO, OWN READING) now let their own
+    journal timer end inside them (`settle()`) instead of in the next test's relay.
+  - ⚠ `removedViewer.test.ts`'s ⭐ PLAN EDIT reads the FIRST plan publish after the landing; since the lane that is the
+    only one, so its "the removal is in it" now holds the state read after the wait too.
+  - Mutations (30, each an exact-once edit, red where named, the file restored and md5-checked; `plants.py`; the
+    numbers keep v1.1's, so the gaps are the unread mark's, cut with it): P1 the lane off → ONE AT A TIME · P2 a publish
+    with nothing unsent still sends → NOTHING TO SEND, ONE AT A TIME · P3 `planDirty` cleared whatever the log →
+    MID-PUBLISH EDIT · P4 the state read before the wait → ONE AT A TIME (and `removedViewer.test.ts`'s PLAN EDIT) · P5
+    the owed fan-out's early return off · P6 its reset off → ONE FAN-OUT OWED (its first and its second half) · P7 the
+    floor the last copy applied → FLOOR HOLDS · P9 a plan publish that succeeds never takes Reconnect down → RECONNECT
+    · P15–P17 the plan's, the prefs' and the journal's ahead note off → AHEAD · P18 the month write's tombstone argument
+    dropped → RE-LOG · P19 the words' line at zero → THE LINE, SAYS SO · P20 the log's line at zero → THE LOG'S LINE ·
+    P21 the notice not mounted → MOUNTED · P22 the plan's own stamp a plain set → OWN STAMP · P23 the prefs' → OWN
+    STAMP, PREFS · P27 the refusal ahead not said → REFUSED AHEAD · P28 the notice's clock read once → MINUTE CLOCK ·
+    P29 the words without the slow clock's clause → THE LINE · P30 a run of its own queued for every call → ONE
+    ATTEMPT (under publishes that succeed the extra runs find nothing unsent and send nothing: only the failing case
+    tells them apart) · P32 the waiting run never frees its place → ONE WAITING (the call made during it is told the
+    old answer and nothing is sent for it) · P34 "may ask you to reconnect" said as a certainty → THE LINE · P35 the run
+    behind attempts again after the one ahead failed → ONE ATTEMPT, FAILED AHEAD · P37 the title a claim about the clocks
+    again → SAYS SO · P38 no sentence on when it clears → THE LINE. The pins' four (v1.4): P39 the failure mark never
+    cleared at a run's start → A MARK OF ITS OWN · P40 the waiter's place freed only when it runs → IN TURN AFTER A SKIP
+    · P41 calls join the run in flight · P42 never a run behind → NOT TOLD BEFORE IT WENT.
+  - Red first, on `main`'s code (`2c2fd30`'s tree): 11 of `planPublishLane.test.ts`'s ⭐ red — eight by their own
+    assertion (two publishes where one is asked; `planDirty` cleared over an unsent edit; four attempts where one is
+    asked; an event with nothing unsent; the floor set back to the older copy, by an apply and by this device's own
+    stamp, the plan's and the prefs'; nothing said of a stamp a day ahead), and ONE WAITING, FAILED AHEAD and REFUSED
+    AHEAD at a premise (`main` has no lane: every call publishes at once). ONE FAN-OUT OWED and RE-LOG are green there:
+    they hold lines the sync fixes wrote and no test held. On v1.2's code (applied, never
+    committed): ONE ATTEMPT and FAILED AHEAD red by their own assertion (two attempts where one is asked), THE LINE and
+    SAYS SO red (the words, the title); the rest green.
+
 - **The sync fixes — Hardening 2's A3-3 and A3-6 (BL70's item 2a; 2026-12-12)** (spec `pbloc-spec-sync-fixes-v1` v1.2;
   Standard; no store change; +2 unit files, +21 unit tests; e2e unchanged; every ⭐ red with its line planted out, every
   control green). A3-5 — a deleted entry back after the tombstones' 90 days — is NOT in it: its first cut (a rebuild for

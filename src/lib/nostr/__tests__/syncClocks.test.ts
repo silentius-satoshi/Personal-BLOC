@@ -133,6 +133,25 @@ describe('A3-6 — a device whose clock runs behind: its delete, correction, und
     const none = { deletions: {}, dayLog: [], dayLogDeletions: {} };
     const merged = mergeRecords({ entries: useStore.getState().monthlyLog, ...none }, { entries: [onPhone], ...none }, { preferLocalOnTie: false });
     expect((merged.entries[0] as { confirmed?: boolean }).confirmed, 'the sign-off holds').toBe(true);
+    await settle();   // its own journal timer ends here, not in the next test (5d, m9)
+  });
+
+  it('⭐ RE-LOG — a month logged again on a clock an hour slow is stamped past the tombstone it lifts, and holds at the merge (5d, m4)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true });
+    vi.setSystemTime(T0 + 10 * MIN - 60 * MIN);
+    await wake(null);
+    // the phone deleted month 3 at T0 — its tombstone reached this device, which holds no entry for the month
+    useStore.setState({ monthlyLog: [], deletedMonths: { 3: T0 } } as never);
+    useStore.getState().upsertLogEntry({ month: 3, date: '2026-01-05', loggedAt: T0 - DAY, source: 'daily', confirmed: true } as never);
+    const stamped = (useStore.getState().monthlyLog as Array<{ updatedAt: number }>)[0].updatedAt;
+    expect(Date.now(), 'PREMISE the laptop\'s clock is behind the tombstone').toBeLessThan(T0);
+    expect(stamped, 'past the tombstone, not the laptop\'s clock').toBe(T0 + 1);
+    const none = { dayLog: [], dayLogDeletions: {} };
+    // the phone still holds its tombstone: the month logged again outlives it
+    const merged = mergeRecords({ entries: useStore.getState().monthlyLog, deletions: useStore.getState().deletedMonths, ...none }, { entries: [], deletions: { 3: T0 }, ...none }, { preferLocalOnTie: false });
+    expect(merged.entries.map((e) => e.month), 'the month logged again holds').toEqual([3]);
+    expect(merged.deletions[3], 'and its tombstone is dropped').toBeUndefined();
+    await settle();
   });
 
   it('⭐ MONTH DELETE — a month deleted on a clock an hour slow: its tombstone is past the entry\'s stamp, and holds at the merge', async () => {
@@ -148,6 +167,7 @@ describe('A3-6 — a device whose clock runs behind: its delete, correction, und
     const none = { dayLog: [], dayLogDeletions: {} };
     const merged = mergeRecords({ entries: [], deletions: useStore.getState().deletedMonths, ...none }, { entries: [onPhone], deletions: {}, ...none }, { preferLocalOnTie: false });
     expect(merged.entries, 'the delete holds').toEqual([]);
+    await settle();   // its own journal timer ends here, not in the next test (5d, m9)
   });
 
   it('⭐ UNDO — a delete undone on a clock an hour slow: the restored event is past its tombstone, and survives the merge', async () => {
@@ -167,6 +187,7 @@ describe('A3-6 — a device whose clock runs behind: its delete, correction, und
       { ...none, dayLog: [R1], dayLogDeletions: { e: tomb } }, { preferLocalOnTie: false });
     expect(merged.dayLog.map((x) => x.id).sort(), 'the Undo holds').toEqual(['e', 'r1']);
     expect(merged.dayLogDeletions.e, 'and its tombstone is dropped').toBeUndefined();
+    await settle();   // its own journal timer ends here, not in the next test (5d, m9)
   });
 
   it('⭐ OWN READING — a Strike move corrected on a slow clock is stamped past its own reading too, so the reading\'s new total holds', async () => {
@@ -186,6 +207,7 @@ describe('A3-6 — a device whose clock runs behind: its delete, correction, und
     const none = { entries: [], deletions: {}, dayLogDeletions: {} };
     const merged = mergeRecords({ ...none, dayLog: useStore.getState().dayLog }, { ...none, dayLog: [move, reading] }, { preferLocalOnTie: false });
     expect((merged.dayLog.find((x) => x.id === 'rd') as { reading: { strikeCollateral: number } }).reading.strikeCollateral, 'the new total holds').toBe(1.2);
+    await settle();   // its own journal timer ends here, not in the next test (5d, m9)
   });
 
   async function planStory(skew: number) {

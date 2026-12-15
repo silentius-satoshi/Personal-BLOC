@@ -102,7 +102,10 @@ export async function applyRemoteEvent(
         const rosterAfter = new Set((useStore.getState().viewers ?? []).map((v) => v.pubkeyHex));
         for (const hex of rosterBefore) if (!rosterAfter.has(hex)) useStore.getState().queueViewerRevocation(hex);
       }
-      useStore.getState().setLastPlanEventsSyncAt(remoteTs);          // the copy last seen: Settings' row, and the next plan publish's floor (A3-6)
+      // The NEWEST copy seen — Settings' row, and the next plan publish's floor (A3-6). A max, as the journal's seenAt is
+      // (5d, m2): an older copy is applied too (the live sub takes any event of the last minute in arrival order, and a
+      // pull takes what the relays that answered hold), and must not pull the floor back under a copy already seen.
+      useStore.getState().setLastPlanEventsSyncAt(Math.max(remoteTs, useStore.getState().lastPlanEventsSyncAt ?? 0));
       useStore.getState().setPlanLoaded(true);                        // 5c — this device now holds the plan
       recordPlanPull({ status: 'applied', at: Date.now(), plainBytes });
       // Relay behind → repair (mirrors the records pattern). 5c: also when the relays' copy is past NIP-44's padding step —

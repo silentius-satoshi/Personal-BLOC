@@ -33,6 +33,7 @@ import { useNostrSync } from '../../hooks/useNostrSync';
 import { useNow } from '../../hooks/useClock';
 import { SyncTooLargeNotice } from './SyncTooLargeNotice';
 import { PlanNotLoadedNotice } from './PlanNotLoadedNotice';
+import { ClockAheadNotice } from './ClockAheadNotice';
 import { useNostr } from '@nostrify/react';
 import { resetAndResync, resetAndResyncConfirmMessage } from '../../lib/store/escapeHatch';
 import { migrateEncryptedToPlaintext, blobIsPlaintext } from '../../lib/store/storeMigration';
@@ -611,6 +612,7 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
           <div className={styles.syncRow}><span className={styles.syncRowLabel}>Records synced</span><span className={styles.syncRowValue}>{relativeSync(lastRecordsSyncAt)}</span></div>
           <SyncTooLargeNotice />
           <PlanNotLoadedNotice />
+          <ClockAheadNotice />
           <button onClick={triggerSync} disabled={nostrSyncing} className={styles.syncButton}>
             {nostrSyncing ? 'Syncing…' : '↻ Sync now'}
           </button>

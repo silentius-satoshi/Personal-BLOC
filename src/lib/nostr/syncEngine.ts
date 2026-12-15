@@ -8,6 +8,7 @@ import { useStore } from '../../store/useStore';
 import { buildViewerSnapshotPayload } from '../../store/payloads';
 import { publishRecords, publishRelayListNip65, publishViewerSnapshot, publishEncrypted, PLAN_EVENTS_DTAG, PREFS_DTAG, RECORDS_DTAG, type ViewerSnapshot } from './publish';
 import { pullLanding } from './pullGate';
+import { clockAheadLog } from './clockAhead';
 import { importNip65RelayList, DEFAULT_RELAYS } from './relays';
 import { foldPlanEvents } from '../planEvents/fold';
 import { compactPlanEvents } from '../planEvents/compact';
@@ -59,6 +60,13 @@ export function publishRecordsNow(): void {
 // so it publishes no plan, journal or viewer snapshot; not a signer problem either. Cleared at the start of every
 // attempt; syncNow reads it.
 type PublishChannel = 'records' | 'plan' | 'prefs';
+
+// 5d (m3) — a publish whose floor runs well ahead of this device's clock is said in the log (clockAhead.ts); it goes out
+// all the same: a relay that takes it keeps it, and Settings says what the trouble is.
+function noteAhead(channel: 'plan' | 'prefs' | 'journal', floorS: number): void {
+  const line = clockAheadLog(channel, floorS, Date.now());
+  if (line) nostrLog('warn', line);
+}
 const lastRefusal: Partial<Record<PublishChannel, 'size' | 'failed' | 'held'>> = {};
 export function refusedForSize(channel: PublishChannel): boolean { return lastRefusal[channel] === 'size'; }
 export function heldWithoutPlan(channel: PublishChannel): boolean { return lastRefusal[channel] === 'held'; }
@@ -90,6 +98,7 @@ async function publishRecordsOnce(): Promise<boolean> {
   const timeout = signerOpTimeout(state.nostrSigningMethod);
   const journal: RecordsState = { entries: state.monthlyLog, deletions: state.deletedMonths, dayLog: state.dayLog, dayLogDeletions: state.deletedDayEvents };
   const known = journalKnown(pubkey);
+  noteAhead('journal', known.seenAt + 1);
   try {
     if (!state.initialSettingsPullDone || !known.pulled) {
       // Before this session's journal pull: records:v1 only, as before 5b — a merging reader loses nothing from it. The
@@ -207,11 +216,55 @@ async function publishJournal(
 // discipline outlives the retired guard class). planDirty stays true on failure → retried by syncNow.
 // Phase 4e: success chains the viewer fan-out + the revocation retry DIRECTLY (both rode the retired
 // settings:v1 bridge until 4e). Fire-and-forget — neither affects the plan result.
-export async function publishPlanEventsNow(): Promise<boolean> {
+// 5d (m1) — ONE plan publish at a time, and only while something is unsent. An edit made during a sync used to go out
+// twice: its own debounce's publish (which waits the pull out, A3-3) and syncNow's, the same merged log each time, each
+// with its fan-out. In the lane the second finds planDirty cleared and sends nothing.
+// v1.1 — and at most ONE waits behind the one in flight: every call made meanwhile shares that one run, which reads the
+// store when it starts and so sends whatever all of them wanted sent; a call made during THAT run waits behind it in
+// turn (planWaiting is freed as the run starts). A queue of one run per call would hold a sync behind every edit made
+// while the signer was slow, each for its full timeout.
+// v1.3 — and NO attempt behind one that FAILED (its publish threw: a signer that did not answer, relays out of reach).
+// The run behind would take the signer the store holds when it starts: the one that just failed, unless a sync rebuilt
+// it meanwhile (a remote signer, at most once in 20 s). Where that did not answer either, a sync waiting on it could
+// not end for a second full timeout, and a tap on Reconnect that joined it was told to re-authorize a signer that had
+// come back (Claude Code's M3). Those waiting are told it failed and planDirty stays set: the edit goes out with the
+// first publish that has NO failing one ahead of it and a signer that answers — a later sync's (the dirty retry's
+// ticks, the next 0–60 s on: a failure does not restart its backoff; or a tap's) or the next edit's own. A caller
+// behind a failure waits out the rest of that attempt only.
+// v1.4, v1.5 — ⚠ the rule's own cost (the owner's call, 2026-12-14): ANY sync that waits behind a failing publish is
+// told it failed — one that began after an earlier failure, too, and one whose own signer works (rebuilt after that
+// publish began). A retry's tick then leaves the edit to a later tick; a tap is offered "Re-authorize" with its
+// rebuilt signer never tried, and the offer goes with the next send that succeeds. No rule in the lane is right both
+// ways (to attempt behind a failure is M3): the fix is the tap's — the Reconnect piece, backlog.
+// Behind a publish that went, or was refused or held, the run still follows: a caller there waits out the rest of that
+// publish and, if an edit came meanwhile, one attempt of its own (on `main`, each call made only its own).
+// Never two at once. (A call made in the very tick a run ends can start its own run ahead of the one waiting, which
+// then runs after it: three in a row. Nothing in the app calls then — the callers are the debounce's timer, syncNow,
+// the pull's repair and applyPlanBackup (through import().then): none is chained on a run's own resolution.)
+let planInFlight: Promise<boolean> | null = null;
+let planWaiting: Promise<boolean> | null = null;
+export function publishPlanEventsNow(): Promise<boolean> {
+  if (!planInFlight) {
+    const run: Promise<boolean> = publishPlanOnce().finally(() => { if (planInFlight === run) planInFlight = null; });
+    planInFlight = run;
+    return run;
+  }
+  if (!planWaiting) {
+    planWaiting = planInFlight.catch(() => false).then(() => {
+      planWaiting = null;
+      if (lastRefusal.plan === 'failed') return false;   // v1.3 — the run ahead failed: no second attempt behind it
+      return publishPlanEventsNow();
+    });
+  }
+  return planWaiting;
+}
+
+async function publishPlanOnce(): Promise<boolean> {
+  const refusedAhead = lastRefusal.plan === 'size';   // v1.1 — the attempt before this one, read before it is cleared
   delete lastRefusal.plan;
   // A3-3 — a pull in flight first: its log may hold a removal this device's lacks, and the newest replaceable event
   // would stand in for the merged plan meanwhile. (syncNow's own plan publish runs after its pull has landed, so it
-  // never waits here; the pull's repair is that publish — sync.ts.)
+  // never waits here; the pull's repair is that publish — sync.ts.) The state is read AFTER the wait: the merged log.
   const landing = pullLanding();
   if (landing) await landing;
   const state = useStore.getState();
@@ -225,9 +278,16 @@ export async function publishPlanEventsNow(): Promise<boolean> {
     nostrLog('info', 'plan publish held — this device hasn\'t loaded the plan');
     return false;
   }
+  if (!state.planDirty) {
+    // 5d (m1) — nothing unsent: the publish ahead of this one in the lane sent it. Or was refused for its size, which
+    // clears planDirty too (v1.1): then this one says so — syncNow, queued behind it, must not log "sync ok".
+    if (refusedAhead) { lastRefusal.plan = 'size'; return false; }
+    return true;
+  }
   if (planDebounceTimer) { clearTimeout(planDebounceTimer); planDebounceTimer = null; }
   useStore.getState().setNostrSyncing(true);
   try {
+    noteAhead('plan', (state.lastPlanEventsSyncAt ?? 0) + 1);
     const compacted = compactPlanEvents(state.planEvents, Date.now());
     useStore.getState().setPlanEvents(compacted);   // persist the GC'd log
     const createdAt = await publishEncrypted(
@@ -239,8 +299,13 @@ export async function publishPlanEventsNow(): Promise<boolean> {
       signerOpTimeout(state.nostrSigningMethod),
       (state.lastPlanEventsSyncAt ?? 0) + 1,   // A3-6 — newer than the copy last seen (the journal's floor): a relay keeps the newer, so a slow clock's edit still lands
     );
-    useStore.getState().setLastPlanEventsSyncAt(createdAt);
-    useStore.getState().setPlanDirty(false);
+    // v1.1 — a max, as the apply's: a newer copy applied while this event was going out stays the floor (the own stamp
+    // set it back under that copy, and the next edit could be stamped below it — lost at the relays until the next pull).
+    useStore.getState().setLastPlanEventsSyncAt(Math.max(createdAt, useStore.getState().lastPlanEventsSyncAt ?? 0));
+    // 5d (m1) — cleared only if the log is still the one sent (the store replaces the array on every edit and on every
+    // merge that adds to it, so "unchanged" is a reference test — the journal's rule): an edit made while this event
+    // went out stays unsent, and its own debounce, or the next sync, sends it.
+    if (useStore.getState().planEvents === compacted) useStore.getState().setPlanDirty(false);
     useStore.getState().setNostrReconnectNeeded(false);
     nostrLog('info', 'plan events published');
     void publishViewerSnapshotNow();   // fire-and-forget; never affects the owner's own sync result
@@ -276,6 +341,7 @@ export async function publishPrefsNow(): Promise<boolean> {
   try {
     const s = useStore.getState();
     const prefs = Object.fromEntries(PREFS_FIELDS.map((f) => [f, (s as unknown as Record<string, unknown>)[f]]));
+    noteAhead('prefs', (s.lastPrefsSyncAt ?? 0) + 1);
     const createdAt = await publishEncrypted(
       state.nostrSigner,
       state.nostrPubkey,
@@ -285,7 +351,9 @@ export async function publishPrefsNow(): Promise<boolean> {
       signerOpTimeout(s.nostrSigningMethod),
       (s.lastPrefsSyncAt ?? 0) + 1,   // A3-6 — as the plan's: newer than the copy last seen
     );
-    useStore.getState().setLastPrefsSyncAt(createdAt);
+    // v1.1 — a max, as the plan's: set back under a newer copy applied meanwhile, the floor let an OLDER copy arriving
+    // later be applied over it (the apply takes any copy past the floor).
+    useStore.getState().setLastPrefsSyncAt(Math.max(createdAt, useStore.getState().lastPrefsSyncAt ?? 0));
     useStore.getState().setPrefsDirty(false);
     useStore.getState().setNostrReconnectNeeded(false);
     nostrLog('info', 'prefs published');
