@@ -10,6 +10,7 @@ import type { StoredFireInputs } from '../lib/fireInputs';
 import type { Venue, VenueColors } from '../lib/venueColors';
 import type { NostrParam } from '../lib/nostr/session';
 import type { PlanBackup } from '../lib/backup/exportPlan';
+import type { RestoreCounts, RestoreUndo } from '../lib/backup/restorePlan';
 import type { NostrSigner } from '@nostrify/nostrify';
 import type { PlanEvent, PlanState } from '../lib/planEvents/types';
 import type { PlanField, PrefsField } from './settingsFields';
@@ -449,7 +450,28 @@ export interface StoreState {
   // Phase 4e — the two whitelist appliers that replace the retired hydrateSettings. RAW sets — no event, no dirty.
   hydratePrefs:         (data: Record<string, unknown>) => void;   // prefs:v1 — PREFS_FIELDS only
   applyViewerSettings:  (data: Record<string, unknown>) => void;   // a trusted viewer snapshot — VIEWER_SETTINGS_FIELDS only
-  applyPlanBackup:      (backup: PlanBackup) => void;   // Plan Import/Restore — atomic replace of this device's plan
+  // Restore (BL74; lib/backup/restorePlan — its header has the rules): the backup's settings replace this device's and its
+  // journal is ADDED to this device's, in one commit. Returns what it did, in counts.
+  applyPlanBackup:      (backup: PlanBackup, opts?: { bringBack?: boolean }) => RestoreCounts;
+  // The last restore's Undo record: the settings it changed, each with its value before and after. DEVICE-LOCAL
+  // PERSISTED (rides ...rest, like fireInputs): in no sync, backup or viewer field list. null when there is nothing to
+  // undo — no restore yet, one that changed no setting, one on a device that held no plan (there was nothing to go back
+  // to), after an Undo or a Dismiss, and after an in-place reset of the plan (clearViewerData, resetPlanToSeeds). A record
+  // made under another key is never offered and is dropped unused.
+  restoreUndo:          RestoreUndo | null;
+  // Puts back each unit of settings the restore changed that is still as the restore left it; a unit changed since stays.
+  // Never touches the journal. Returns how many settings went back and how many were left.
+  undoRestore:          () => { putBack: number; left: number; follows: number };   // follows — balances put back that the journal's newest reading sets again at the next entry
+  dismissRestoreUndo:   () => void;
+  // Restore (v1.9, v1.10) — a restore was made here, and the balances said no later than it are settled again as the others'
+  // words and the rest of the journal come in, until someone says a newer one (syncSlice's followJournal). `at` — when: the
+  // stamp this device's next plan event would have had; `heard` — when the backup's device had last heard from the others
+  // (ms; exportPlan hands it on until this device has); `left` — each of the three balances as the restore left it: the
+  // figure with its date, when it was said, whether it rested on a reading, and whether it stands over one for an earlier
+  // day (it surely stood in the backup); `pubkey` — the key it was made under: void under another. DEVICE-LOCAL PERSISTED,
+  // like restoreUndo. A later restore writes it anew, and follows on what the earlier one left; an Undo leaves it, but for
+  // the balances it puts back. null: nothing was restored here, or the plan was reset in place.
+  restoreFollows:       { pubkey: string | null; at: number; heard: number; left: Partial<Record<string, { pair: [unknown, unknown]; said: number; rested: boolean; stands: boolean }>> } | null;
 
   // Phase 4c — plan-events channel (device-local persisted, NOT in SETTINGS_FIELDS/payload; ride ...rest).
   // The append-only PlanEvent log is the source of truth for the plan partition; emitPlanSets is the sole
@@ -473,7 +495,7 @@ export interface StoreState {
   setPrefsDirty:           (v: boolean) => void;
   lastPrefsSyncAt:         number | null;
   setLastPrefsSyncAt:      (ts: number) => void;
-  emitPlanSets:            (pairs: [PlanField, unknown][]) => void;
+  emitPlanSets:            (pairs: [PlanField, unknown][], said?: Record<string, number>) => void;   // `said`: a restore's Undo's dated figures (v1.7)
   applyPlanFold:           (folded: Partial<PlanState>) => void;
   emitPrefs:               (patch: Partial<Pick<StoreState, PrefsField>>) => void;
 }

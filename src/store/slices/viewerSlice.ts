@@ -104,6 +104,7 @@ export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => 
     // 5c — the plan and the journal are seeds again, in place: this store holds no owner plan (an owner who comes back on
     // this device waits for it), and holds no journal from before the bucketing fix (nothing to re-bucket).
     planLoaded: false, monthBucketReconcileDone: true,
+    restoreUndo: null, restoreFollows: null,   // Restore (BL74) — an Undo record is the plan's it was made on: it goes with that plan; so do the balances that follow the journal
   }),
 
   // Owner-recovery reset, left as a store action — NO caller in the app: the escape hatch (resetAndResync) is
@@ -127,5 +128,6 @@ export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => 
     planGoalNetBtc: null,  // BL14 — no goal, with the rest of the plan
     strikeUsdBalance: null, strikeBtcAvailable: null, strikeRate: null,
     planLoaded: false,   // 5c — the plan is seeds again: this store holds no owner plan until one loads
+    restoreUndo: null, restoreFollows: null,   // Restore (BL74) — and no Undo record of the plan that was here, nor balances that follow its journal
   }),
 });

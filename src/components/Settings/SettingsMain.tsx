@@ -29,6 +29,7 @@ import { BackupNagCard } from '../Entry/BackupNagCard';
 import { isBackupGateSatisfied } from '../../lib/backupGate';
 import { downloadPlanBackup } from '../../lib/backup/exportPlan';
 import { RestoreBackupFlow } from './RestoreBackupFlow';
+import { RestoreUndoCard } from './RestoreUndoCard';
 import { useNostrSync } from '../../hooks/useNostrSync';
 import { useNow } from '../../hooks/useClock';
 import { SyncTooLargeNotice } from './SyncTooLargeNotice';
@@ -1133,12 +1134,14 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
             Export plan
           </button>
           <p className={styles.cbLoanToggleDesc}>
-            Restore replaces this device’s plan with a backup file. Settings from the backup win; day and month
-            events you logged after the backup merge back from your relays on the next sync.
+            Restore loads a backup file. It brings back anything missing from your journal and switches your
+            settings to the backup’s. Nothing you logged is removed. You see what will change first, and can
+            choose to bring back entries you deleted.
           </p>
           <button className={styles.syncButton} onClick={() => setRestoreOpen(true)}>
             Restore from backup
           </button>
+          {!restoreOpen && <RestoreUndoCard dated />}
         </div>
       )}
 

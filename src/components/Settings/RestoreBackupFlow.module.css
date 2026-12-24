@@ -54,6 +54,18 @@
   text-align: left;
 }
 
+/* Restore (BL74) — the quiet line under the preview's list. */
+.quiet { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; margin: 0; text-align: left; }
+
+/* Restore (BL74) — what a restore will do and what it did: the lines a person acts on, so not the ghost tone. */
+.lead {
+  font-size: 13px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0;
+  text-align: left;
+}
+
 .warn {
   font-size: 12.5px;
   color: var(--amber);
@@ -62,25 +74,23 @@
   text-align: left;
 }
 
-/* Summary card */
-.summaryCard {
+/* The preview (BL74) — the backup's date, then a few plain lines */
+.summaryDate { font-size: 13px; color: var(--text-muted); text-align: center; }
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 14px 16px;
   background: var(--bg-base);
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-.summaryDate { font-size: 14px; font-weight: 700; color: var(--text-primary); }
-.summaryRow {
-  display: flex;
-  justify-content: space-between;
   gap: 12px;
-  font-size: 12.5px;
 }
-.summaryLabel { color: var(--text-muted); }
-.summaryValue { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.line { display: flex; gap: 10px; font-size: 14px; color: var(--text-primary); line-height: 1.4; }
+.tick { color: var(--btc); flex-shrink: 0; }
+.lineSub { display: block; font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+.offer { display: block; margin-top: 8px; }
 
 /* Buttons */
 .primary {
@@ -99,24 +109,6 @@
 }
 .primary:hover:not(:disabled) { opacity: 0.9; }
 .primary:disabled { opacity: 0.45; cursor: default; }
-
-/* Destructive confirm — the replace is irreversible for local unsynced changes */
-.danger {
-  width: 100%;
-  padding: 13px 20px;
-  background: var(--red);
-  border: none;
-  border-radius: 10px;
-  color: #fff;
-  font-size: 14px;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  transition: opacity 0.15s;
-  margin-top: 4px;
-}
-.danger:hover:not(:disabled) { opacity: 0.9; }
-.danger:disabled { opacity: 0.45; cursor: default; }
 
 .ghost {
   background: none;

@@ -50,14 +50,15 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;   // advisorStartDate = todayLocalISO() 
 
 // ── Suite 1 — persisted blob shape ───────────────────────────────────────────
 describe('characterization · persisted blob (partializeState)', () => {
-  it('blob key-set is exactly the 110 persisted data keys (+6, the plan of record; +1, BL14\'s planGoalNetBtc; +1, 5c\'s planLoaded; +3, Run 2\'s device-local planBreakerCache, planNoteDismissed, viewerStrikeDepositISO; +1, batch 1 build 4\'s device-local fireInputs; +1, BL48\'s viewerColdMovedByMonth; 4e retired settingsDirty, lastSettingsSyncAt, lastV1FallbackApplyAt)', () => {
+  it('blob key-set is exactly the 112 persisted data keys (+6, the plan of record; +1, BL14\'s planGoalNetBtc; +1, 5c\'s planLoaded; +3, Run 2\'s device-local planBreakerCache, planNoteDismissed, viewerStrikeDepositISO; +1, batch 1 build 4\'s device-local fireInputs; +1, BL48\'s viewerColdMovedByMonth; +2, Restore\'s device-local restoreUndo and restoreFollows; 4e retired settingsDirty, lastSettingsSyncAt, lastV1FallbackApplyAt)', () => {
     const blob = JSON.parse(JSON.stringify(partializeState(useStore.getState())));
     expect(Object.keys(blob).sort()).toEqual([
       'activeTier', 'advisorActualBlocBalance', 'advisorActualBlocBalanceAsOf', 'advisorActualBtcHeld',
       'advisorMonthStartBalance', 'advisorSkipBlocDraw', 'advisorSkipBtcBuying', 'advisorSkipCbPayment',
       'advisorStartDate', 'almanacLiveConsented', 'almanacLiveEnabled', 'annualBtcGrowth', 'annualDecline',
       'backupVerifiedAt', 'bearMarket', 'bearPeriodYears', 'blocApr', 'blocMinPaymentDueDay',
-      'blocMinPaymentSource', 'blocStatementMinimum', 'btcBuyingUnit', 'btcHoldings', 'btcPrice',
+      'blocMinPaymentSource', 'blocStatementMinimum',
+      'btcBuyingUnit', 'btcHoldings', 'btcPrice',
       'btcPriceMode', 'btcPriceUpdatedAt', 'cbAprPct', 'cbCollateralBtc', 'cbEmergencyCeilingPct',
       'cbLiquidationPrice', 'cbLiquidationPriceAsOf', 'cbLoanBalance', 'cbLoanBalanceAsOf', 'cbLtvAction',
       'cbLtvTargetPct', 'cbLtvTriggerPct', 'cbMonthlyPayment', 'cbPaymentStrategy', 'cbRotateBackPct',
@@ -79,7 +80,10 @@ describe('characterization · persisted blob (partializeState)', () => {
       'policyAccumulateBelow', 'policyBearBufferMonths', 'policyCashReserveMonths', 'policyCbStopAtSupportPct',   // the plan of record (Run 1)
       'policyPayDownAbove', 'policyStrikeStopAtSupportPct',
       'prefsDirty',
-      'previousTab', 'recordsDirty', 'scenario', 'scrubMonth', 'showMiningInLog',
+      'previousTab', 'recordsDirty',
+      'restoreFollows',   // Restore (BL74, v1.9): the balances a restore took from readings, which follow the journal — device-local, never synced
+      'restoreUndo',   // Restore (BL74): the last restore's Undo record — device-local, never synced
+      'scenario', 'scrubMonth', 'showMiningInLog',
       'showPlanCbBar', 'showPlanIncomeBar', 'showPlanStrikeBar', 'simpleMode', 'simpleView',
       'strikeCollateralBtc', 'strikeLiquidationLtvPct', 'tabOrder', 'timeHorizonYears', 'toolTabs',
       'viewerColdMovedByMonth',   // BL48 (V2 A): a trusted viewer's copy of the owner's month-by-month cold moves
@@ -134,6 +138,7 @@ describe('characterization · persisted blob (partializeState)', () => {
       policyBearBufferMonths: 12, policyCashReserveMonths: 0,
       planNoteDismissed: false, planBreakerCache: null, viewerStrikeDepositISO: null,   // Run 2 — device-local, never synced
       viewerColdMovedByMonth: null,   // BL48 — a trusted viewer's copy of the owner's cold moves; null on any other device
+      restoreUndo: null, restoreFollows: null,   // Restore (BL74) — no restore to undo, and no balances that follow the journal
       planGoalNetBtc: null,   // BL14 — no goal on a fresh store
     });
   });

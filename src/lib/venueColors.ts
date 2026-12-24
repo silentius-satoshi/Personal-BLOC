@@ -124,6 +124,13 @@ export function incomingVenueColors(v: unknown): VenueColors | undefined {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as VenueColors) : undefined;
 }
 
+/**
+ * A setting arriving from elsewhere (a prefs object, a trusted snapshot, a backup): the venue colours land only as a
+ * plain object, as it is; anything else reads as absent (undefined — the apply skips it). Every other field lands as it
+ * is. ONE rule for every way in: the store's appliers and the restore's plan (`lib/backup/restorePlan`) both read it.
+ */
+export const incomingSetting = (field: string, v: unknown): unknown => (field === 'venueColors' ? incomingVenueColors(v) : v);
+
 /** Each venue's colour in a cleaned pref, else its default — no rule applied. */
 function filled(c: VenueColors): Record<Venue, string> {
   return {

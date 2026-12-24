@@ -2,6 +2,7 @@ import type { StoreState } from '../../store/useStore';
 import { buildSettingsPayload } from '../../store/payloads';
 import { todayLocalISO } from '../../utils/format';
 import { CURRENT_STORE_VERSION } from '../storeVersion';
+import { unitOf } from './restorePlan';
 import { downloadBlob } from './downloadFile';
 
 /**
@@ -24,7 +25,25 @@ export interface PlanBackup {
       dayLog: unknown[];
       deletedDayEvents: Record<string, number>;
     };
+    /** Restore — times only (ms), for the figures with their own date (`x` + `xAsOf`): when this device's plan log last SAID
+     *  each, and when this device was last in TOUCH with the others (the newest copy of the plan it sent or read; 0: never —
+     *  ⚠ a send counts, though it reads nothing). A figure's date is the day it is FOR — a deletion sets a balance back to
+     *  an older day, long after it — so a restore needs both to give the figure its place among other devices' words
+     *  (restorePlan's R4). A figure the log never said is left out. ⚠ An addition, not a new format: `schemaVersion` stays 1, an app from before it reads the file and passes it
+     *  by, and a file without it is read by the day. */
+    figureTimes?: { said: Record<string, number>; heard: number };
   };
+}
+
+function figureTimes(s: StoreState, settings: object): { said: Record<string, number>; heard: number } {
+  const said: Record<string, number> = {};
+  for (const e of s.planEvents) {
+    const figure = unitOf(e.field);   // a figure and its date are said together
+    if (`${figure}AsOf` in settings) said[figure] = Math.max(said[figure] ?? 0, e.ts);
+  }
+  // Whole seconds, rounded down: to the end of that second, so that a word said in it counts as heard. A device that has not
+  // been in touch since it was itself restored hands on what the backup's had heard (v1.10): what that one put behind it stays there.
+  return { said, heard: s.lastPlanEventsSyncAt === null ? s.restoreFollows?.heard ?? 0 : (s.lastPlanEventsSyncAt + 1) * 1000 };
 }
 
 export function buildPlanBackup(s: StoreState): PlanBackup {
@@ -43,6 +62,7 @@ export function buildPlanBackup(s: StoreState): PlanBackup {
         dayLog: s.dayLog,
         deletedDayEvents: s.deletedDayEvents,
       },
+      figureTimes: figureTimes(s, planSettings),
     },
   };
 }

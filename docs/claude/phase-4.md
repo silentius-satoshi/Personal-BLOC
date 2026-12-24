@@ -41,7 +41,7 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
   | `personal-bloc:settings:v1` | write-through BRIDGE (fold output) | published-not-read-as-authority on a migrated device; **RETIRED at 4e** — nothing publishes or reads it |
   | `personal-bloc:records:v1` | unchanged | unchanged |
 
-  - **Emit layer (`syncSlice.ts`):** `emitPlanSets(pairs)` — ONE atomic set of the scalar writes + appended
+  - **Emit layer (`syncSlice.ts`):** `emitPlanSets(pairs, said?)` (`said`: the restore's Undo alone, v1.7) — ONE atomic set of the scalar writes + appended
     events (all sharing ONE ts via `nextPlanEventTs(maxPlanTs(log))` → AsOf pairs can never tear) + `planDirty`,
     then a dynamic-import `schedulePlanPublish` kick. Auth-UNGATED (pre-auth edits accumulate; publish is fully
     gated in the engine). `applyPlanFold(folded)` = the pull-side RAW derived-scalar apply (no event/dirty).
@@ -75,7 +75,13 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     idempotent. **Residual (RISK-4, documented):** a plan setter firing pre-first-pull → genesis skipped; no
     real boot path does this, local state + the bridge stay correct.
   - **`applyPlanBackup`:** the APPLY_FIELDS loop fuses plan scalars + appended events into its ONE atomic set
-    (planDirty + recordsDirty, NO settingsDirty; `backupVerifiedAt` stays APPLY_FIELDS-excluded).
+    (planDirty + recordsDirty, NO settingsDirty; `backupVerifiedAt` stays APPLY_FIELDS-excluded). Since Restore (BL74)
+    the settings it writes are `planRestore`'s (`docs/claude/backup.md`), still one set — and one ts, but for the figures
+    with their own date: each pair goes out with a time of its own (v1.7, `stampedEvents`, `planRestore`'s `said`; the bring-back's
+    balances and the Undo's too), so a newer one another device entered still wins the fold. After a restore the balances
+    said before it are settled again, by the restore's own rules, when a pull has brought the others' words and the journal in
+    (v1.9, v1.10; `restoreFollows`): `setLastRecordsSyncAt` can then write a plan event of its own, and `applyPlanFold` — else a raw set — can ask for a journal pull. The first
+    reader of an event's `device` that decides anything by it.
   - **DevPanel:** a PLAN EVENTS section (event count raw/compacted, planDirty/prefsDirty, sync ages, parity)
     + `plan events`/`prefs` PAYLOAD SIZES rows. Metadata-only.
   - ⚠ **NOTHING deleted at 4c:** `syncSettingsToNostr` (caller-less), `settingsDirty`, Fix C/D, the three

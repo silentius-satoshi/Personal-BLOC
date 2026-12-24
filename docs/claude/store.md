@@ -145,7 +145,7 @@ raw. Both seed resets clear it (`clearViewerData`,
 2 leaves the goal as it is (`applyPlanBackup` writes only the keys a file carries — the six's precedent); one from this
 build is refused by an older build. **The counts** (since BL15 — § BL15 below): 47 settings keys (`SETTINGS_FIELDS` =
 `buildSettingsPayload`'s), 42 plan-event fields + the 5 prefs, 108 persisted blob keys (109 with build 4's `fireInputs`, 110 with
-BL48's `viewerColdMovedByMonth`; 111 once a device chooses venue colours), 42 trusted settings keys (47 − the 5 strips).
+BL48's `viewerColdMovedByMonth`, 112 with Restore's `restoreUndo` and `restoreFollows`; one more once a device chooses venue colours), 42 trusted settings keys (47 − the 5 strips).
 - **Its one editor** is Settings → Your plan (`YourPlanSection`'s `GoalField`, owner-only under `!viewerMode`): "Your
   goal — net coins", saved when the field is left or Enter is pressed, never per keystroke (`parseGoalInput`: empty
   or a typed 0 clears; an amount above zero sets — a point or a comma for the decimal, since an iPhone's decimal keypad in a
@@ -165,6 +165,35 @@ BL48's `viewerColdMovedByMonth`; 111 once a device chooses venue colours), 42 tr
   coin goes to cold storage." — and the way back). Beside the field, net coins today in the Dashboard tile's words
   (`GoalNow` — `goalNowView` through `useNetCoinsToday` on `useViewerSafety(null)`), against the SAVED goal, so it moves
   when the field saves, never per keystroke. `yourPlanGoal.test.ts` 3 → 6.
+
+### The last restore's Undo record — `restoreUndo` (Restore, BL74; `syncSlice`; device-local, NO bump)
+```typescript
+restoreUndo:   RestoreUndo | null;   // { at, exportedAt, pubkey, units } — what the last restore changed; null = nothing to undo
+```
+ONE store key, in the blob via `partializeState`'s `...rest` (encrypted at rest with it when that is on): in none of
+`SETTINGS_FIELDS`, `VIEWER_SETTINGS_FIELDS`, `PREFS_FIELDS`, `PLAN_EVENT_FIELDS`, nor any payload — it never syncs, is
+in no backup, never reaches a viewer. Written by `applyPlanBackup` only (a device in use — never a signed-in one that had not loaded its plan — and a setting
+changed — else null; an earlier record is replaced); used up by `undoRestore`, cleared by `dismissRestoreUndo` and by
+the two in-place resets of the plan (`clearViewerData`, `resetPlanToSeeds`); dropped unused under another key. Its `units` hold the
+plan's settings as they were and as the restore wrote them — plan data, device-only like the rest of the blob. The
+rules and the Undo itself: `docs/claude/backup.md` § Plan Import / Restore.
+
+```typescript
+restoreFollows: {   // what the last restore left: its balances are settled again once a sync has brought the others' words and journal
+  pubkey: string | null; at: number; heard: number;
+  left: Partial<Record<string, { pair: [unknown, unknown]; said: number; rested: boolean; stands: boolean }>>;
+} | null;
+```
+Beside it, and as device-local (v1.9; its shape v1.10's): it holds balances, as `restoreUndo` does — never synced, sent or
+logged. `left` — each of the three balances as the restore left it: `pair` (figure, date), when it was `said` (by the backup's
+device, where it is the backup's), whether it `rested` on a reading, and whether it `stands` over one for an earlier day; `at`
+— the stamp this device's next plan event would have had: a word said since is left alone; `heard` — the backup's device's
+last contact with the others (also what a phone restored and not in touch since hands on: `exportPlan`'s `figureTimes`);
+`pubkey` — the key it was made under (void under another; one made before there was a key stands). Written by
+`applyPlanBackup` (in its one commit; again after a bring-back) and by `followJournal` as it answers; read at
+`setLastRecordsSyncAt` and `applyPlanFold` (backup.md, R4: THEN THE REST COMES IN). A later restore writes it anew, and
+follows on what the earlier one left (where it still reads so); an Undo leaves it, but for the balances it puts back; null
+again at the two in-place resets. The blob has 112 keys with the two (`characterization.test.ts`).
 
 ### FIRE's own inputs — `fireInputs` (batch 1 build 4; `planInputsSlice`; device-local, NO bump)
 ```typescript

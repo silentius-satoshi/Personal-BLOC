@@ -76,9 +76,13 @@ describe('applyPlanBackup', () => {
     expect(useStore.getState().nostrRelays).toEqual(['wss://my-custom-relay']);
   });
 
-  it('sets initialSettingsPullDone true (lets the publishes proceed at once)', () => {
+  it('does NOT force the first-pull gate open (BL75) — a device that has not pulled keeps it shut, so nothing goes out before the relays are read', () => {
+    // It was forced to true "to let the publishes proceed at once": a device that had not read the relays' plan then
+    // replaced it, and the sharing roster with it (restoreMerge's ⭐ FIRST PULL and restoreSync's ⭐ FIRST PULL EMPTY).
+    expect(useStore.getState().initialSettingsPullDone, 'premise: this device has not pulled').toBe(false);
     useStore.getState().applyPlanBackup(backup({ income: 1 }));
-    expect(useStore.getState().initialSettingsPullDone).toBe(true);
+    expect(useStore.getState().initialSettingsPullDone).toBe(false);
+    expect(useStore.getState().planLoaded, 'the backup is still its plan').toBe(true);
   });
 
   it('folds the collateral caches from the imported dayLog even when the pre-import caches disagree', () => {
@@ -89,7 +93,7 @@ describe('applyPlanBackup', () => {
     expect(useStore.getState().strikeCollateralBtc).toBe(1.23);
   });
 
-  it('replaces the records wholesale + marks dirty (4c: planDirty + recordsDirty)', () => {
+  it('on a device with no journal the records are the backup\'s + marks dirty (4c: planDirty + recordsDirty)', () => {
     useStore.getState().applyPlanBackup(backup({ income: 1 }));
     expect(useStore.getState().monthlyLog).toEqual([]);
     expect(useStore.getState().dayLog).toHaveLength(1);

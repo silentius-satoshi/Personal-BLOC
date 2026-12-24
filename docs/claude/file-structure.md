@@ -678,7 +678,26 @@ src/
                                 # dayLog · identity (nostr credentials+backup-gate) · viewer (roster+viewer-side) · sync
                                 # (auth/flags/the plan + prefs emit layer/hydratePrefs + applyViewerSettings [4e — the two RAW
                                 # appliers that replaced hydrateSettings; pinned on the REAL store by
-                                # store/__tests__/viewerSettingsApply.test.ts]/applyPlanBackup + the remotePlanFoundResolved latch). EVERY StoreState key in EXACTLY ONE slice (slices.test.ts pins disjoint+union). ⚠ NO
+                                # store/__tests__/viewerSettingsApply.test.ts]/applyPlanBackup — since Restore (BL74) the
+                                # ONE commit of lib/backup/restorePlan's plan: the backup's settings, its journal ADDED to
+                                # this device's (v1.2, BL75: the first-pull gate is NOT forced open; nothing is written
+                                # where the plan counts a loss; `bringBack` runs undoDayEventDeletion on each entry
+                                # deleted here, after the commit; v1.5: an error inside the bring-back is caught there —
+                                # the commit stands, `bringBackStopped` — and the counts are what is true after it) —
+                                # with restoreUndo (the Undo's device-local record), undoRestore (forward
+                                # writes; only units still as the restore left them; never the journal; returns
+                                # `follows` — the balances it put back whose figure a reading will set again, v1.5,
+                                # v1.6; all three stamp a dated figure through stampedEvents — with a time of its own, not
+                                # now, v1.7 — so another device's newer one still wins), dismissRestoreUndo and restoreFollows
+                                # (v1.9, v1.10, device-local: what the restore left of the three balances — each pair, when
+                                # its device had said it, whether it rested on a reading and whether it stands over an
+                                # earlier day's. When a pull has read the journal since the plan came in, at
+                                # setLastRecordsSyncAt, a balance said before the restore is settled again by its own two
+                                # rules, now the others' words are in — whose stands (R4), then the journal's (R4b) — so a
+                                # new phone ends the same in either order; never another phone's answer: owedToJournal,
+                                # journalIsIn, followJournal; followsFrom makes the record. applyPlanFold asks for that
+                                # pull where a plan word comes alone; an Undo leaves it, but for the balances it puts back)
+                                # + the remotePlanFoundResolved latch). EVERY StoreState key in EXACTLY ONE slice (slices.test.ts pins disjoint+union). ⚠ NO
                                 # "useStore" substring (grep gate); the only body change is getState()→get(); the two dynamic
                                 # import paths deepened one level (../../lib/nostr/...)
                                 # The plan of record (Run 2): ui += planNoteDismissed + planBreakerCache (with plain-`set`
@@ -818,6 +837,57 @@ src/
                                 # focus · pageshow; once a minute at most, counted from the start, on screen), hourly on
                                 # screen. UPDATE_WORDS. Both browser envs injectable. Tested by appUpdate.test.ts,
                                 # appUpdateWiring.test.ts, e2e/appUpdate.spec.ts
+    backup/                     # The plan backup: its export, validation and restore (§ Plan Export / Backup Tool and
+                                # § Plan Import / Restore — docs/claude/backup.md)
+      restorePlan.ts            # Restore (BL74, call 1) — planRestore(device, backup): what a restore does to THIS
+                                # device, PURE, worked out before anything is written; the Restore screen's preview and
+                                # the store's applyPlanBackup both read it. Its header is the authority for the rules:
+                                # R1 add only (the journal's own mergeRecords, this device local; the backup's "deleted"
+                                # notes for what this device holds, and its months under a number this device holds for
+                                # another calendar month, are kept out; this device's side read at its NEWEST copy of an
+                                # id) · R2 a deletion here holds, its note KEPT whatever its age; deletedHere lists the
+                                # backup's copies of what stays deleted (the bring-back offer's) · R3 the settings are the file's
+                                # APPLY_FIELDS, but a device in use keeps its prefs · R4 a figure with its own date (x +
+                                # xAsOf) stays this device's where its date is the newer — left as it stands, NOT written
+                                # (a date with no figure is dropped; a date still to come is "can't tell" — the file's
+                                # figure, dated the day the backup was made where it had none) — unless, where both know
+                                # when they said it (v1.10: planEvents here, figureTimes there), the backup's device had
+                                # heard of it and gone past; of one day, the later said · R4b the three figures a
+                                # reading sets, the file's or this device's (v1.10), where the journal's newest reading
+                                # after the restore is not the newest of the side the figure is from (logged there since, a
+                                # newer copy, or left newest by a deletion or a move — v1.4), unless it was typed for that
+                                # day since (typedSince), or the figure rests on a reading the journal no longer holds as
+                                # that side has it (v1.5: it falls back as on a deletion, and the other side's pair stands
+                                # where its date is the newer): that rule (deriveReadingAnchors) decides, once;
+                                # latestReading copies its choice of reading (logUtils is fenced; SAME READING pins them)
+                                # · R4 across devices (v1.7): `said` — the time each dated figure it writes goes out with, which
+                                # the store stamps its plan event with, never now — v1.9 (placeOf): the end of its day
+                                # (saidAt), or its device's last contact with the others where that is later, never later
+                                # than it was said, by the times the backup carries (exportPlan's figureTimes); by the day
+                                # alone where it carries none; `there` and `heard` — what the store's record of it needs
+                                # (restoreFollows, v1.10). Exported for the store: unitOf names a pair, restsOnReading tells
+                                # a balance that a reading of a journal gave, lastWord, newerDate, typedSince, latestReading,
+                                # BY_HAND_MS (two words within a second are not two entries by hand)
+                                # · R5 the Undo's units (a figure with its xAsOf), plan settings only. ⚠ No month is re-rolled: staleMonths
+                                # names a month whose totals lag. ⚠ counts.lost — the promise checked on the result: above
+                                # 0 the store writes nothing. RestoreCounts (inUse — a plan loaded, or an entry, a month
+                                # or a "deleted" note; undoable — a record will be left; noOverlap — asked only of what
+                                # the backup could have held; deletedSpan · lost · revived; unreadable — an entry the
+                                # journal can't read, above 0 refused: unreadableEntry, since v1.5 any figure the journal
+                                # does arithmetic on that is not a number, and a date that is not a real calendar day —
+                                # a blank LTV or price is readable, it is how
+                                # the app's own file prints ∞; reopened — set by the store's bring-back; v1.5:
+                                # keptDiffering — the kept figures that differ from the backup's, by name · v1.6:
+                                # fromReadings — the figures written from a reading, not as the backup has them · v1.10:
+                                # stays — held here though the backup had deleted it, with the dates · staleDeleted
+                                # · revivedMoved · bringBackStopped) · deletedMonthsHere ·
+                                # RestoreUndo · sameSetting (JSON
+                                # equality — what a reload gives back). planRestore(device, backup, now?) — `now` for the
+                                # date-to-come rule alone. Tested by restorePlan.test.ts (the rules + a
+                                # 900-pair seeded sweep), restoreMerge.test.ts (the store; HISTORIES — 1,200 histories the
+                                # app's own actions make, restored), restoreDevices.test.ts (v1.9; a lost phone's backup
+                                # in both orders since v1.10), restoreGuard.test.ts,
+                                # restoreSync.test.ts and restoreRows.test.ts (v1.9) through the real sync
     venueColors.ts              # BL15 (Customization) — the venue palette's one source: PURE, ZERO imports (the
                                 # planPolicy.ts precedent). Venue / VENUES · DEFAULT_VENUE_COLORS (= tokens.css's
                                 # --text-primary, --coinbase, --btc; a test reads the stylesheet) · VENUE_TOKEN
@@ -825,7 +895,8 @@ src/
                                 # --bg-app, --bg-card, --surface, --surface-2) · READABLE_MIN 3, VENUE_APART_MIN 20,
                                 # STATUS_APART_MIN 10 (CIEDE2000) · VENUE_SWATCHES (six) · normalizeHex / cleanVenueColors ·
                                 # incomingVenueColors (the three appliers' way in: a plain object as it is, anything else
-                                # absent) · checkVenueColor — THE rule (malformed, then unreadable, then too close to
+                                # absent) · incomingSetting (ONE rule for any setting on its way in — the store's
+                                # appliers and restorePlan read it) · checkVenueColor — THE rule (malformed, then unreadable, then too close to
                                 # another venue, then to a status colour; a venue's own default exempt from the last) ·
                                 # resolveVenueColors — the rule at the sink (every refused colour falls back at once, until
                                 # none is) · venuePaletteOf · hasCustomVenueColors · applyVenueColors — the sink (only a
@@ -2457,6 +2528,34 @@ src/
                                 # Safari — a Safari-tab probe can't see the installed container at all; DevPanel
                                 # (devMode-gated) is reachable from WITHIN the running PWA container itself
       DevPanel.module.css
+      RestoreBackupFlow.tsx     # Plan Import/Restore — the overlay (+ .module.css): pick → validate → preview →
+                                # apply → done. Since Restore (BL74) the preview is planRestore's counts in a few plain
+                                # lines (what comes back, that nothing is removed, how many settings change; a warning
+                                # only when one applies), and the last step says what the apply returned, with the Undo.
+                                # v1.2 (BL75): ONE choice, only where the backup holds entries this journal has deleted —
+                                # a Toggle, "Bring them back too", off unless asked; a file whose restore would lose
+                                # anything this device holds is refused at its read and again at the tap.
+                                # v1.5: drawn through a PORTAL to document.body — inside Settings, EdgeBackGesture's
+                                # `.page` framed it (its top cut at 320×568) and two edge swipes closed it; the switch
+                                # is passed to previewLines (the month line). ⚠ Its two catches are the last resort: an
+                                # error at the read or the tap is said, never a step that does not end.
+                                # Words: restoreView.ts. e2e/restore.spec.ts
+      restoreView.ts            # Restore (BL74) — every word the Restore screen and the Backup page say about a restore,
+                                # PURE functions of RestoreCounts: previewLines(counts, bringBack) (a line may carry
+                                # `offer` — the choice to bring deleted entries back; "No settings will change", with
+                                # the figures that differ and stay named under it — v1.5; the deleted-month line knows
+                                # the switch) · bringBackLabel · refusedLine · previewWarnings · newPlanLine ·
+                                # undoPromise (only where a record will be left) · doneLine (v1.5: a balance the
+                                # bring-back set; a bring-back that stopped) · doneNote (a start date that changed; a
+                                # month whose totals lag; a DELETED month that gained an entry — v1.5) · undoOffer ·
+                                # undoneLine (v1.5: `follows` — a reading will set the balance again) · fmtDay. v1.6: a
+                                # kept loan figure "is kept, not the backup's"; "Changes N settings" alone where a
+                                # figure is a reading's. v1.10: "N entries in your journal were deleted in the backup ·
+                                # They stay here", with their dates, and again on the last step. Counts and
+                                # dates only — no amount. Kept simple on the owner's word (2026-12-15). restoreView.test.ts
+      RestoreUndoCard.tsx       # Restore (BL74) — the Undo (+ .module.css), shown while the store holds restoreUndo for
+                                # this key: on the Restore screen's last step, and on Settings › Backup (`dated` — says
+                                # when; Dismiss). After the tap it says what went back (undoneLine)
       SyncTooLargeNotice.tsx    # 5b — Settings › SYNC: what the size guard refused, in plain words (useSyncBlocked);
                                 # renders nothing while everything fits
       PlanNotLoadedNotice.tsx   # 5c — Settings › SYNC: the plan hasn't loaded on this device — why, and that nothing is

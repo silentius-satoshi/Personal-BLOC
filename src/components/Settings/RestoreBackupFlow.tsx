@@ -1,13 +1,26 @@
 import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useStore } from '../../store/useStore';
 import { validatePlanBackup, type ImportSummary } from '../../lib/backup/validatePlanBackup';
 import type { PlanBackup } from '../../lib/backup/exportPlan';
-import { fmtUSD } from '../../utils/format';
+import { planRestore, type RestoreCounts } from '../../lib/backup/restorePlan';
+import { previewLines, previewWarnings, newPlanLine, undoPromise, doneLine, doneNote, refusedLine, bringBackLabel, failedLine } from './restoreView';
+import { Toggle } from '../ui/Toggle';
+import { RestoreUndoCard } from './RestoreUndoCard';
 import styles from './RestoreBackupFlow.module.css';
 
-// Plan Import/Restore — a self-contained ceremony-style overlay (mirrors RecoveryKeyCeremony; owns the screen so no
-// back-chain/edge-swipe escapes mid-restore). Owner-only by construction: mounted only from the SettingsMain Backup
-// subpage, which is behind !viewerMode. pick → validate → summary+confirm → atomic apply → done.
+// Plan Import/Restore — a self-contained ceremony-style overlay (owns the screen so no back-chain/edge-swipe escapes
+// mid-restore). ⚠ Rendered through a PORTAL to document.body (v1.5): Settings sits inside EdgeBackGesture's `.page`,
+// whose `will-change: transform` frames a `position: fixed` child and whose swipe zone lies above it — inline, the
+// box lost its top 22 px at 320×568, and two left-edge swipes closed the restore without a word (Claude Code's run of
+// v1.4, measured). The pattern of MonthlyLogOverlay, DraggableSheet and Snackbar. Owner-only by construction: mounted only from the SettingsMain Backup
+// subpage, which is behind !viewerMode. pick → validate → preview+confirm → atomic apply → done (+ the Undo).
+// Restore (BL74, call 1): the preview is `planRestore`'s counts on this device as it is when the file is read — what
+// comes back, that nothing is removed, how many settings change — and the apply runs the same function at the tap; the
+// last step shows what the apply returned. Every word about the counts is `restoreView.ts`'s; kept to a few plain lines
+// on the owner's word (2026-12-15). One choice, only where the backup holds entries this journal has deleted: "Bring
+// them back too" ("it", for one), off unless asked (BL75). A restore that would lose anything this device holds is refused, at the
+// file's read and again at the tap.
 
 type Step = 'pick' | 'validating' | 'summary' | 'applying' | 'done' | 'error';
 
@@ -27,6 +40,9 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
   const [step, setStep] = useState<Step>('pick');
   const [error, setError] = useState('');
   const [summary, setSummary] = useState<ImportSummary | null>(null);
+  const [preview, setPreview] = useState<RestoreCounts | null>(null);   // what the restore WOULD do, at the file's read
+  const [applied, setApplied] = useState<RestoreCounts | null>(null);   // what it DID
+  const [bringBack, setBringBack] = useState(false);                    // BL75 — the one choice; off unless asked
   const backupRef = useRef<PlanBackup | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -45,8 +61,16 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
       catch { fail('This file isn’t valid JSON — it may be corrupted.'); return; }
       const result = validatePlanBackup(parsed);
       if (!result.ok) { fail(result.reason.message); return; }
+      let counts: RestoreCounts;
+      // An error the checks did not foresee says so, in plain words — never a "Checking…" that never ends (as on main)
+      try { counts = planRestore(useStore.getState(), result.backup).counts; }
+      catch { fail('This backup can’t be read. Nothing was changed.'); return; }
+      const refused = refusedLine(counts);
+      if (refused) { fail(refused); return; }   // unreadable, or it would lose something this device holds: never offered
       backupRef.current = result.backup;
       setSummary(result.summary);
+      setPreview(counts);
+      setBringBack(false);
       setStep('summary');
     };
     reader.onerror = () => fail('Couldn’t read that file.');
@@ -59,15 +83,21 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
     setStep('applying');
     // yield a frame so "Restoring…" paints before the synchronous atomic setState
     setTimeout(() => {
-      useStore.getState().applyPlanBackup(backup);
+      let counts: RestoreCounts;
+      // …nor a "Restoring…" that never ends: before the commit nothing was written, after it the restore only added
+      try { counts = useStore.getState().applyPlanBackup(backup, { bringBack }); }
+      catch { fail(failedLine); return; }
+      const refused = refusedLine(counts);   // the journal changed since the preview, and the restore would now lose something
+      if (refused) { fail(refused); return; }
+      setApplied(counts);
       setStep('done');
     }, 30);
   };
 
-  return (
+  return createPortal(
     <div className={styles.overlay}>
       <div className={styles.modal} role="dialog" aria-modal="true">
-        <div className={styles.brandRing}>↺</div>
+        {step !== 'done' && <div className={styles.brandRing}>↺</div>}
 
         {step === 'pick' && (
           <>
@@ -95,46 +125,35 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
           </>
         )}
 
-        {step === 'summary' && summary && (
+        {step === 'summary' && summary && preview && (
           <>
             <h2 className={styles.title}>Restore this backup?</h2>
-            <div className={styles.summaryCard}>
-              <span className={styles.summaryDate}>Backup from {fmtDate(summary.exportedAt)}</span>
-              <div className={styles.summaryRow}>
-                <span className={styles.summaryLabel}>Months logged</span>
-                <span className={styles.summaryValue}>{summary.months}</span>
-              </div>
-              <div className={styles.summaryRow}>
-                <span className={styles.summaryLabel}>Day events</span>
-                <span className={styles.summaryValue}>{summary.dayEvents}</span>
-              </div>
-              {summary.settingsPreview.income != null && (
-                <div className={styles.summaryRow}>
-                  <span className={styles.summaryLabel}>Income · expenses</span>
-                  <span className={styles.summaryValue}>{fmtUSD(summary.settingsPreview.income)} · {fmtUSD(summary.settingsPreview.expenses ?? 0)}</span>
-                </div>
-              )}
-              {summary.settingsPreview.advisorActualBlocBalance != null && (
-                <div className={styles.summaryRow}>
-                  <span className={styles.summaryLabel}>Strike BLOC balance</span>
-                  <span className={styles.summaryValue}>{fmtUSD(summary.settingsPreview.advisorActualBlocBalance)}</span>
-                </div>
-              )}
-              {summary.settingsPreview.cbLoanBalance != null && summary.settingsPreview.cbLoanBalance > 0 && (
-                <div className={styles.summaryRow}>
-                  <span className={styles.summaryLabel}>Coinbase loan balance</span>
-                  <span className={styles.summaryValue}>{fmtUSD(summary.settingsPreview.cbLoanBalance)}</span>
-                </div>
-              )}
-            </div>
-            <p className={styles.body}>
-              Replace this device’s plan with the backup from {fmtDate(summary.exportedAt)}?
-            </p>
-            <p className={styles.warn}>
-              Settings are replaced. Events logged after this backup will merge back from your relays. This device’s
-              current unsynced changes are lost.
-            </p>
-            <button className={styles.danger} onClick={doApply}>Restore this backup</button>
+            <span className={styles.summaryDate}>Backup from {fmtDate(summary.exportedAt)}</span>
+            {preview.inUse ? (
+              <ul className={styles.lines}>
+                {previewLines(preview, bringBack).map((line) => (
+                  <li key={line.text} className={styles.line}>
+                    <span className={styles.tick} aria-hidden="true">✓</span>
+                    <span>
+                      {line.text}
+                      {line.sub && <span className={styles.lineSub}>{line.sub}</span>}
+                      {line.offer && (
+                        <span className={styles.offer}>
+                          <Toggle value={bringBack} onChange={setBringBack} label={bringBackLabel(preview)} />
+                        </span>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.lead}>{newPlanLine(summary.dayEvents, summary.months)}</p>
+            )}
+            {previewWarnings(preview, (Date.now() - Date.parse(summary.exportedAt)) / 86_400_000).map((warning) => (
+              <p key={warning} className={styles.warn}>{warning}</p>
+            ))}
+            {undoPromise(preview) && <p className={styles.quiet}>{undoPromise(preview)}</p>}
+            <button className={styles.primary} onClick={doApply}>Restore this backup</button>
             <button className={styles.ghost} onClick={onClose}>Cancel</button>
           </>
         )}
@@ -142,7 +161,7 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
         {step === 'applying' && (
           <>
             <h2 className={styles.title}>Restoring…</h2>
-            <span className={styles.spinner}>Replacing your plan</span>
+            <span className={styles.spinner}>Adding the backup to your plan</span>
           </>
         )}
 
@@ -150,10 +169,9 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
           <>
             <div className={styles.brandRing}>✓</div>
             <h2 className={styles.title}>Restored</h2>
-            <p className={styles.body}>
-              Your plan was restored{summary ? ` from ${fmtDate(summary.exportedAt)}` : ''}. Sync has resumed — any
-              events logged after this backup will merge back on the next pull.
-            </p>
+            <p className={styles.lead} data-testid="restore-done">{applied ? doneLine(applied) : 'Your plan was restored.'}</p>
+            {applied && doneNote(applied) && <p className={styles.warn}>{doneNote(applied)}</p>}
+            <RestoreUndoCard />
             <button className={styles.primary} onClick={onClose}>Done</button>
           </>
         )}
@@ -167,6 +185,7 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
