@@ -342,8 +342,8 @@ test.describe('the review\'s fixes on a phone and a computer (v1.1)', () => {
     await expect(page.getByText('A phone always shows Monthly Mode — full mode opens on a computer.'), 'PHONE it says why').toBeVisible();
     await page.getByRole('button', { name: '← Settings' }).click();
     await page.getByRole('button', { name: /Sharing/ }).click();
-    await expect(page.getByRole('button', { name: '👁 Preview as viewer' }), 'PHONE the preview, as drawn here').toBeVisible();
-    await expect(page.getByText('Preview as viewer opens in Monthly Mode'), 'PHONE no line sending him to the computer\'s switch').toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'See what they see', exact: true }), 'PHONE the preview, as drawn here').toBeVisible();
+    await expect(page.getByText('turn on Monthly Mode in Settings'), 'PHONE no line sending him to the computer\'s switch').toHaveCount(0);
     expect((await stored(page)).simpleMode, 'PHONE nothing written').toBe(false);
   });
 

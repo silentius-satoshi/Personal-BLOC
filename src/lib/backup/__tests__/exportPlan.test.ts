@@ -7,19 +7,20 @@ import { validatePlanBackup } from '../validatePlanBackup';
 // no mocking needed (it never writes, never touches sync/auth).
 
 describe('buildPlanBackup — plan-only scope', () => {
-  it('excludes the sharing/transport config (viewers roster + nextViewerIndex + nostrRelays)', () => {
+  it('excludes the sharing/transport config (viewers roster + nextViewerIndex + removedViewers + nostrRelays)', () => {
     useStore.setState({
       viewers: [{ index: 0, pubkeyHex: 'abc123', npub: 'npub1test', label: 'Viewer', tier: 'trusted', keyVersion: 1 }],
-      nextViewerIndex: 1, nostrRelays: ['wss://r.example'],
+      nextViewerIndex: 1, removedViewers: ['def456'], nostrRelays: ['wss://r.example'],
     } as never);
 
     const backup = buildPlanBackup(useStore.getState());
 
     expect('viewers' in backup.plan.settings).toBe(false);
     expect('nextViewerIndex' in backup.plan.settings).toBe(false);
+    expect('removedViewers' in backup.plan.settings, 'the removed keys').toBe(false);
     expect('nostrRelays' in backup.plan.settings).toBe(false);
     // restore for other suites
-    useStore.setState({ viewers: [], nextViewerIndex: 0 } as never);
+    useStore.setState({ viewers: [], nextViewerIndex: 0, removedViewers: [] } as never);
   });
 
   it('includes a sampling of real plan settings', () => {

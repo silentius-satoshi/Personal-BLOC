@@ -72,12 +72,14 @@ describe('validatePlanBackup — rejections', () => {
     if (!r.ok) expect(r.reason.code).toBe('bad-settings');
   });
 
-  it('rejects a transport field present in settings (viewers)', () => {
-    const b = realBackup();
-    b.plan.settings.viewers = [];
-    const r = validatePlanBackup(b);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason.code).toBe('bad-settings');
+  it('rejects a transport field present in settings (viewers, its counter, its removed keys, the relays)', () => {
+    for (const field of ['viewers', 'nextViewerIndex', 'removedViewers', 'nostrRelays']) {
+      const b = realBackup();
+      b.plan.settings[field] = [];
+      const r = validatePlanBackup(b);
+      expect(r.ok, field).toBe(false);
+      if (!r.ok) expect(r.reason.code, field).toBe('bad-settings');
+    }
   });
 
   it('rejects a malformed day event (missing ts / bad kind)', () => {

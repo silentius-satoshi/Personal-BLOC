@@ -48,7 +48,7 @@ function figureTimes(s: StoreState, settings: object): { said: Record<string, nu
 
 export function buildPlanBackup(s: StoreState): PlanBackup {
   const full = buildSettingsPayload(s);
-  const { viewers: _vs, nextViewerIndex: _ni, nostrRelays: _r, ...planSettings } = full;
+  const { viewers: _vs, nextViewerIndex: _ni, removedViewers: _rv, nostrRelays: _r, ...planSettings } = full;
   return {
     format: 'personal-bloc-plan-backup',
     schemaVersion: 1,

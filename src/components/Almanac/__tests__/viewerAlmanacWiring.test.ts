@@ -206,7 +206,7 @@ describe('⭐ "viewer", never the family word (the owner\'s ask, BL48)', () => {
   it('⭐ PREVIEW — "Preview as viewer" names no viewer: its banner reads no roster label', () => {
     const preview = strip(read('src/components/Viewer/ViewerPreview.tsx'));
     // BL50 — one label, over the preview's home and over the Almanac it opens.
-    expect(preview, 'PREVIEW the banner').toContain("return `PREVIEW · what your viewer sees — ${trusted ? 'Trusted mode' : 'Safe mode'}`;");
+    expect(preview, 'PREVIEW the banner: the words Sharing has for it').toContain("return `PREVIEW · what your viewer sees — ${TIER_SEES[trusted ? 'trusted' : 'safe']}`;");
     expect(preview, 'PREVIEW the banner, the label').toContain('{previewLabel(effectiveTrusted)}');
     expect(preview, 'PREVIEW no label read').not.toMatch(/\.label\b/);
   });

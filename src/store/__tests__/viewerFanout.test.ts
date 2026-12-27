@@ -7,7 +7,7 @@ const { publishViewerSnapshot } = vi.hoisted(() => ({
   publishViewerSnapshot: vi.fn().mockResolvedValue(1),
 }));
 
-vi.mock('../../lib/nostr/publish', () => ({ publishViewerSnapshot }));
+vi.mock('../../lib/nostr/publish', () => ({ publishViewerSnapshot, relaysSaid: () => null }));
 
 import { useStore, type ViewerSlot } from '../useStore';
 import { publishViewerSnapshotNow, publishViewerRevocationNow, flushViewerRevocations } from '../../lib/nostr/syncEngine';
@@ -27,7 +27,7 @@ describe('viewer fan-out (M2)', () => {
     publishViewerSnapshot.mockResolvedValue(1);
     useStore.setState({
       isAuthenticated: true, nostrSigner: {} as never, nostrPubkey: 'ownerpk', nostrSigningMethod: 'local',
-      nostrRelays: [], viewerMode: false,
+      nostrRelays: [], viewerMode: false, initialSettingsPullDone: true,
       viewers: [], nextViewerIndex: 0,
       pendingViewerRevocations: [],
     } as never);

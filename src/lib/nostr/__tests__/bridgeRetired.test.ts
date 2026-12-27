@@ -99,9 +99,14 @@ describe('4e — the bridge is retired', () => {
     expect(syncDirty({ ...base, pendingRevocations: 1 }), 'RETRY revocations').toBe(true);
     // the hook arms with this predicate, fed by the three flags it subscribes to
     const hook = codeOf(readFileSync(join(SRC, 'hooks', 'useNostrSync.ts'), 'utf8'));
-    expect(hook, 'RETRY wired').toMatch(/dirty: syncDirty\(\{ recordsDirty, planDirty, prefsDirty, pendingRevocations: pendingViewerRevocations\.length \}\)/);
+    expect(hook, 'RETRY wired').toMatch(/owedNow\(\{ recordsDirty, planDirty, prefsDirty, pendingRevocations: pendingViewerRevocations\.length, copies: viewerCopiesOwed \}\)/);
+    expect(hook, 'RETRY wired').toMatch(/dirty: owed !== null/);
+    expect(hook, 'RETRY the copies alone: a look, not a sync').toMatch(/owed === 'the copies' \? publishViewerSnapshotNow\(\) : triggerSync\(\)/);
     expect(hook, 'RETRY wired').toMatch(/\[recordsDirty, planDirty, prefsDirty, pendingViewerRevocations\.length,/);
     expect(hook, 'RETRY waits for the unlock').toMatch(/backupGateOk, authenticated: isAuthenticated \}/);
+    // …and what the retry is letting rest goes at once at a tap, or with the app in front again, or the network back: none of the three is a tick
+    expect(hook, 'RETRY at once').toMatch(/const syncAtOnce = useCallback\(\(\) => \{ tellAgain\(\); return triggerSync\(\); \}, \[triggerSync\]\);/);
+    expect([hook.match(/\bsyncAtOnce\(\);/g)?.length, hook.includes('return { triggerSync: syncAtOnce };'), hook.match(/\btriggerSync\(\)/g)?.length], 'RETRY at once').toEqual([3, true, 2]);
   });
 
   it('PLAN SYNCED — Settings → SYNC reads the plan channel clock, under its own label', () => {

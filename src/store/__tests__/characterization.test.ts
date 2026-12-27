@@ -50,7 +50,7 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;   // advisorStartDate = todayLocalISO() 
 
 // ── Suite 1 — persisted blob shape ───────────────────────────────────────────
 describe('characterization · persisted blob (partializeState)', () => {
-  it('blob key-set is exactly the 112 persisted data keys (+6, the plan of record; +1, BL14\'s planGoalNetBtc; +1, 5c\'s planLoaded; +3, Run 2\'s device-local planBreakerCache, planNoteDismissed, viewerStrikeDepositISO; +1, batch 1 build 4\'s device-local fireInputs; +1, BL48\'s viewerColdMovedByMonth; +2, Restore\'s device-local restoreUndo and restoreFollows; 4e retired settingsDirty, lastSettingsSyncAt, lastV1FallbackApplyAt)', () => {
+  it('blob key-set is exactly the 114 persisted data keys (+6, the plan of record; +1, BL14\'s planGoalNetBtc; +1, 5c\'s planLoaded; +3, Run 2\'s device-local planBreakerCache, planNoteDismissed, viewerStrikeDepositISO; +1, batch 1 build 4\'s device-local fireInputs; +1, BL48\'s viewerColdMovedByMonth; +2, Restore\'s device-local restoreUndo and restoreFollows; +1, sharing\'s removedViewers; 4e retired settingsDirty, lastSettingsSyncAt, lastV1FallbackApplyAt; +1, sharing\'s device-local viewerCopiesOwed)', () => {
     const blob = JSON.parse(JSON.stringify(partializeState(useStore.getState())));
     expect(Object.keys(blob).sort()).toEqual([
       'activeTier', 'advisorActualBlocBalance', 'advisorActualBlocBalanceAsOf', 'advisorActualBtcHeld',
@@ -81,12 +81,14 @@ describe('characterization · persisted blob (partializeState)', () => {
       'policyPayDownAbove', 'policyStrikeStopAtSupportPct',
       'prefsDirty',
       'previousTab', 'recordsDirty',
+      'removedViewers',   // sharing (BL74, call 3): the viewer keys never to be used again — a synced plan field, stripped from every snapshot and backup
       'restoreFollows',   // Restore (BL74, v1.9): the balances a restore took from readings, which follow the journal — device-local, never synced
       'restoreUndo',   // Restore (BL74): the last restore's Undo record — device-local, never synced
       'scenario', 'scrubMonth', 'showMiningInLog',
       'showPlanCbBar', 'showPlanIncomeBar', 'showPlanStrikeBar', 'simpleMode', 'simpleView',
       'strikeCollateralBtc', 'strikeLiquidationLtvPct', 'tabOrder', 'timeHorizonYears', 'toolTabs',
       'viewerColdMovedByMonth',   // BL48 (V2 A): a trusted viewer's copy of the owner's month-by-month cold moves
+      'viewerCopiesOwed',   // sharing (BL74, call 3): the viewers' copies wait for a look that can see the list — device-local, never synced
       'viewerDisplayName', 'viewerKeyWrapMeta', 'viewerKeyWrapped', 'viewerMode', 'viewerSecretKey',
       'viewerStrikeDepositISO',   // Run 2 (D9): a trusted viewer's copy of the owner's latest Strike deposit date
       'viewerWriterPubkey', 'viewers',
@@ -126,7 +128,7 @@ describe('characterization · persisted blob (partializeState)', () => {
       },
       nostrAuthEnabled: false, nostrPubkey: null, nostrSigningMethod: null, nostrBunkerUri: null,
       nostrRelays: ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://nos.lol'], nostrLogin: null,
-       keyProvenance: null, backupVerifiedAt: null, viewers: [], nextViewerIndex: 0, pendingViewerRevocations: [], viewerMode: false,
+       keyProvenance: null, backupVerifiedAt: null, viewers: [], nextViewerIndex: 0, removedViewers: [], pendingViewerRevocations: [], viewerCopiesOwed: false, viewerMode: false,
       viewerWriterPubkey: null, viewerSecretKey: null, viewerDisplayName: null, viewerKeyWrapped: null,
       viewerKeyWrapMeta: null, lastRecordsSyncAt: null, recordsDirty: false,
       deletedMonths: {}, deletedDayEvents: {},
@@ -146,7 +148,7 @@ describe('characterization · persisted blob (partializeState)', () => {
 
 // ── Suite 2 — settings payload (buildSettingsPayload) ────────────────────────
 describe('characterization · settings payload (buildSettingsPayload)', () => {
-  it('is exactly 47 keys (+6, the plan of record; +1, BL14\'s goal; +1, BL15\'s venue colours)', () => {
+  it('is exactly 48 keys (+6, the plan of record; +1, BL14\'s goal; +1, BL15\'s venue colours; +1, sharing\'s removedViewers)', () => {
     const p = buildSettingsPayload(useStore.getState());
     expect(Object.keys(p).sort()).toEqual([
       'advisorActualBlocBalance', 'advisorActualBlocBalanceAsOf', 'advisorActualBtcHeld',
@@ -160,12 +162,12 @@ describe('characterization · settings payload (buildSettingsPayload)', () => {
       'hiddenTabs', 'income', 'ndpLastPaidDate', 'nextViewerIndex', 'nostrRelays',
       'planGoalNetBtc',   // BL14 (Batch 1, build 2)
       'policyAccumulateBelow', 'policyBearBufferMonths', 'policyCashReserveMonths', 'policyCbStopAtSupportPct',
-      'policyPayDownAbove', 'policyStrikeStopAtSupportPct', 'simpleMode',
+      'policyPayDownAbove', 'policyStrikeStopAtSupportPct', 'removedViewers', 'simpleMode',
       'strikeLiquidationLtvPct', 'tabOrder', 'venueColors', 'viewers',
     ]);
   });
 
-  it('deep-equals the seed (advisorStartDate normalized → 45 entries)', () => {
+  it('deep-equals the seed (advisorStartDate normalized → 46 entries)', () => {
     const p = buildSettingsPayload(useStore.getState()) as Record<string, unknown>;
     expect(p.advisorStartDate).toMatch(ISO_DATE);
     delete p.advisorStartDate;
@@ -181,7 +183,7 @@ describe('characterization · settings payload (buildSettingsPayload)', () => {
       strikeLiquidationLtvPct: 85, blocMinPaymentSource: 'roll', blocStatementMinimum: null,
       blocMinPaymentDueDay: 15, advisorSkipBlocDraw: false, advisorSkipCbPayment: false,
       advisorSkipBtcBuying: false, nostrRelays: ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://nos.lol'],
-      backupVerifiedAt: null, viewers: [], nextViewerIndex: 0,
+      backupVerifiedAt: null, viewers: [], nextViewerIndex: 0, removedViewers: [],
       policyCbStopAtSupportPct: 45, policyStrikeStopAtSupportPct: 50, policyAccumulateBelow: 2, policyPayDownAbove: 3,
       policyBearBufferMonths: 12, policyCashReserveMonths: 0,
       planGoalNetBtc: null,   // BL14 — no goal
@@ -226,7 +228,7 @@ describe('characterization · viewer snapshot (buildViewerSnapshotPayload)', () 
     delete settings.advisorStartDate;
     expect(trusted).toEqual({
       snapshotVersion: 2, privacyMode: 'trusted',
-      // settings = the 47 minus VIEWER_SNAPSHOT_STRIP's 5 keys (viewers/nextViewerIndex/nostrRelays/backupVerifiedAt/coldStorageBtcAsOf) → 42; 40 below: advisorStartDate normalized out, and BL15's venueColors undefined until chosen (toEqual skips it).
+      // settings = the 48 minus VIEWER_SNAPSHOT_STRIP's 6 keys (viewers/nextViewerIndex/removedViewers/nostrRelays/backupVerifiedAt/coldStorageBtcAsOf) → 42; 40 below: advisorStartDate normalized out, and BL15's venueColors undefined until chosen (toEqual skips it).
       settings: {
         income: 4000, expenses: 3500, blocApr: 13, creditLine: 10000, advisorActualBlocBalance: 0,
         advisorActualBlocBalanceAsOf: null, advisorMonthStartBalance: 0, advisorActualBtcHeld: 0,

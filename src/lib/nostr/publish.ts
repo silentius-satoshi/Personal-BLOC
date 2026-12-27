@@ -30,6 +30,8 @@ const lastCreatedAtByDtag: Record<string, number> = {};
 // costs a relay query and a decrypt per page). A different device's event never has this id.
 const lastEventIdByDtag: Record<string, string> = {};
 export const ownLatestEventId = (dTag: string): string | undefined => lastEventIdByDtag[dTag];
+/** …and the latest date it has given one, whether a relay took it or not. */
+export const ownLatestAt = (dTag: string): number => lastCreatedAtByDtag[dTag] ?? 0;
 
 export async function publishEncrypted(
   signer:  NostrSigner,
@@ -39,13 +41,17 @@ export async function publishEncrypted(
   relays:  string[] = FALLBACK_RELAYS,
   opTimeoutMs: number = 20000,
   minCreatedAt: number = 0,   // 5b — a floor: newer than every copy of this d-tag the caller has seen (a slow clock still lands)
+  aheadS: number = 0,         // sharing (BL74, call 3) — dated so many seconds ahead of the clock: nothing another device is sending in that moment takes its place
 ): Promise<number> {
   const plaintext  = JSON.stringify(data);
   guardPayload(dTag, byteLen(plaintext));   // 5b — past NIP-44's 40,960 B step, refuse before any encrypt or sign
   if (!signer.nip44) throw new Error('signer missing NIP-44 support');
-  const ciphertext = await withTimeout(signer.nip44.encrypt(pubkey, plaintext), opTimeoutMs, 'nip44 encrypt');
-  const createdAt  = Math.max(Math.floor(Date.now() / 1000), (lastCreatedAtByDtag[dTag] ?? 0) + 1, minCreatedAt);   // per-d-tag monotonic — no same-second replaceable ties
+  // Dated as it begins, before the signer is asked, which can take a minute over it, or the phone be put away meanwhile (sharing, BL74): so it takes the place of
+  // nothing sent since, here or elsewhere, in whatever order a signer in another app answers.
+  const last       = lastCreatedAtByDtag[dTag] ?? 0;
+  const createdAt  = Math.max(Math.floor(Date.now() / 1000) + aheadS, last + 1, minCreatedAt);   // per-d-tag monotonic — no same-second replaceable ties
   lastCreatedAtByDtag[dTag] = createdAt;
+  const ciphertext = await withTimeout(signer.nip44.encrypt(pubkey, plaintext), opTimeoutMs, 'nip44 encrypt');
 
   const signed = await withTimeout(signer.signEvent({
     kind:       30078,
@@ -55,7 +61,13 @@ export async function publishEncrypted(
   }), opTimeoutMs, 'signEvent');
   if (typeof signed.id === 'string') lastEventIdByDtag[dTag] = signed.id;
 
-  return publishSignedToRelays(signed, relays, createdAt, dTag, byteLen(plaintext));
+  try { return await publishSignedToRelays(signed, relays, createdAt, dTag, byteLen(plaintext)); } catch (e) {
+    // Some relays take nothing from the future, or not so much of it: refused for any reason but a later one being there, it goes once more, dated half a
+    // minute ahead, and then as any other. ⚠ Not where another has been begun for this address since: a tombstone, and this a copy that would go over it.
+    if (!aheadS || relaysSaid(e) !== 'no' || lastCreatedAtByDtag[dTag] !== createdAt) throw e;
+    lastCreatedAtByDtag[dTag] = last;
+    return await publishEncrypted(signer, pubkey, dTag, data, relays, opTimeoutMs, minCreatedAt, aheadS > 30 ? 30 : 0).catch(() => { throw e; });
+  }
 }
 
 // Per-relay publish instrumentation (the last 30 attempts) — DevPanel "PUBLISH ACKS". Metadata only
@@ -115,6 +127,13 @@ export async function awaitAckQuorum(
       });
     });
   });
+}
+
+/** What the relays said of a send that failed: `newer` — one holds a copy dated later; `no` — one refused it for another reason; null — none
+ *  said a thing (out of reach, or too slow). */
+export function relaysSaid(e: unknown): 'newer' | 'no' | null {
+  const said = e instanceof AggregateError ? e.errors.map(String).filter((x) => !/connection|timed out/i.test(x)) : [];
+  return said.some((x) => /replaced|newer/i.test(x)) ? 'newer' : said.length ? 'no' : null;
 }
 
 // Shared publish-and-await-ack tail: resolve once an ACK QUORUM of min(2, pubs.length) confirms (was
@@ -244,7 +263,8 @@ export async function publishViewerSnapshot(
   payload:      ViewerSnapshot,
   relays?:      string[],
   opTimeoutMs?: number,
+  aheadS?: number,         // see publishEncrypted
 ): Promise<number> {
   // M2 — per-viewer d-tag (a pure function of the target pubkey); covers both snapshots + revocation tombstones.
-  return publishEncrypted(writerSigner, viewerPubkey, viewerDTag(viewerPubkey), payload, relays, opTimeoutMs);
+  return publishEncrypted(writerSigner, viewerPubkey, viewerDTag(viewerPubkey), payload, relays, opTimeoutMs, undefined, aheadS);
 }

@@ -18,14 +18,13 @@ describe('viewer snapshot builders', () => {
   });
 
   it("buildSettingsPayload INCLUDES the owner's viewer roster (the plan backup carries it; the roster itself syncs as plan events)", () => {
-    useStore.getState().addViewerSlot({ pubkeyHex: 'a'.repeat(64), npub: 'npub1exampleviewer', label: "Viewer's iPhone", tier: 'safe', keyVersion: 1 });
+    useStore.getState().addViewerSlot({ index: 0, pubkeyHex: 'a'.repeat(64), npub: 'npub1exampleviewer', label: "Viewer's iPhone", tier: 'safe', keyVersion: 1 });
     const payload = buildSettingsPayload(useStore.getState());
     expect('viewers' in payload).toBe(true);
     expect('nextViewerIndex' in payload).toBe(true);
     const roster = payload.viewers as ViewerSlot[];
     expect(roster.length).toBe(1);
     expect(roster[0]).toMatchObject({ index: 0, pubkeyHex: 'a'.repeat(64), npub: 'npub1exampleviewer', label: "Viewer's iPhone", tier: 'safe', keyVersion: 1 });
-    expect(payload.nextViewerIndex).toBe(1);
     // sanity: it also carries real synced settings
     expect('income' in payload).toBe(true);
     expect('advisorMonthStartBalance' in payload).toBe(true);
@@ -204,12 +203,12 @@ describe('viewer snapshot builders', () => {
     expect('dayLog' in (snap.records as object)).toBe(false);
   });
 
-  it("C-trusted settings deep-equal buildSettingsPayload minus the viewer roster + nostrRelays + backupVerifiedAt + coldStorageBtcAsOf", () => {
-    useStore.setState({ viewers: [trustedSlot], nextViewerIndex: 1 } as never);
+  it("C-trusted settings deep-equal buildSettingsPayload minus the viewer roster (and its removed keys) + nostrRelays + backupVerifiedAt + coldStorageBtcAsOf", () => {
+    useStore.setState({ viewers: [trustedSlot], nextViewerIndex: 1, removedViewers: ['d'.repeat(64)] } as never);
     const s = useStore.getState();
     // coldStorageBtcAsOf is a conscious STRIP: the viewer receives cold pre-derived (top-level coldStorageBtc), so the
     // anchor's epoch-ms stamp means nothing on a device with no journal.
-    const { viewers: _vs, nextViewerIndex: _ni, nostrRelays: _r, backupVerifiedAt: _bv, coldStorageBtcAsOf: _ca, ...ownerMinusStripped } = buildSettingsPayload(s);
+    const { viewers: _vs, nextViewerIndex: _ni, removedViewers: _rv, nostrRelays: _r, backupVerifiedAt: _bv, coldStorageBtcAsOf: _ca, ...ownerMinusStripped } = buildSettingsPayload(s);
     expect(buildViewerSnapshotPayload(s, 'trusted').settings).toEqual(ownerMinusStripped);
   });
 

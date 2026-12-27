@@ -25,14 +25,14 @@ describe('⭐ Sharing\'s preview', () => {
     screen.computer = true;
     mock.state.simpleMode = true;
     const simple = renderToStaticMarkup(<SharingPage />);
-    expect(simple, 'PREVIEW BUTTON premise: the page').toContain('YOUR SHARE CODE');
-    expect(simple, 'PREVIEW BUTTON Monthly Mode: the button').toMatch(/<button[^>]*>👁 Preview as viewer<\/button>/);
+    expect(simple, 'PREVIEW BUTTON premise: the page').toContain('To choose who can follow your plan');
+    expect(simple, 'PREVIEW BUTTON Monthly Mode: the button').toMatch(/<button[^>]*>See what they see<\/button>/);
     expect(simple, 'PREVIEW BUTTON Monthly Mode: no line').not.toContain(PREVIEW_IN_MONTHLY_MODE);
     mock.state.simpleMode = false;
     const full = renderToStaticMarkup(<SharingPage />);
-    expect(full, 'PREVIEW BUTTON full mode: no button').not.toContain('👁 Preview as viewer</button>');
+    expect(full, 'PREVIEW BUTTON full mode: no button').not.toContain('See what they see</button>');
     expect(full, 'PREVIEW BUTTON full mode: the line').toContain(`>${PREVIEW_IN_MONTHLY_MODE}<`);
-    expect(PREVIEW_IN_MONTHLY_MODE, 'PREVIEW BUTTON the words').toBe('Preview as viewer opens in Monthly Mode — turn it on in Settings → Customization.');
+    expect(PREVIEW_IN_MONTHLY_MODE, 'PREVIEW BUTTON the words').toBe('To see what they see, turn on Monthly Mode in Settings → Customization.');
   });
 
   it('⭐ PREVIEW ON A PHONE — a phone draws Monthly Mode whatever the computer\'s synced setting, so it has the button (v1.1, Claude Code\'s M1)', () => {
@@ -41,11 +41,11 @@ describe('⭐ Sharing\'s preview', () => {
     screen.computer = false;
     mock.state.simpleMode = false;
     const phone = renderToStaticMarkup(<SharingPage />);
-    expect(phone, 'PREVIEW ON A PHONE premise: the page').toContain('YOUR SHARE CODE');
-    expect(phone, 'PREVIEW ON A PHONE the button').toMatch(/<button[^>]*>👁 Preview as viewer<\/button>/);
+    expect(phone, 'PREVIEW ON A PHONE premise: the page').toContain('To choose who can follow your plan');
+    expect(phone, 'PREVIEW ON A PHONE the button').toMatch(/<button[^>]*>See what they see<\/button>/);
     expect(phone, 'PREVIEW ON A PHONE no line').not.toContain(PREVIEW_IN_MONTHLY_MODE);
     mock.state.simpleMode = true;
-    expect(renderToStaticMarkup(<SharingPage />), 'PREVIEW ON A PHONE with Monthly Mode set too').toMatch(/<button[^>]*>👁 Preview as viewer<\/button>/);
+    expect(renderToStaticMarkup(<SharingPage />), 'PREVIEW ON A PHONE with Monthly Mode set too').toMatch(/<button[^>]*>See what they see<\/button>/);
     screen.computer = true;
   });
 });

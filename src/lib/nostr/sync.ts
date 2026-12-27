@@ -2,11 +2,12 @@ import { SimplePool } from 'nostr-tools/pool';
 import type { NostrSigner } from '@nostrify/nostrify';
 import { useStore } from '../../store/useStore';
 import { publishRecordsNowImmediate, publishPlanEventsNow } from './syncEngine';
-import { FALLBACK_RELAYS, RECORDS_DTAG, PLAN_EVENTS_DTAG, PREFS_DTAG } from './publish';
+import { FALLBACK_RELAYS, RECORDS_DTAG, PLAN_EVENTS_DTAG, PREFS_DTAG, ownLatestEventId, ownLatestAt } from './publish';
 import { withTimeout, signerOpTimeout } from './timeout';
 import { nostrLog } from './log';
 import { mergeRecords, type RecordsState } from '../../simulation/mergeRecords';
 import { unionPlanEvents, foldPlanEvents } from '../planEvents/fold';
+import { compactPlanEvents } from '../planEvents/compact';
 import type { PlanEvent } from '../planEvents/types';
 import { isBackupGateSatisfied } from '../backupGate';
 import { PLAIN_STEP_BYTES } from './payloadSize';
@@ -16,8 +17,9 @@ import {
   manifestAsRecords, unionParts, v1BridgeTarget, pageItemCount, utf8Bytes, type JournalManifest, type JournalPage, type BuiltJournal,
 } from './journalPages';
 import { journalKnown, inJournalLane, type JournalKnown } from './journalState';
-import { pullLanding } from './pullGate';
-import { recordPlanPull, errorName } from './planLoad';
+import { askRelays, type Asked } from './askRelays';
+import { pullLanding, pullStarts, setLook, relaysHold, toldThis, tellAgain, answeredLast, type PlanLook, type PlanSeen } from './pullGate';
+import { recordPlanPull, getPlanPull, errorName } from './planLoad';
 
 // Structural subset of a nostr event — satisfied by querySync results, live-sub events, and test fixtures.
 export interface RemoteEvent {
@@ -39,6 +41,28 @@ function latestByDTag<E extends RemoteEvent>(events: E[]): Map<string, E> {
     if (!existing || event.created_at > existing.created_at) latest.set(dTag, event);
   }
   return latest;
+}
+
+/** This session's copies of the plan already taken in, by whichever way they came: none is opened twice for a look (a remote signer is asked for each). */
+const taken = new Set<string | undefined>();
+const shut = new Set<string | undefined>();   // …and those that did not open, once
+/** What a copy that doesn't open is taken for: the newest this device has seen, or sent, holds nothing it would write over. Nor may an older one stand
+ *  in the way for good: a signer can refuse once, but one that was shut the time before too is no plan. */
+const shutCopy = (copy: RemoteEvent): PlanSeen => {
+  const known = useStore.getState().lastPlanEventsSyncAt;
+  return known !== null && (copy.created_at === known || (copy.created_at < known && shut.has(copy.id))) ? 'none' : undefined;
+};
+
+/** The plan log as merged: the log first, then the scalars it gives (raw — no event, no dirty). */
+function takeLog(merged: PlanEvent[], folded = foldPlanEvents(merged)): void {
+  const before = useStore.getState().viewers ?? [];
+  useStore.getState().setPlanEvents(merged);
+  useStore.getState().applyPlanFold(folded);
+  // A3-3 — a viewer here whose key, or number, has ended (another device removed them, or gave them a new key) is revoked from here too: a tombstone sent
+  // again is harmless, and it replaces any snapshot this device fed that viewer before the removal reached it. (Not one whom a list saved without knowing
+  // of them leaves out for a moment: the device that added them puts them back — sharingChange.)
+  const { removedViewers, queueViewerRevocation } = useStore.getState();
+  for (const v of before) if (removedViewers.includes(v.pubkeyHex) || removedViewers.includes(`${v.index}`)) queueViewerRevocation(v.pubkeyHex);
 }
 
 /**
@@ -91,22 +115,19 @@ export async function applyRemoteEvent(
     try {
       const s = useStore.getState();
       const remote = data.events as PlanEvent[];
-      const merged = unionPlanEvents(s.planEvents, remote);
+      const merged = unionPlanEvents(s.planEvents, remote), folded = foldPlanEvents(merged);
       const idKey = (evs: PlanEvent[]) => JSON.stringify(evs.map((e) => e.id).sort());   // unionPlanEvents already (ts,id)-sorts; sort ids for a stable set-compare
-      if (idKey(merged) !== idKey(s.planEvents)) {
-        const rosterBefore = (s.viewers ?? []).map((v) => v.pubkeyHex);
-        useStore.getState().setPlanEvents(merged);                     // log first
-        useStore.getState().applyPlanFold(foldPlanEvents(merged));     // then derived scalars (raw — no event, no dirty)
-        // A3-3 — a viewer the fold dropped (removed on another device) is revoked from here too: a tombstone sent again
-        // is harmless, and it replaces any snapshot this device fed that viewer before the removal reached it.
-        const rosterAfter = new Set((useStore.getState().viewers ?? []).map((v) => v.pubkeyHex));
-        for (const hex of rosterBefore) if (!rosterAfter.has(hex)) useStore.getState().queueViewerRevocation(hex);
-      }
+      // …or where this device's sharing list isn't what its log gives: a build from before `removedViewers` had folded it (BL74, call 3)
+      const listAside = (['viewers', 'removedViewers'] as const).some((f) => f in folded && JSON.stringify(folded[f]) !== JSON.stringify(s[f]));
+      if (idKey(merged) !== idKey(s.planEvents) || listAside) takeLog(merged, folded);
+      if (remoteTs > Math.max(s.lastPlanEventsSyncAt ?? 0, ownLatestAt(PLAN_EVENTS_DTAG))) tellAgain();   // another device's, later than all seen or sent: it took the place of what was sent there
       // The NEWEST copy seen — Settings' row, and the next plan publish's floor (A3-6). A max, as the journal's seenAt is
       // (5d, m2): an older copy is applied too (the live sub takes any event of the last minute in arrival order, and a
       // pull takes what the relays that answered hold), and must not pull the floor back under a copy already seen.
       useStore.getState().setLastPlanEventsSyncAt(Math.max(remoteTs, useStore.getState().lastPlanEventsSyncAt ?? 0));
       useStore.getState().setPlanLoaded(true);                        // 5c — this device now holds the plan
+      taken.add(event.id);
+      relaysHold(remote, remoteTs);
       recordPlanPull({ status: 'applied', at: Date.now(), plainBytes });
       // Relay behind → repair (mirrors the records pattern). 5c: also when the relays' copy is past NIP-44's padding step —
       // only a build before 5a/5b sends one, and a signer that caps NIP-44 at 65,535 B, or a relay at 64 KiB, can't take
@@ -143,67 +164,150 @@ export async function applyRemoteEvent(
 
 /** The result of one owner pull.
  *  `ok`        — true if no decrypt failure occurred (parse failures are data-level skips, not signer failures).
- *  `planFound` — R2b-2: did ANY owner plan event exist on the relays? Deliberately INDEPENDENT of `ok`. */
+ *  `planFound` — R2b-2: did ANY owner plan event exist on the relays? Deliberately INDEPENDENT of `ok`.
+ *  `plan`      — Sharing (BL74, call 3): what it made of the relays' plan, and to whom alone this device's may go (pullGate). */
 export interface FetchAndSyncResult {
   ok: boolean;
   planFound: boolean;
+  plan: PlanLook;
 }
+
+/** Sharing (BL74, call 3) — what a relay is given to answer when it is asked again, against the pool's own 4.4 s (3 s to connect). */
+const LONGER_MS = 12_000;
+
+/** What the relays said when asked (of the plan: `copies`, `silent`), and when. */
+type Shown = Asked & { at: number };
+/** Have enough of them answered to know that the newest plan they show is the last one sent? "Sent" is two relays' yes (publish.ts, the quorum), so
+ *  of three any two hold it between them, and one alone may be the one that missed it. (Of more, two answers are likely to: all are not waited for.) */
+const enough = (asked: Asked, relays: string[]): boolean => relays.length - asked.silent.length >= Math.min(2, relays.length - 1);
+/** Is this device's plan owed to some of them still, sent to the others as it stands? Then those are worth the wait. */
+const stillOwed = (): boolean => { const s = useStore.getState(); return s.planDirty && toldThis(s.planEvents); };
+/** Sharing (BL74, call 3) — a question to the relays, the plan in it. No plan shown and some have not said that they hold none, or too few have
+ *  answered: they are asked once more, and given longer (on a slow line the journal's list is in before the plan is; a phone that has just woken
+ *  is slow to connect). All of them: what one said the first time is old by then. */
+async function askForPlan(pubkey: string, relays: string[], dTags: string[], soon?: string[]): Promise<Shown> {
+  const question = { kinds: [30078], authors: [pubkey], '#d': dTags };
+  let asked = await askRelays(relays, question, PLAN_EVENTS_DTAG, undefined, soon);
+  if (asked.reached && asked.silent.length && (!asked.copies.length || !enough(asked, relays) || stillOwed())) asked = await askRelays(relays, question, PLAN_EVENTS_DTAG, LONGER_MS);
+  return { ...asked, at: Date.now() };
+}
+
+const isTaken = (copy: RemoteEvent): boolean => copy.id !== undefined && (taken.has(copy.id) || copy.id === ownLatestEventId(PLAN_EVENTS_DTAG));
+
+/**
+ * Sharing (BL74, call 3) — the relays' plan, every copy of it: the newest by the single apply path, then the others. A relay that did not
+ * answer when the plan last went out was left as it was, and can hold what no other does, under an older date (a phone restored from
+ * its backup beside it, say). What such a copy says that this device's log doesn't is taken in, and the log, ahead of them all now, is
+ * sent. What the log's own tidy-up would drop again is no news: a relay that takes nothing any more keeps its old copy for good.
+ * One that doesn't open is passed over only where it is the copy's fault: the signer has just opened another, and so it was the time before.
+ * `again` — a look: a newest copy already taken in has nothing to add. → `ok`: false where a copy did not open; `saw`: pullGate.PlanSeen.
+ */
+async function takePlan(signer: NostrSigner, pubkey: string, [newest, ...older]: RemoteEvent[], opTimeoutMs: number, again: boolean): Promise<{ ok: boolean; saw: PlanSeen }> {
+  let ok = true, saw: PlanSeen = 'read', opens = false;
+  if (!(again && isTaken(newest))) {
+    const unopened = shutCopy(newest);
+    ok = opens = await applyRemoteEvent(signer, pubkey, newest, opTimeoutMs);
+    if (!ok) shut.add(newest.id);
+    if (!ok && !unopened) return { ok, saw: undefined };
+    if (!ok || getPlanPull().status !== 'applied') {   // that one may be written over: it is no plan, or no newer than one seen here. The others not before they are read
+      saw = 'none';
+      if (!useStore.getState().planLoaded) return { ok, saw };   // (a device without its plan writes nothing)
+    }
+  }
+  for (const copy of older) {
+    if (isTaken(copy)) continue;
+    const data = await decryptJson(signer, pubkey, copy, opTimeoutMs);
+    if (data !== DECRYPT_FAILED) opens = true;
+    else if (!opens || !shut.has(copy.id)) { if (opens) shut.add(copy.id); return { ok: false, saw: undefined }; }
+    taken.add(copy.id);
+    try {
+      const log = useStore.getState().planEvents, had = new Set(log.map((e) => e.id)), theirs = (data as { events: PlanEvent[] }).events;
+      relaysHold(theirs, copy.created_at);
+      const news = compactPlanEvents(unionPlanEvents(log, theirs), Date.now()).filter((e) => !had.has(e.id));
+      if (!news.length) continue;
+      takeLog(unionPlanEvents(log, news));
+      useStore.getState().setPlanDirty(true);
+    } catch (e) { nostrLog('warn', 'an older copy of the plan is unreadable (skipped)', { error: errorName(e) }); }
+  }
+  return { ok, saw };
+}
+
+/** What a pull, or a look, makes of it for the gate (pullGate.PlanLook). Every relay says it holds none: read, there is nothing there to write
+ *  over. Some say nothing: this device's plan goes to those that answered, and never over what the silent ones may hold; the next pull finds it
+ *  there. (A relay that never answers must not keep the plan off the others; one that never keeps the plan must not speak for them.) */
+function lookOf(asked: Shown, relays: string[], shown: { saw: PlanSeen } | null): PlanLook {
+  const saw = shown ? (enough(asked, relays) ? shown.saw : undefined) : asked.silent.length ? undefined : 'read';
+  return { saw, to: asked.silent.length && (!shown || shown.saw) ? relays.filter((r) => !asked.silent.includes(r)) : undefined, of: relays, at: asked.at };
+}
+
+/** Sharing (BL74, call 3) — the look before a send (pullGate.lookFirst): the plan alone, and nothing opened where nothing is new. */
+setLook(async () => {
+  const landed = pullStarts();
+  const { nostrSigner: signer, nostrPubkey: pubkey, nostrRelays, nostrSigningMethod, planEvents: before } = useStore.getState();
+  try {
+    if (!signer || !pubkey) return;
+    const relays = nostrRelays.length ? nostrRelays : FALLBACK_RELAYS;
+    const asked = await askForPlan(pubkey, relays, [PLAN_EVENTS_DTAG], stillOwed() ? undefined : answeredLast(relays));
+    landed(lookOf(asked, relays, asked.copies.length ? await takePlan(signer, pubkey, asked.copies, signerOpTimeout(nostrSigningMethod), true) : null));
+  } finally { landed(); }
+  if (useStore.getState().planEvents !== before) scheduleJournalPull();   // another device has been at work, and the live connection did not say so: its journal too
+});
 
 export async function fetchAndSync(
   signer: NostrSigner,
   pubkey: string,
   relays: string[] = FALLBACK_RELAYS,
 ): Promise<FetchAndSyncResult> {
-  const pool = new SimplePool();
+  const asked = await askForPlan(pubkey, relays, [RECORDS_DTAG, JOURNAL_MANIFEST_DTAG, PLAN_EVENTS_DTAG, PREFS_DTAG]);   // 5b: + the journal's manifest
+  // 5c — did any relay answer? One that couldn't be reached, that refused the question or whose time ran out has said nothing.
+  // Nothing back from such relays is 'unreachable', not 'none' — and even a 'none' only waits for the owner to say the key is
+  // new: a relay can answer and still not hold (or show) the plan.
+  const answered = relays.some((r) => !asked.silent.includes(r));
 
-  const events = await pool.querySync(relays, {
-    kinds:   [30078],
-    authors: [pubkey],
-    '#d':    [RECORDS_DTAG, JOURNAL_MANIFEST_DTAG, PLAN_EVENTS_DTAG, PREFS_DTAG],   // 5b: + the journal's manifest
-  });
-  // 5c — did any relay answer? A relay that failed to connect is dropped from the pool's map, so a connected entry is
-  // one the query reached. Nothing back from relays that couldn't be reached is 'unreachable', not 'none' — and even a
-  // 'none' only waits for the owner to say the key is new: a relay can answer and still not hold (or show) the plan.
-  const answered = [...pool.listConnectionStatus().values()].some(Boolean);
-
-  pool.close(relays);
-
-  const latest = latestByDTag(events);
+  const latest = latestByDTag(asked.events);
   const opTimeoutMs = signerOpTimeout(useStore.getState().nostrSigningMethod);
 
   let decryptFailed = false;
+  let shown: { ok: boolean; saw: PlanSeen } | null = asked.copies.length ? { ok: false, saw: shutCopy(asked.copies[0]) } : null;
   let planAttempted = false;
   for (const [dTag, event] of latest) {
     if (dTag === RECORDS_DTAG || dTag === JOURNAL_MANIFEST_DTAG) continue;   // 5b — the journal is read below, as one unit
-    if (dTag === PLAN_EVENTS_DTAG) planAttempted = true;
-    const ok = await applyRemoteEvent(signer, pubkey, event, opTimeoutMs);
+    let ok: boolean;
+    if (dTag === PLAN_EVENTS_DTAG) {
+      planAttempted = true;
+      shown = await takePlan(signer, pubkey, asked.copies, opTimeoutMs, false);
+      ok = shown.ok;
+    } else ok = await applyRemoteEvent(signer, pubkey, event, opTimeoutMs);
     if (!ok) { decryptFailed = true; break; }   // rest would fail identically
   }
+  const plan = lookOf(asked, relays, shown);
   // 5c — settle the plan's status for this pull (applyRemoteEvent recorded it when it reached the plan). No plan event:
-  //  - no relay answered → unknown ('unreachable');
+  //  - no relay answered (none reached; or it refused the question, or was too slow) → unknown ('unreachable');
   //  - a journal came back without a plan (its plan lives elsewhere, or only on an old device) → 'absent': the journal is
   //    what a seed plan would damage, so this device keeps waiting;
-  //  - nothing of this key's at all → 'none'. A new key looks like that, and so do relays that return nothing for a key
-  //    that has a plan (slow, refusing the query, or not the ones that hold it) — so the device doesn't decide: its owner
-  //    does ("Start a new plan", usePlanLoad.startNewPlanHere). Until then it keeps waiting.
-  if (!latest.has(PLAN_EVENTS_DTAG)) {
+  //  - nothing of this key's at all → 'none'. A new key looks like that, and so do relays that answer for a key that has a
+  //    plan and are not the ones that hold it — so the device doesn't decide: its owner does ("Start a new plan",
+  //    usePlanLoad.startNewPlanHere). Until then it keeps waiting.
+  if (!shown) {
     if (!answered) {
       recordPlanPull({ status: 'unreachable', at: Date.now() });
     } else if (latest.has(RECORDS_DTAG) || latest.has(JOURNAL_MANIFEST_DTAG)) {
       recordPlanPull({ status: 'unreadable', at: Date.now(), reason: 'absent' });
       // A device that holds the plan puts it back (the relays dropped it, or never had it) — even an empty log, the plan
-      // of a key whose owner never changed a setting — and syncNow's publish sends it after this pull. The plan log
+      // of a key whose owner never changed a setting — and syncNow's publish sends it after this pull, or the next. The plan log
       // unions, so a stale copy can't cost a newer device anything.
       const s = useStore.getState();
       if (s.planLoaded) s.setPlanDirty(true);
     } else {
       recordPlanPull({ status: 'none', at: Date.now() });
+      const s = useStore.getState();
+      if (plan.to && s.lastPlanEventsSyncAt === null && s.planLoaded) s.setPlanDirty(true);   // a new key's plan is sent, though nothing was set yet: else no pull would ever read one
     }
   } else if (!planAttempted) {
     recordPlanPull({ status: 'unreadable', at: Date.now(), reason: 'not-reached' });   // a decrypt failure stopped the loop first
   }
   if (!decryptFailed) {
-    const journal = await pullJournal(signer, pubkey, relays, { v1: latest.get(RECORDS_DTAG), manifest: latest.get(JOURNAL_MANIFEST_DTAG) }, opTimeoutMs);
+    const journal = await pullJournal(signer, pubkey, relays, { v1: latest.get(RECORDS_DTAG), manifest: latest.get(JOURNAL_MANIFEST_DTAG), some: asked.silent.length > 0 }, opTimeoutMs);
     if (!journal.ok) decryptFailed = true;
   }
   // reconnect-flag management lives in syncNow (sole caller).
@@ -215,12 +319,14 @@ export async function fetchAndSync(
   return {
     ok: !decryptFailed,
     planFound: latest.size > 0,
+    plan,
   };
 }
 
 // ── 5b — the journal pull ──
 
 const DECRYPT_FAILED = Symbol('decrypt failed');
+const SENT_STANDS_MS = 10 * 60_000;
 
 /** Decrypt + parse one event: its JSON, undefined when it doesn't parse (a data-level skip), or DECRYPT_FAILED. */
 async function decryptJson(signer: NostrSigner, pubkey: string, event: RemoteEvent, opTimeoutMs: number): Promise<unknown> {
@@ -283,7 +389,7 @@ export function pullJournal(
   signer: NostrSigner,
   pubkey: string,
   relays: string[],
-  found: { v1?: RemoteEvent; manifest?: RemoteEvent },
+  found: { v1?: RemoteEvent; manifest?: RemoteEvent; some?: boolean },   // `some` — of the relays alone: another did not answer
   opTimeoutMs: number,
 ): Promise<{ ok: boolean }> {
   return inJournalLane(async () => {
@@ -370,7 +476,9 @@ export function pullJournal(
     };
     if (missing.length) nostrLog('warn', `journal: ${missing.length} listed page(s) not on the relays: ${missing.join(', ')}`);
 
-    if (await journalBehind(merged, mergedBuilt, known, !!manifest, v1)) {
+    // …but not the very journal that was sent minutes ago and taken, where a relay did not answer: the one that does may keep an old one for good.
+    const justSent = found.some && known.sent !== null && Math.abs(Date.now() - known.sent.at) < SENT_STANDS_MS && known.sent.h === await fingerprint(normRecords(merged));
+    if (!justSent && await journalBehind(merged, mergedBuilt, known, !!manifest, v1)) {
       useStore.getState().setRecordsDirty(true);   // the relays lack something this device holds → publish needed
       void publishRecordsNowImmediate();           // repair NOW, queued behind this pull (a success clears recordsDirty; the next pull finds nothing behind, so no loop)
     }

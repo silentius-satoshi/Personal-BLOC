@@ -1,248 +1,271 @@
-.section {
+/* Settings › Sharing — one thing at a time, on the page's own black: the people, the form, or the token. The app's tokens throughout;
+   16 px inputs (an iPhone zooms the page into anything smaller) and 44 px touch targets. */
+.page {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
+  width: 100%;
+  max-width: 480px;   /* a computer: the width of a phone's page, not of the window */
 }
 
-.groupTitle {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  letter-spacing: 0.02em;
-}
-
-.desc {
-  font-size: 11px;
-  color: var(--text-faint);
+.title {
   margin: 0;
-  line-height: 1.5;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  scroll-margin: 72px 0 16px;   /* clear of a computer's top bar */
 }
 
-/* npub card + share code */
-.npubRow {
+.lead {
+  margin: 0 0 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* What a change came to: clear of the notice that can hold the bottom corner. */
+.note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--amber);
+  scroll-margin: 72px 0;
+}
+
+/* A person — Settings' own row, and what opens under it. */
+.person {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.personRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--surface-2, #151b25);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-}
-
-.npub {
-  font-family: var(--mono, monospace);
-  font-size: 12px;
-  color: var(--text-secondary);
-  flex: 1;
-  min-width: 0;
-  word-break: break-all;
-}
-
-.actionBtn {
+  gap: 14px;
+  width: 100%;
+  padding: 14px 16px;
   background: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-secondary);
+  border: none;
+  border-radius: 16px;
+  color: inherit;
   cursor: pointer;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 4px 10px;
   font-family: inherit;
-  flex-shrink: 0;
-  transition: background 0.12s;
+  text-align: left;
 }
-.actionBtn:hover { background: var(--bg-hover); }
 
-/* Grant card (list-ready) */
-.grantCard {
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--orange) 16%, transparent);
+  color: var(--orange);
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.personBody {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 12px;
-  background: var(--surface-2, #151b25);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
-.grantHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.grantDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 6px var(--green);
-  flex-shrink: 0;
-}
-
-.grantName {
-  font-size: 13px;
-  color: var(--text-primary);
-  font-weight: 500;
   flex: 1;
+  gap: 2px;
   min-width: 0;
 }
 
-.grantNpub {
-  font-family: var(--mono, monospace);
-  font-size: 11px;
-  font-weight: 400;
-  color: var(--text-ghost);
-}
-
-.grantActive {
-  font-size: 10px;
+.personName {
+  overflow: hidden;
+  font-size: 15px;
   font-weight: 600;
-  color: var(--green);
-  letter-spacing: 0.04em;
-  flex-shrink: 0;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* Privacy toggle row */
-.toggleRow {
+.personSees {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.chevron,
+.chevronOpen {
+  flex-shrink: 0;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--text-muted);
+  transition: transform var(--motion-fast) var(--ease-standard);
+}
+.chevronOpen { transform: rotate(90deg); }
+
+.personMore {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding-top: 10px;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 16px;
+  padding: 14px 0 16px;
   border-top: 1px solid var(--border);
 }
 
-.toggleLabel {
+.switchRow {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1;
-  min-width: 0;
+  align-items: center;
+  gap: 4px;
 }
+.switchRow > label { padding: 13px 0 13px 12px; }   /* the switch, as easy to hit as a button */
 
-.toggleTitle {
-  font-size: 13px;
+.switchTitle {
+  font-size: 14px;
   color: var(--text-primary);
 }
 
-.toggleHint {
-  font-size: 10px;
-  color: var(--text-faint);
-  line-height: 1.4;
-}
-
-/* Revoke + confirm */
-.revokeBtn {
-  align-self: flex-start;
-  background: none;
-  border: 1px solid var(--red);
-  border-radius: 6px;
-  color: var(--red);
-  cursor: pointer;
-  font-size: 11px;
-  font-weight: 500;
-  padding: 4px 10px;
-  font-family: inherit;
-  transition: background 0.12s;
-}
-.revokeBtn:hover { background: rgba(232, 90, 79, 0.08); }
-
-.confirmRow {
+.actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 10px;
 }
 
-.confirmText {
-  font-size: 12px;
-  color: var(--text-secondary);
-  flex: 1;
+.ask {
+  flex: 1 1 100%;
   min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
 }
 
-/* Per-row action line (Rotate + Remove) + the add-block tier picker (Safe|Trusted). */
-.rowActions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+.quiet,
+.danger {
+  min-height: 44px;
+  padding: 0 18px;
+  background: none;
+  border: 1px solid var(--border-focus);
+  border-radius: 999px;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.danger { color: var(--red); }
+
+.code {
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  color: var(--text-faint);
 }
 
-/* Add-a-viewer form */
-.addBlock {
+/* The form */
+.field {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.label {
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .input {
   width: 100%;
+  min-height: 48px;
   box-sizing: border-box;
-  background: var(--bg-input);
+  padding: 0 14px;
+  background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   color: var(--text-primary);
   font-family: inherit;
-  font-size: 13px;
-  padding: 9px 11px;
+  font-size: 16px;
 }
 .input::placeholder { color: var(--text-faint); }
 .input:focus { outline: none; border-color: var(--orange); }
 
-.addBtn {
-  align-self: flex-start;
+/* The one thing to do next */
+.primary,
+.add {
+  min-height: 48px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+}
+.primary {
+  margin-top: 4px;
   background: var(--orange);
   border: none;
-  border-radius: 8px;
   color: var(--bg-base);
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 8px 18px;
-  font-family: inherit;
 }
-.addBtn:hover { filter: brightness(1.05); }
-
-.error {
-  font-size: 11px;
-  color: var(--amber);
-  margin: 0;
-  line-height: 1.5;
-}
-
-/* Generate-viewer-key block (local signer only) */
-.genBlock {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.genBtn {
-  align-self: flex-start;
+.add {
   background: none;
   border: 1px solid var(--orange);
-  border-radius: 6px;
   color: var(--orange);
+}
+
+.link {
+  align-self: center;
+  min-height: 44px;
+  padding: 0 16px;
+  background: none;
+  border: none;
+  color: var(--text-secondary);
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 6px 12px;
   font-family: inherit;
-  transition: background 0.12s;
-}
-.genBtn:hover:not(:disabled) { background: rgba(232, 131, 106, 0.10); }
-.genBtn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.pinRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.revealFoot {
+.primary:disabled,
+.add:disabled,
+.quiet:disabled,
+.danger:disabled,
+.link:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* The token and its passphrase, as Strike lists a loan's terms: the word left, the figure right. The token is locked, so it is shown
+   as it is — one line of it; a long press selects all of it. */
+.facts {
+  margin: 0;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+}
+
+.fact {
   display: flex;
-  align-items: center;
-  gap: 10px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 16px;
+  padding: 14px 0;
+  font-size: 14px;
+}
+.fact + .fact { border-top: 1px solid var(--border); }
+.fact dt { flex-shrink: 0; color: var(--text-muted); }
+.fact dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.fact .token {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: all;
+  -webkit-user-select: all;
 }

@@ -3,6 +3,7 @@
 // one field keeps only its last event, and the history beyond the latest per field is trimmed, oldest first, to a byte
 // budget. Pure, node-testable, no store/runtime dependency (types only).
 import type { PlanEvent } from './types';
+import { joinKeys } from './fold';
 
 const SUPERSEDED_TTL_MS = 90 * 24 * 60 * 60 * 1000;   // 90 days — mirror of mergeRecords TOMBSTONE_TTL_MS
 
@@ -32,7 +33,8 @@ const byteLen = (s: string): number => utf8.encode(s).length;
  * oldest first, until the payload `{"events":[…]}` fits PLAN_LOG_BUDGET_BYTES. Deterministic (ts, id) output.
  *
  * Merge-safety (§7): fold reads only the latest-per-field by (ts, id), and every rule here drops only superseded
- * events, so fold(compact(e, now)) ≡ fold(e). A stale device re-introducing a compacted-away event via union is
+ * events, so fold(compact(e, now)) ≡ fold(e). 5c: of `removedViewers`, which grows, fold reads every event, so one that says
+ * a key no later one does is never dropped, however old. A stale device re-introducing a compacted-away event via union is
  * harmless — fold still picks the true latest, and the next compaction sweeps it again. Idempotent: an event kept once
  * keeps its next event (trimming is oldest first), so a second pass changes nothing.
  * Bounded: the payload ≤ max(PLAN_LOG_BUDGET_BYTES, the latests alone) — one event per plan field is about 5 KB.
@@ -41,22 +43,29 @@ export function compactPlanEvents(events: PlanEvent[], now: number): PlanEvent[]
   const sorted = [...events].sort(byTsThenId);
   const nextTs: (number | undefined)[] = new Array(sorted.length);
   const following = new Map<string, number>();   // field → ts of the event after this one (walking backwards)
+  let later: string[] = [];                      // 5c — the removed keys the events after this one say
+  const adds = new Set<PlanEvent>();             // 5c — …and the events that say one more
   for (let i = sorted.length - 1; i >= 0; i--) {
-    nextTs[i] = following.get(sorted[i].field);
-    following.set(sorted[i].field, sorted[i].ts);
+    const e = sorted[i];
+    nextTs[i] = following.get(e.field);
+    following.set(e.field, e.ts);
+    if (e.field !== 'removedViewers') continue;
+    const together = joinKeys(later, e.value as string[]);
+    if (together.length > later.length) adds.add(e);
+    later = together;
   }
   const cutoff = now - SUPERSEDED_TTL_MS;
   const kept = sorted.filter((e, i) => {
     const next = nextTs[i];
-    if (next === undefined) return true;                              // the latest for its field — kept forever
+    if (next === undefined || adds.has(e)) return true;               // the latest for its field (or one that still adds, 5c) — kept forever
     return e.ts >= cutoff && next - e.ts > BURST_WINDOW_MS;           // history: under 90 days and not a burst's middle
   });
-  return trimToBudget(kept);
+  return trimToBudget(kept, adds);
 }
 
 // The history (superseded events) goes oldest first until the payload fits the budget. `total` is the payload's byte
 // length: the wrapper + '[' + the events joined by ',' + ']'.
-function trimToBudget(log: PlanEvent[]): PlanEvent[] {
+function trimToBudget(log: PlanEvent[], adds: ReadonlySet<PlanEvent>): PlanEvent[] {
   const sizes = log.map((e) => byteLen(JSON.stringify(e)));
   let total = PAYLOAD_WRAPPER_BYTES + 2 + sizes.reduce((sum, n) => sum + n, 0) + Math.max(0, log.length - 1);
   if (total <= PLAN_LOG_BUDGET_BYTES) return log;
@@ -64,7 +73,7 @@ function trimToBudget(log: PlanEvent[]): PlanEvent[] {
   log.forEach((e, i) => latest.set(e.field, i));
   const drop = new Set<number>();
   for (let i = 0; i < log.length && total > PLAN_LOG_BUDGET_BYTES; i++) {
-    if (latest.get(log[i].field) === i) continue;   // never the latest per field
+    if (latest.get(log[i].field) === i || adds.has(log[i])) continue;   // never the latest per field, nor one that still adds (5c)
     drop.add(i);
     total -= sizes[i] + 1;                          // the event and its comma
   }

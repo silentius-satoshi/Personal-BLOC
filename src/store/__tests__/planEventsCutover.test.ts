@@ -48,14 +48,9 @@ describe('4c emitter audit', () => {
     expect(bal!.ts).toBe(asof!.ts);
   });
 
-  it('roster add emits a whole-array viewers + nextViewerIndex pair (one ts) + increments the counter', () => {
-    useStore.getState().addViewerSlot({ pubkeyHex: 'aa', npub: 'npub1x', label: 'Viewer', tier: 'safe', keyVersion: 1 } as never);
-    const v = events().find((e) => e.field === 'viewers');
-    const n = events().find((e) => e.field === 'nextViewerIndex');
-    expect(v!.ts).toBe(n!.ts);
-    expect((v!.value as unknown[]).length).toBe(1);
-    expect(n!.value).toBe(1);
-    expect(useStore.getState().nextViewerIndex).toBe(1);
+  it('roster add emits the whole viewers array, and nothing else', () => {
+    useStore.getState().addViewerSlot({ index: 5, pubkeyHex: 'aa', npub: 'npub1x', label: 'Viewer', tier: 'safe', keyVersion: 1 });
+    expect(events().map((e) => [e.field, (e.value as unknown[]).length])).toEqual([['viewers', 1]]);
   });
 
   it('plain setNostrRelays does NOT emit (boot/discovery stays silent)', () => {
@@ -157,7 +152,7 @@ describe('4e — the retired guard class\'s guarantees, on the plan channel', ()
   });
 
   it('ROSTER — removing the last viewer is an explicit empty roster event (§6), and a peer folding it ends empty', () => {
-    useStore.getState().addViewerSlot({ pubkeyHex: 'aa', npub: 'npub1x', label: 'Viewer', tier: 'safe', keyVersion: 1 } as never);
+    useStore.getState().addViewerSlot({ index: 0, pubkeyHex: 'aa', npub: 'npub1x', label: 'Viewer', tier: 'safe', keyVersion: 1 });
     useStore.getState().removeViewerSlot(0);
     const latest = foldPlanEvents(events()) as Record<string, unknown>;
     expect(latest.viewers, 'ROSTER empty is an event').toEqual([]);

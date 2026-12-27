@@ -438,7 +438,7 @@ replaced journal too (measured 2026-12-13; `restoreSync.test.ts`'s ONE DEVICE an
 - **`src/store/settingsFields.ts` (NEW, zero-import):** `SETTINGS_FIELDS` lifted out of
   `hydrateSettings`' closure (single source; 4e retired `hydrateSettings` — its two successors whitelist subsets:
   `hydratePrefs` PREFS_FIELDS, `applyViewerSettings` `VIEWER_SETTINGS_FIELDS`). Two derived subsets:
-  **`VALIDATE_WHITELIST`** = `SETTINGS_FIELDS − {viewers, nextViewerIndex, nostrRelays}` (a file key
+  **`VALIDATE_WHITELIST`** = `SETTINGS_FIELDS − {viewers, nextViewerIndex, removedViewers, nostrRelays}` (a file key
   outside it → reject as tampered/foreign — the transport fields must never be restored), and
   **`APPLY_FIELDS`** = that `− backupVerifiedAt`.
   **Phase 4b partition** (for the event-sourced plan core): **`PREFS_FIELDS`** = `[tabOrder, hiddenTabs,
@@ -481,22 +481,18 @@ replaced journal too (measured 2026-12-13; `restoreSync.test.ts`'s ONE DEVICE an
   plan replaced it with its own log, which holds no sharing roster (a backup never carries `viewers`,
   `nextViewerIndex` or `nostrRelays`): the roster was gone from the relays and the next viewer added got slot 0's key
   again (Claude Code's C1, in four starts; `restoreSync.test.ts`'s FIRST PULL EMPTY and NEW DEVICE, `restoreMerge.test.ts`'s
-  FIRST PULL). A device with no key never opens the gate and publishes nothing, as before. ⚠ WHAT IT LEAVES, each
-  fenced here (`lib/nostr/**`) and for the sharing piece (5c): (i) the gate opens again after ONE pull, whatever that
+  FIRST PULL). A device with no key never opens the gate and publishes nothing, as before. ⚠ WHAT IT LEAVES: (i) the gate opens again after ONE pull, whatever that
   pull found (`syncNow` sets it "regardless of pullOk") — if that pull, too, returns nothing while the relays do hold
-  the plan, the restored plan goes out and replaces it, as "Start a new plan" would, and the journal's manifest is
+  the plan, and none was ever seen here, the restored plan goes out and replaces it, as "Start a new plan" would (a relay that
+  refuses the question or runs out of time has not said it holds none: it is asked once more, and is not written to while it stays
+  silent; what it held is merged in once it answers: the sharing piece), and the journal's manifest is
   rebuilt from an empty listing, so a page the relays hold drops out of the list for new devices until a device
-  holding its entries syncs (the same on `main`: Claude Code's run of v1.2); (ii) before the session's journal pull
-  the journal still goes out as `records:v1` (a merging reader loses nothing from it) and that branch fans out with
-  this device's roster (`syncEngine.ts:116`) — one transient feed; (iii) THE SHARING WINDOW: a signed-in device whose
-  first pull found nothing, and that then restores, holds the plan (`planLoaded`) and no sharing list (a backup
-  carries none) until its next pull — its sharing list shows empty and can be edited, and an Add there takes slot 0:
-  it feeds that slot's viewer at once with the new viewer's tier (a "safe" viewer is sent the trusted snapshot), and
-  at the next sync the relays' list becomes that one viewer and the next slot steps back, so a later Add hands out a
-  removed viewer's slot again (measured by Claude Code with invented roster objects; no key derived). Older than this
-  piece in its class ("Start a new plan" after an empty pull opens the same window; on `main` the restore replaced the
-  relays' list outright). The sharing piece's: Sharing's edits wait for the first pull, and `nextViewerIndex` folds as
-  a maximum; (e) `restoreUndo` — the Undo's record — where `planRestore` says one is left (`counts.undoable`: the device
+  holding its entries syncs (the same on `main`: Claude Code's run of v1.2). Two more it left were the sharing piece's, and are
+  settled (BL74, call 3; nostr.md § Sync Architecture): the journal's publish before the session's pull fed this device's roster
+  as it last knew it — no viewer is fed but on a list a pull has read now; and THE SHARING WINDOW — a signed-in device whose first pull found
+  nothing, and that then restores, shows an empty sharing list, and an Add there took slot 0, another viewer's key — a change
+  reads the relays first now, and a new viewer's number is random (BL86), so no one gets another's key. What stays: relays that
+  answer and don't hold the old list look like a new key's; (e) `restoreUndo` — the Undo's record — where `planRestore` says one is left (`counts.undoable`: the device
   was in use and a setting changed), else null (an earlier record is replaced). ⚠ Never on a signed-in device that had
   not loaded its plan (`planMissing`), journal or not: its settings may be the seeds, and an Undo would write them
   forward (5c). A device with no key gets one (it is in use by its journal — `restoreMerge.test.ts`'s NO KEY). The

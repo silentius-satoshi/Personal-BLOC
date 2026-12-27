@@ -149,7 +149,8 @@ function mulberry32(seed: number) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const SWEEP_FIELDS = ['income', 'expenses', 'blocApr', 'creditLine', 'cbLoanBalance', 'viewers', 'nextViewerIndex'];
+const SWEEP_FIELDS = ['income', 'expenses', 'blocApr', 'creditLine', 'cbLoanBalance', 'viewers', 'nextViewerIndex', 'removedViewers'];
+const KEYS = Array.from({ length: 12 }, (_, i) => i.toString(16).repeat(64));   // viewers' keys, invented
 
 // `sessions` edit sessions over the last `spanDays`; a session is one edit, a few, or a drag (`dragShare` of them).
 function randomLog(rng: () => number, sessions: number, spanDays: number, dragShare: number): PlanEvent[] {
@@ -162,7 +163,8 @@ function randomLog(rng: () => number, sessions: number, spanDays: number, dragSh
     const n = kind < dragShare ? 20 + Math.floor(rng() * 160) : kind < dragShare + 0.3 ? 2 + Math.floor(rng() * 8) : 1;
     for (let i = 0; i < n; i++) {
       const value = field === 'viewers'
-        ? Array.from({ length: 1 + Math.floor(rng() * 4) }, (_, k) => ({ index: k, label: `v${k}`, pubkey: 'a'.repeat(64) }))
+        ? Array.from({ length: 1 + Math.floor(rng() * 4) }, (_, k) => ({ index: k, label: `v${k}`, pubkeyHex: KEYS[Math.floor(rng() * KEYS.length)] }))
+        : field === 'removedViewers' ? KEYS.filter(() => rng() < 0.15)
         : Math.round(rng() * 100_000);
       log.push(ev(field, ts, value, device));
       if (field === 'cbLoanBalance') log.push(ev('cbLoanBalanceAsOf', ts, '2026-10-01', device));   // the AsOf pair, same ts
@@ -176,16 +178,21 @@ function randomLog(rng: () => number, sessions: number, spanDays: number, dragSh
 const byTsId = (a: PlanEvent, b: PlanEvent) => (a.ts - b.ts) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // An independent oracle for the two rules BEFORE the budget: keep the latest per field, and a superseded event only if
-// it is under 90 days old and its field's next event is more than the window later.
+// it is under 90 days old and its field's next event is more than the window later. Of the removed keys, which only grow
+// (sharing), one is kept as the latest are while it says a key no later one does.
 function oracle(log: PlanEvent[]) {
   const sorted = [...log].sort(byTsId);
   const next = new Map<string, number>();
   const kept: PlanEvent[] = [];
   const latests = new Set<string>();
-  let burst = false, aged = false, tie = false;
+  let burst = false, aged = false, tie = false, grew = false;
+  const later: PlanEvent[] = [];
   for (let i = sorted.length - 1; i >= 0; i--) {
     const e = sorted[i], n = next.get(e.field);
-    if (n === undefined) { kept.push(e); latests.add(e.id); }
+    const after = later.filter((x) => x.field === e.field);
+    const adds = e.field === 'removedViewers' && (e.value as string[]).some((key) => after.every((x) => !(x.value as string[]).includes(key)));
+    later.push(e);
+    if (n === undefined || adds) { kept.push(e); latests.add(e.id); if (n !== undefined) grew = true; }
     else {
       if (n - e.ts <= W) burst = true;
       if (n === e.ts) tie = true;
@@ -194,13 +201,13 @@ function oracle(log: PlanEvent[]) {
     }
     next.set(e.field, e.ts);
   }
-  return { kept: kept.reverse(), latests, burst, aged, tie };
+  return { kept: kept.reverse(), latests, burst, aged, tie, grew };
 }
 
 describe('5a — the sweeps (seeded)', () => {
   it('⭐ FOLD-SAFE — 1,500 random logs: the fold never changes, every latest stays, only the rules drop, the trim is oldest first, a second pass changes nothing', () => {
     const rng = mulberry32(0x5a5a);
-    let burstLogs = 0, agedLogs = 0, tieLogs = 0, trimmedLogs = 0;
+    let burstLogs = 0, agedLogs = 0, tieLogs = 0, trimmedLogs = 0, grewLogs = 0;
     for (let k = 0; k < 1500; k++) {
       const big = k % 10 === 0;
       const log = big ? randomLog(rng, 700 + Math.floor(rng() * 400), 60, 0.02) : randomLog(rng, 1 + Math.floor(rng() * 40), 200, 0.3);
@@ -229,11 +236,13 @@ describe('5a — the sweeps (seeded)', () => {
       if (o.burst) burstLogs++;
       if (o.aged) agedLogs++;
       if (o.tie) tieLogs++;
+      if (o.grew) grewLogs++;
     }
     // non-vacuous: every rule fires somewhere in the sweep
     expect(burstLogs, 'FOLD-SAFE non-vacuous: bursts').toBeGreaterThan(500);
     expect(agedLogs, 'FOLD-SAFE non-vacuous: aged').toBeGreaterThan(300);
     expect(tieLogs, 'FOLD-SAFE non-vacuous: ties').toBeGreaterThan(50);
+    expect(grewLogs, 'FOLD-SAFE non-vacuous: an older one that still adds').toBeGreaterThan(300);
     expect(trimmedLogs, 'FOLD-SAFE non-vacuous: budget').toBeGreaterThan(100);
   }, 60_000);   // a heavy sweep: a few seconds alone, past vitest's 5 s default in a loaded full suite
 

@@ -229,8 +229,9 @@ async function parity(page: Page, browser: Browser, c: { loan: boolean; width: n
 /** BL50 — the roster's one viewer, by his tier, on the owner's device (the preview reads slot 0, as before). */
 const ROSTER = (tier: 'trusted' | 'safe') => `, viewers: [{ index: 0, pubkeyHex: '${'a'.repeat(64)}', npub: 'npub1example',
   label: 'Kitchen iPad', tier: '${tier}', keyVersion: 1 }], nextViewerIndex: 1`;
-/** The preview's label — over its home, and over the Almanac it opens (its CSS draws it in capitals). */
-const LABEL = (mode: 'Trusted' | 'Safe'): RegExp => new RegExp(`^PREVIEW · what your viewer sees — ${mode} mode$`, 'i');
+/** The preview's label — over its home, and over the Almanac it opens (its CSS draws it in capitals), in Sharing's words for the tier. */
+const SEES = { Trusted: 'Balances too', Safe: 'Loan health' } as const;
+const LABEL = (mode: keyof typeof SEES): RegExp => new RegExp(`^PREVIEW · what your viewer sees — ${SEES[mode]}$`, 'i');
 /** The viewer's bottom bar, his home's (the preview draws it too, BL50). */
 const homeBar = (page: Page) => page.locator('nav').filter({ hasText: 'Settings' }).last();
 
@@ -464,7 +465,7 @@ test.describe('trusted viewers in the Almanac — BL48', () => {
       const { useStore } = await import(/* @vite-ignore */ mod);
       useStore.getState().setViewerPreview(true);
     }, STORE_MOD);
-    await expect(page.getByText(/^PREVIEW · what your viewer sees — Trusted mode$/i), 'PREVIEW the banner').toBeVisible();
+    await expect(page.getByText(LABEL('Trusted')), 'PREVIEW the banner').toBeVisible();
     await expect(page.getByText(/Kitchen iPad/i), 'PREVIEW no roster name').toHaveCount(0);
   });
 });
@@ -482,10 +483,10 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     await page.waitForTimeout(300);
     await expect(page.getByText(LABEL('Trusted')), 'PREVIEW BAR a tap on it: still the preview').toBeVisible();
     expect((await state(page)).activeTab, 'PREVIEW BAR a tap on it: no Settings').not.toBe('settings');
-    await page.getByRole('button', { name: 'Safe', exact: true }).click();
+    await page.getByRole('button', { name: SEES.Safe, exact: true }).click();
     await expect(page.getByText(LABEL('Safe')), 'PREVIEW BAR Safe: the label').toBeVisible();
     await expect(homeBar(page).getByRole('button'), 'PREVIEW BAR Safe: Home · Settings').toHaveText(['Home', 'Settings']);
-    await page.getByRole('button', { name: 'Trusted', exact: true }).click();
+    await page.getByRole('button', { name: SEES.Trusted, exact: true }).click();
     await expect(homeBar(page).getByRole('button'), 'PREVIEW BAR Trusted again').toHaveText(['Home', 'Almanac', 'Settings']);
     await page.getByRole('button', { name: '✕ Exit preview' }).click();
     await expect(page.getByLabel('Almanac'), 'PREVIEW BAR Exit: the journal').toBeVisible();
@@ -577,7 +578,7 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     await startPreview(page, 'WAY BACK');
     await expect(page.getByText(LABEL('Safe')), 'WAY BACK premise: his viewer is safe').toBeVisible();
     await expect(homeBar(page).getByRole('button'), 'WAY BACK premise: no way in').toHaveText(['Home', 'Settings']);
-    await page.getByRole('button', { name: 'Trusted', exact: true }).click();
+    await page.getByRole('button', { name: SEES.Trusted, exact: true }).click();
     await openAlmanac(page, 'WAY BACK');
     await expect(page.getByRole('navigation', { name: 'Faces' }), 'WAY BACK the hub').toBeVisible();
     await expect(page.getByText(LABEL('Trusted')), 'WAY BACK the choice, over the Almanac').toBeVisible();
@@ -596,7 +597,7 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     await expect(backBtn, 'WAY BACK premise: back at the top').toBeInViewport();
     await backBtn.click();
     await expect(page.getByText(LABEL('Trusted')), 'WAY BACK "← Preview": the preview, the choice kept').toBeVisible();
-    await expect(page.getByText('previewing — actual: Safe'), 'WAY BACK the caption: his choice, not the roster').toBeVisible();
+    await expect(page.getByText('previewing', { exact: true }), 'WAY BACK the caption: his choice, not the roster').toBeVisible();
     // The swipe from the grid: its under-layer is the preview, and it lands there.
     await openAlmanac(page, 'WAY BACK the swipe');
     await expect(page.getByRole('navigation', { name: 'Faces' }), 'WAY BACK premise: the grid').toBeVisible();
@@ -628,7 +629,7 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
   test('SAFE PREVIEW — a safe preview has no way in: no "Almanac", and the Almanac tab opens the preview; a trusted preview whose viewer turns safe, its Almanac open, goes back to it', async ({ page }) => {
     await prepare(page, ownerState(true, true, ROSTER('trusted')));
     await startPreview(page, 'SAFE PREVIEW');
-    await page.getByRole('button', { name: 'Safe', exact: true }).click();
+    await page.getByRole('button', { name: SEES.Safe, exact: true }).click();
     await expect(homeBar(page).getByRole('button'), 'SAFE PREVIEW no way in').toHaveText(['Home', 'Settings']);
     await setTab(page, 'almanac', 'living');
     await expect(page.getByText(LABEL('Safe')), 'SAFE PREVIEW the Almanac tab opens the preview').toBeVisible();
@@ -713,7 +714,8 @@ test.describe('the owner\'s preview of his viewer — BL50', () => {
     const sharing = page.getByText('Sharing', { exact: true });
     await expect(sharing, 'PREVIEW AT TOP the Sharing row').toBeVisible();
     await sharing.click();
-    const button = page.getByRole('button', { name: '👁 Preview as viewer' });
+    await page.setViewportSize({ width: 320, height: 568 });   // three people run past a small phone's screen
+    const button = page.getByRole('button', { name: 'See what they see', exact: true });
     await expect(button, 'PREVIEW AT TOP the button').toBeVisible();
     await button.scrollIntoViewIfNeeded();
     expect(await scrolled(), 'PREVIEW AT TOP premise: Sharing scrolled down to its button').toBeGreaterThan(100);

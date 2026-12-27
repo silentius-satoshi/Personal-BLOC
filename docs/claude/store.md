@@ -143,9 +143,9 @@ raw. Both seed resets clear it (`clearViewerData`,
 `resetPlanToSeeds`). A trusted viewer's snapshot raw-sets it (`applyViewerSettings` — no event). No store version bump:
 `migrateState` defaults it `?? null`, and the persist merge fills it on a blob without the key. A backup from before build
 2 leaves the goal as it is (`applyPlanBackup` writes only the keys a file carries — the six's precedent); one from this
-build is refused by an older build. **The counts** (since BL15 — § BL15 below): 47 settings keys (`SETTINGS_FIELDS` =
-`buildSettingsPayload`'s), 42 plan-event fields + the 5 prefs, 108 persisted blob keys (109 with build 4's `fireInputs`, 110 with
-BL48's `viewerColdMovedByMonth`, 112 with Restore's `restoreUndo` and `restoreFollows`; one more once a device chooses venue colours), 42 trusted settings keys (47 − the 5 strips).
+build is refused by an older build. **The counts** (since BL15 — § BL15 below; +1 with the sharing piece's `removedViewers`): 48 settings keys (`SETTINGS_FIELDS` =
+`buildSettingsPayload`'s), 43 plan-event fields + the 5 prefs, 108 persisted blob keys (109 with build 4's `fireInputs`, 110 with
+BL48's `viewerColdMovedByMonth`, 112 with Restore's `restoreUndo` and `restoreFollows`, 113 with `removedViewers`, 114 with `viewerCopiesOwed` — the viewers' copies wait for a look that can see the list, device-local, never synced; one more once a device chooses venue colours), 42 trusted settings keys (48 − the 6 strips).
 - **Its one editor** is Settings → Your plan (`YourPlanSection`'s `GoalField`, owner-only under `!viewerMode`): "Your
   goal — net coins", saved when the field is left or Enter is pressed, never per keystroke (`parseGoalInput`: empty
   or a typed 0 clears; an amount above zero sets — a point or a comma for the decimal, since an iPhone's decimal keypad in a

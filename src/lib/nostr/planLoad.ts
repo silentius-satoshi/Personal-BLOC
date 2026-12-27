@@ -7,7 +7,7 @@
 // plan edit, no plan, journal or viewer publish — until it holds the plan. It holds the plan once it has applied the
 // relays' plan, once a backup is restored on it, once it minted the key (a new plan's origin), or once its owner chose
 // "Start a new plan" after a pull found no plan and no journal. The device never infers that on its own: relays that
-// return nothing — slow, refusing, or not the ones that hold the plan — look exactly like a new key. A device that isn't
+// say they hold nothing — not the ones that hold the plan, or they lost it — look exactly like a new key. A device that isn't
 // signed in, and a viewer, have only their own copy — neither waits.
 //
 // `planLoaded` is the persisted half (a store field; it lives and dies with the store, so a store wiped while the

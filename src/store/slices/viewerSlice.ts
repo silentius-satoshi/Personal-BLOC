@@ -3,22 +3,30 @@ import type { StoreState, StoreSet, StoreGet } from '../types';
 import { todayLocalISO } from '../../utils/format';
 import { CB_APR_SEED_PCT } from '../../simulation/runCoinbaseLoan';
 import { PLAN_POLICY_SEED } from '../../lib/planPolicy';
+import { joinKeys } from '../../lib/planEvents/fold';
+import type { PlanField } from '../../lib/planEvents/types';
 
 type ViewerSlice = Pick<StoreState,
-  | 'viewers' | 'nextViewerIndex' | 'pendingViewerRevocations' | 'viewerMode' | 'viewerWriterPubkey' | 'viewerSecretKey' | 'viewerDisplayName'
+  | 'viewers' | 'nextViewerIndex' | 'removedViewers' | 'pendingViewerRevocations' | 'viewerMode' | 'viewerWriterPubkey' | 'viewerSecretKey' | 'viewerDisplayName'
   | 'viewerKeyWrapped' | 'viewerKeyWrapMeta' | 'viewerUnlocked' | 'viewerDataLoaded' | 'viewerLastSyncAt'
-  | 'viewerSafeSnapshot' | 'viewerPreview' | 'storeUnlocked' | 'addViewerSlot' | 'updateViewerSlot' | 'removeViewerSlot'
+  | 'viewerSafeSnapshot' | 'viewerPreview' | 'storeUnlocked' | 'addViewerSlot' | 'updateViewerSlot' | 'removeViewerSlot' | 'setViewerSlots'
   | 'viewerStrikeDepositISO' | 'viewerColdMovedByMonth'
   | 'setViewerMode' | 'setViewerWriterPubkey' | 'setViewerSecretKey' | 'setViewerDisplayName' | 'setViewerKeyWrapped'
   | 'setViewerKeyWrapMeta' | 'setViewerUnlocked' | 'setViewerDataLoaded' | 'setViewerLastSyncAt' | 'setViewerSafeSnapshot'
-  | 'queueViewerRevocation' | 'clearViewerRevocation'
+  | 'queueViewerRevocation' | 'clearViewerRevocation' | 'viewerCopiesOwed' | 'setViewerCopiesOwed'
   | 'setViewerPreview' | 'setStoreUnlocked' | 'clearViewerData' | 'resetPlanToSeeds'
 >;
+
+/** 5c — what is never to be used again, beside the change that ends it: one emit, so the two can never fold apart. */
+const never = (removed: string[], ...ended: string[]): [PlanField, unknown] => ['removedViewers', joinKeys(removed, ended)];
 
 export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => ({
   viewers:            [],   // Multi-viewer roster (M1) — empty on fresh install; the owner adds viewers via Sharing
   nextViewerIndex:    0,
+  removedViewers:     [],   // 5c
   pendingViewerRevocations: [],
+  viewerCopiesOwed: false,
+  setViewerCopiesOwed: (v) => set({ viewerCopiesOwed: v }),
   viewerMode:          false,
   viewerWriterPubkey:  null,
   viewerSecretKey:     null,
@@ -34,21 +42,40 @@ export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => 
   viewerPreview:       false,
   storeUnlocked:       false,
   // Multi-viewer roster (M1) — a whole-array plan field (4c: op-events are the documented D2 multi-writer upgrade
-  // path, NOT built). SYNCS via the plan-events log; stripped from the viewer snapshot. addViewerSlot assigns
-  // index = nextViewerIndex then increments it (monotonic — an index is NEVER reused); both fields ride ONE emit
-  // (one shared ts) so viewers + nextViewerIndex can never fold apart.
-  addViewerSlot: (slot) => {
-    const { viewers, nextViewerIndex } = get();
-    get().emitPlanSets([['viewers', [...viewers, { ...slot, index: nextViewerIndex }]], ['nextViewerIndex', nextViewerIndex + 1]]);
-  },
+  // path, NOT built). SYNCS via the plan-events log; stripped from the viewer snapshot. A new viewer comes with the number their
+  // key was made with (sharingChange's newViewerNumber: random — nothing here counts any more). ⚠ The list is saved whole, and
+  // the last save wins: Settings › Sharing changes it only through lib/nostr/sharingChange, which reads the relays first (5c).
+  addViewerSlot: (slot) => get().emitPlanSets([['viewers', [...get().viewers, slot]]]),
+  // 5c — a key that ends (removed, or replaced by a new one) joins `removedViewers`, a viewer removed with their number too, and
+  // its tombstone is queued: the plan's publish sends it, after any copy already on its way to that viewer. Neither action does
+  // anything for a viewer that is no longer in the list (removed on another device). Nor is anything put over what another device has done
+  // to them since the tap (the phone can be put away before the change is made): an older key over a newer one, or a switch over one tapped later.
   updateViewerSlot: (index, patch) => {
-    const { viewers } = get();
-    get().emitPlanSets([['viewers', viewers.map((v) => (v.index === index ? { ...v, ...patch } : v))]]);
+    const { viewers, removedViewers } = get();
+    const old = viewers.find((v) => v.index === index);
+    if (!old || (patch.keyVersion ?? old.keyVersion) < old.keyVersion || (patch.tierAt ?? Infinity) <= (old.tierAt ?? 0)) return;
+    const rotated = patch.pubkeyHex !== undefined && patch.pubkeyHex !== old.pubkeyHex;
+    if (rotated) get().queueViewerRevocation(old.pubkeyHex);
+    const set_ = patch.tier && { tierAt: patch.tierAt ?? Math.max(Date.now(), (old.tierAt ?? 0) + 1) };   // when it was tapped (now, if not said)
+    get().emitPlanSets([
+      ['viewers', viewers.map((v) => (v.index === index ? { ...v, ...patch, ...set_ } : v))],
+      ...(rotated ? [never(removedViewers, old.pubkeyHex)] : []),
+    ]);
   },
-  removeViewerSlot: (index) => {
-    const { viewers } = get();
-    get().emitPlanSets([['viewers', viewers.filter((v) => v.index !== index)]]);   // index NOT reused (nextViewerIndex never regresses)
+  // `unsent` — a new viewer whose list could not be sent, taken back. The list is not saved again for it: the phone may have been put away
+  // while it was being sent, and saved hours later it would leave out whoever another device has added since. (The fold leaves them out: also
+  // where another device's list, which had not heard of them, has just come, and one that had puts them back a moment later.)
+  removeViewerSlot: (index, unsent = false) => {
+    const { viewers, removedViewers } = get();
+    const old = viewers.find((v) => v.index === index);
+    if (!old && !unsent) return;
+    if (old) get().queueViewerRevocation(old.pubkeyHex);
+    const left = viewers.filter((v) => v !== old), gone = never(removedViewers, ...(old ? [old.pubkeyHex] : []), `${index}`);
+    if (unsent) set({ viewers: left });
+    get().emitPlanSets(unsent ? [gone] : [['viewers', left], gone]);
   },
+  // The list as another device has just sent it, with what this one's own change made of it (sharingChange, which reads it back).
+  setViewerSlots: (viewers) => get().emitPlanSets([['viewers', viewers]]),
   queueViewerRevocation: (pubkeyHex) => set((s) => ({
     pendingViewerRevocations: s.pendingViewerRevocations.includes(pubkeyHex)
       ? s.pendingViewerRevocations
@@ -93,7 +120,7 @@ export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => 
     lastPlanEventsSyncAt: null, lastPrefsSyncAt: null,
     nostrReconnectNeeded: false,
     strikeUsdBalance: null, strikeBtcAvailable: null, strikeRate: null,
-    viewers: [], nextViewerIndex: 0,   // Multi-viewer roster (M1) — reset the owner-config roster to seed
+    viewers: [], nextViewerIndex: 0, removedViewers: [],   // Multi-viewer roster (M1) — reset the owner-config roster to seed
     viewerDataLoaded: false,
     viewerLastSyncAt: null,
     viewerSafeSnapshot: null,   // Viewer V2 — drop the C-safe snapshot too (data-remanence)

@@ -501,7 +501,7 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
                 correctly rather than misleadingly. Don't delete it as dead code. */}
             {!viewerMode && <SettingsRow icon="🔑" title="Identity & Security" subtitle="Nostr login, sync, recovery" onClick={() => setSettingsPage('identity')} styles={styles} alert={backupGated && nostrSigningMethod === 'local'} />}
             {!viewerMode && <SettingsRow icon="💾" title="Backup" subtitle="Download a copy of your plan" onClick={() => setSettingsPage('backup')} styles={styles} />}
-            {!viewerMode && <SettingsRow icon="👁" title="Sharing" subtitle="Give someone read-only viewer access" onClick={() => setSettingsPage('sharing')} styles={styles} />}
+            {!viewerMode && <SettingsRow icon="👥" title="Sharing" subtitle="Let someone you trust follow your plan" onClick={() => setSettingsPage('sharing')} styles={styles} />}
             {!viewerMode && <SettingsRow icon="⚡" title="Strike Strategy" subtitle="Budget, BLOC, collateral, start date, cold storage" onClick={() => setSettingsPage('strike')} styles={styles} />}
             {!viewerMode && <SettingsRow icon="🧭" title="Your plan" subtitle="Your goal, and the support policy's limits and zones" onClick={() => setSettingsPage('plan')} styles={styles} />}
             {!viewerMode && (
@@ -710,11 +710,9 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
       </div>
       )}
 
-      {settingsPage === 'sharing' && !viewerMode && (
-      <div className={styles.section}>
-        {backupGated ? <BackupGateInterstitial onBack={() => setSettingsPage('menu')} /> : <SharingPage />}
-      </div>
-      )}
+      {settingsPage === 'sharing' && !viewerMode && (backupGated
+        ? <div className={styles.section}><BackupGateInterstitial onBack={() => setSettingsPage('menu')} /></div>
+        : <SharingPage />)}
 
       {/* The plan of record (Run 1, D2) — the one place the owner edits the saved plan; owner-only, like every plan edit here. */}
       {settingsPage === 'plan' && !viewerMode && <YourPlanSection styles={styles} />}

@@ -6,7 +6,7 @@ vi.mock('nostr-tools/pool', () => ({
   SimplePool: vi.fn(function() { return { publish: vi.fn(() => []), close: vi.fn() }; }),
 }));
 
-import { awaitAckQuorum, isConnectionFailure } from '../publish';
+import { awaitAckQuorum, isConnectionFailure, relaysSaid } from '../publish';
 
 function deferred<T = void>() {
   let resolve!: (v: T) => void;
@@ -128,5 +128,14 @@ describe('connection-failure normalization → quorum', () => {
     expect(resolved).toBe(true);
     expect(outcomes.filter((o) => o.ok === true)).toHaveLength(2);   // '' and undefined are real acks
     expect(outcomes.filter((o) => o.ok === false)).toHaveLength(2);  // both connection-failures rejected
+  });
+});
+
+describe('relaysSaid — what the relays said of a send that failed', () => {
+  it('⭐ ONE WORD FOR ALL — a later copy on any one of them is the word, whatever the others said; else a refusal is; one out of reach, or too slow, has said nothing', () => {
+    // Mutations: the later copy the word only where all of them say so → red (the plan is sent again as it stands, or trouble is shown, where merging was called for); a dead line taken for a refusal → red
+    const said = (...words: string[]) => relaysSaid(new AggregateError(words.map((w) => new Error(w)), 'quorum unreachable')), GONE = 'connection failure: gone', SLOW = 'publish timed out';
+    expect([said('replaced: have newer event', 'blocked: not here'), said('blocked: not here', GONE, 'duplicate: a newer one is here'), said('rate-limited: slow down', GONE), said(GONE, SLOW), relaysSaid(new Error('publish timeout — quorum not reached'))], 'ONE WORD FOR ALL')
+      .toEqual(['newer', 'newer', 'no', null, null]);
   });
 });

@@ -147,15 +147,16 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
   `viewerPrivacyTrusted` boolean is GONE — the tier is now **per-viewer** (`ViewerSlot.tier: 'safe'|'trusted'`,
   default `'safe'`, part of the synced `viewers` roster). `buildViewerSnapshotPayload(s, tier)` branches on the
   explicit `tier` param (M2 — the fan-out passes each `slot.tier`; M1's `viewers[0]` read was removed). The roster is STRIPPED from the snapshot in BOTH
-  branches (safe has no settings; trusted's strip is now `viewers`/`nextViewerIndex`/`nostrRelays`) AND from the
+  branches (safe has no settings; trusted's strip is now `viewers`/`nextViewerIndex`/`removedViewers`/`nostrRelays`) AND from the
   **plan backup** (`exportPlan.ts`). (BL14, G2-A: the plan's goal, `planGoalNetBtc`, rides the trusted settings like the
   plan's six, the strip list unchanged; the safe branch never carries it — § BL14 below.) (BL15: the venue colours,
   `venueColors`, ride the trusted settings too — a conscious expose: a trusted viewer wears the owner's colours, through its
   own sink; undefined until the owner chooses, so they travel only then; the safe branch never carries them, and since BL48 a
   demoted or revoked viewer drops them with the figures. A viewer never
   edits them: its Settings is `ViewerSettings` — YOU, DEVICE, CONNECTION, ABOUT — with no Customization page, no Monthly
-  Mode, no colours, no tabs.) SharingPage's tier `<Toggle>` calls `updateViewerSlot(index,{tier})` +
-  `publishViewerSnapshotNow()` so a mode flip reaches the viewer at once.
+  Mode, no colours, no tabs.) SharingPage's tier `<Toggle>` calls `updateViewerSlot(index,{tier})` through `changeSharing`
+  (BL74, call 3: the relays read first, then the change, sent at once — nostr.md § Sync Architecture), so a mode flip reaches
+  the viewer at once.
 - **Viewer hydrate (`viewerSync.ts` — `applyViewerSnapshot` since BL48, after the `revoked` check):** `privacyMode==='safe'`
   → `setViewerSafeSnapshot({safety, thresholds, btcPriceAtSnapshot, hasCbLoan})` + `viewerDataLoaded` +
   `viewerLastSyncAt`, **NO applyViewerSettings/records/strike** (4e; was hydrateSettings) — and since BL48 `clearViewerData()`
@@ -182,8 +183,9 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
 - **Owner "Preview as viewer" (`viewerPreview`, transient/NEVER persisted — partialize-stripped, so the app
   can't boot into preview):** the trigger sets `viewerPreview`; AppShell's owner simple-mode branch (J) renders
   `<ViewerPreview/>` instead of the Dashboard/Daily/Monthly fork. **Owner IA — the trigger RELOCATED** from the
-  journal headers (the old 👁 button, now retired) into **Settings → Sharing (`SharingPage.tsx`, a "👁 Preview as
-  viewer" button)**; it does `setViewerPreview(true); setActiveTab(previousTab);` so leaving Settings (branch H)
+  journal headers (the old 👁 button, now retired) into **Settings → Sharing (`SharingPage.tsx`; the link reads "See
+  what they see" since the sharing piece's v1.2, and the tiers "Loan health" and "Balances too" there and here —
+  `TIER_SEES`; "Safe" and "Trusted" stay the docs' and the code's words)**; it does `setViewerPreview(true); setActiveTab(previousTab);` so leaving Settings (branch H)
   drops into branch J, which shows the overlay while the owner previews (since BL50 AppShell's `previewing` —
   `previewTier`, simple mode only; § BL50). `ViewerPreview` itself is UNCHANGED
   (its banner + Safe/Trusted toggle stay — that is its job). `ViewerPreview` renders the
@@ -201,7 +203,7 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
   `effectiveTrusted = override ?? trusted`) — a pure what-if lens that **NEVER writes
   `viewerPrivacyTrusted`**; forcing safe hands the builder the tier — `buildViewerSnapshotPayload(getState(),
   'safe')`, its own parameter since M2 — so the mode is exercised via the REAL builder (fidelity ≡ wire payload
-  under the hypothetical setting), and an amber "previewing — actual: {Safe|Trusted}" caption flags drift. **Preview
+  under the hypothetical setting), and an amber "previewing" in place of "actual setting" flags drift. **Preview
   fidelity ≡ wire payload by construction** (the injected snap IS the safe branch of the payload — pinned by a
   deep-equal test, incl. the forced-safe-from-a-trusted-store override case). The viewer home (real viewer AND
   preview — one shared render path) embeds the full live `PriceChart` (`components/SimpleMode/PriceChart.tsx`,
@@ -303,7 +305,7 @@ viewer (a viewer's device, `viewerMode`) is caught by branch G before J, so view
 - **JOURNAL = the existing Daily/Monthly surface; its inner `ViewToggle` SURVIVES** (NOT subsumed into the cluster).
 - **Preview relocated + 👁 retired:** the old header 👁 "Preview as viewer" buttons (DailyModeView/SimpleModeView)
   are removed (dead `setViewerPreview` selectors dropped); the trigger moved to Settings → Sharing (`SharingPage`,
-  "👁 Preview as viewer" → `setViewerPreview(true); setActiveTab(previousTab)`). `ViewerPreview` unchanged.
+  "See what they see" since the sharing piece's v1.2 → `setViewerPreview(true); setActiveTab(previousTab)`). `ViewerPreview` unchanged.
 - **GROWTH INVARIANT — superseded by BL67 (2026-11-25), rewritten at the v2 look (spec `pbloc-spec-v2-look-v1`):**
   **four pages and Settings, on every owner page** — Dashboard · Engine · Journal · Almanac, then Settings at the
   header's right end (§ The owner's header, below). Every future tool becomes an **Almanac face** (the face-registration
@@ -471,7 +473,7 @@ viewer taps reaches the plan. What the faces do for a viewer: `almanac.md` § Tr
   empty map (the owner logged no cold move) stays empty — the column at zero, as on the owner's; a snapshot without the
   field, or a map with no month it can place, none — no column, as on the owner's (`almanac.md` § "→ Cold" always
   shown).
-- **"Preview as viewer"** names no viewer: its banner reads "PREVIEW · what your viewer sees — Trusted mode" (it read
+- **"Preview as viewer"** names no viewer: its banner reads "PREVIEW · what your viewer sees — Balances too" (it read
   the first roster slot's label, the owner's own nickname for one viewer). The name fields' examples say "viewer" (the
   owner's ask, BL48). Since BL50 it draws his bar, and a trusted preview's opens his Almanac (§ BL50).
 - **Not in it:** the FIRE face for a viewer (V1 — C2 later: the owner's FIRE assumptions synced across his devices and to
@@ -511,7 +513,7 @@ on the owner's device and figures, nothing saved. What the hub does under it: `a
 - **The pages.** Branch J renders `renderPreview()` while `previewing`, else the journal; the edge-back under-layer
   (`renderSimpleUnder`) the same, so a swipe out of the preview's Almanac reveals the preview and lands on it. Branch I
   takes the owner's trusted preview — `… && almanacOpen && previewing !== 'safe'` — with the label alone above its
-  header (`PreviewLabel`: "PREVIEW · what your viewer sees — Trusted mode", sticky — a long face never scrolls the
+  header (`PreviewLabel`: "PREVIEW · what your viewer sees — Balances too", sticky — a long face never scrolls the
   preview out of sight; no Exit or toggle there — the header's "← Preview", BL47's `backPlace`, is the way back) and the
   hub inside `PreviewAsViewer` (true), AppShell's one provider of it. A safe preview never gets in: Branch I refuses it,
   and an effect takes it off the Almanac tab (`almanacExit(previousTab)`) and off a way back that names it

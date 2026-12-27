@@ -25,13 +25,14 @@ export interface JournalKnown {
   seenAt:        number;                      // the newest created_at among the journal events seen or published (a floor:
                                               // every journal publish goes out newer — a device whose clock is behind
                                               // still replaces what it read; without it a relay keeps the "newer" copy)
+  sent:          { h: string; at: number } | null;   // the journal as this device last sent it and the relays took it: its fingerprint, and when (ms)
   pulled:        boolean;                     // a pull read the relays' journal this session (every decrypt succeeded)
   fullCheckDone: boolean;                     // the session's full page check ran
   check:         JournalCheck | null;
 }
 
 const fresh = (): JournalKnown => ({
-  pages: new Map(), manifestH: null, unreadable: new Map(), v1: null, seenAt: 0, pulled: false, fullCheckDone: false, check: null,
+  pages: new Map(), manifestH: null, unreadable: new Map(), v1: null, seenAt: 0, sent: null, pulled: false, fullCheckDone: false, check: null,
 });
 
 let owner = '';

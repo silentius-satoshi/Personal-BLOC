@@ -751,14 +751,17 @@ src/
                                 # fields ABSENT (never seeded here). unionPlanEvents(a,b): union-by-id KEEP-FIRST
                                 # (append-only ids are unique → a dup is an identical echo; DELIBERATELY unlike
                                 # mergeRecords' higher-ts-wins, which exists because dayLog edits in place — plan
-                                # events are never edited). Pure, deterministic (ts,id) output
+                                # events are never edited). Pure, deterministic (ts,id) output. joinKeys (BL74, call 3): the
+                                # one field every event of which counts — removedViewers, all they say together — and a
+                                # viewer whose key, or number, is there is not in the folded list
       compact.ts                # compactPlanEvents(events, now): keep latest-per-field FOREVER; keep a superseded event
                                 # only while it is <90d old (90*24*60*60*1000, the mergeRecords TTL mirror) AND its field's
                                 # NEXT event, in (ts,id) order, follows more than BURST_WINDOW_MS (10 s) later — 5a's burst
                                 # rule: a drag keeps its last notch, a same-ts tie keeps the (ts,id) winner, and it never
                                 # reads `device`. Then 5a's budget: the history is trimmed OLDEST FIRST until the payload
                                 # {"events":[…]} (the log + 11 bytes) fits PLAN_LOG_BUDGET_BYTES (32,768 — a full NIP-44
-                                # padding step under 40,960); a latest is never trimmed. Merge-safe (§7): every rule drops
+                                # padding step under 40,960); a latest is never trimmed — nor a removedViewers event that
+                                # says what no later one does. Merge-safe (§7): every rule drops
                                 # only superseded events, so fold(compact(e,now)) ≡ fold(e); idempotent; a stale device
                                 # re-unioning a compacted-away event is harmless (fold picks the true latest, re-compaction
                                 # sweeps it). Tested in __tests__/planLogSize.test.ts (FOLD-SAFE, CONVERGE)
@@ -1015,11 +1018,43 @@ src/
 
     nostr/                      # The sync layer — its files are described in nostr.md § Key Files and § Sync Architecture
       pullGate.ts               # Hardening 2 (A3-3) — syncNow marks its pull in flight (pullStarts, before it restores its
-                                # signer → the call that marks it landed, after fetchAndSync and on every way out);
-                                # pullLanding() is what the viewer fan-out and the plan publish wait out (syncEngine.ts),
-                                # so neither publishes the pre-pull roster or log, and what tells the plan's repair it is
-                                # inside syncNow's pull (sync.ts). A failed pull lands too. Module state, no store.
-                                # Tested in src/lib/nostr/__tests__/removedViewer.test.ts
+                                # signer → the call that marks it landed, after fetchAndSync and on every way out).
+                                # lookFirst(relays) (the sharing piece) is what the viewer fan-out and the plan publish wait
+                                # on (syncEngine.ts): a pull in flight waited out, so neither publishes the pre-pull roster or
+                                # log, and — unless the relays there now answered in the last 1.5 s — a look at their plan, which
+                                # sync.ts gives it as it loads (setLook: this file imports a type alone); once more where a look took
+                                # its time, or was called old (lookAgain). whileChanging(f) — a change to the sharing list under way: what
+                                # it puts into a list that came, at each of these waits, before anything goes out. answeredLast(relays) — who answered a moment ago, where
+                                # not all did. relaysHold(log, at) /
+                                # relaysLog() — the plan as the relays now hold it, the newest taken in or sent; listsSeen() — every
+                                # save of the sharing list those copies brought. toldSome / tookIt / toldThis —
+                                # the plan last sent to some of them alone, and how long it rests there (tellAgain: no longer).
+                                # pullLanding() tells the
+                                # plan's repair it is inside a pull (sync.ts). A failed pull lands too. What the latest one saw
+                                # (PlanLook): planUnseen() — while it could not see (of three relays two must have answered),
+                                # neither the plan nor a viewer's copy
+                                # goes out; planOnlyTo() — the relays that answered, where that is not all of them: the plan goes to
+                                # those alone. ⚠ Which is
+                                # the latest is counted, never timed; how long it is good for is timed. Module state, no store.
+                                # Tested in src/lib/nostr/__tests__/pullGate.test.ts, removedViewer.test.ts, sharingList.test.ts
+      askRelays.ts              # Sharing (BL74, call 3) — askRelays(relays, filter, about, maxWait?, soon?) → { events, copies, silent,
+                                # reached }: a question that has the plan in it; the copy each relay holds of the event of the
+                                # d-tag `about`, as the asking ends; and which of them have not answered about it:
+                                # neither SAID they were done (EOSE, heard on each one's
+                                # socket: a class handed to the pool, which 2.23.5 takes though its type leaves it out) nor shown their copy. A refusal
+                                # (CLOSED) and a time that ran out are silence, and silence is not "I hold none"; an asking that a sleep
+                                # broke off is silence from all. `soon` — some of the relays: once these are done the rest have
+                                # 300 ms more, and are hung up on. A pool that makes
+                                # no socket (a test's) is taken at its listConnectionStatus.
+                                # Tested in src/lib/nostr/__tests__/askRelays.test.ts (nostr-tools' own pool, sockets in process)
+      sharingChange.ts          # Sharing (BL74, call 3) — changeSharing(nostr, change): a sync, then the relays looked at (and
+                                # again — `still` — where the change made a key first), the change made on the merged list, published at once with the tombstone of a key that
+                                # ended, and read back three seconds later (LANDS_MS): another device's list, sent in the same moment, has this change put into it (setViewerSlots; someone changed on both: the key
+                                # that has not ended, the switch as it was set last — ViewerSlot.tierAt) before anything else goes out (pullGate's whileChanging), and goes again. One at a time → 'sent' (the relays show it) ·
+                                # 'kept' (here, not sent yet) · 'not-synced' (nothing changed). SharingPage's one way to
+                                # change the list. newViewerNumber() — the number a new viewer's key is made with: random,
+                                # one of 2^52 (BL86), never a count. newPassphrase() — the four words a new token is locked
+                                # with. Tested in src/lib/nostr/__tests__/sharingList.test.ts, e2e/sharing.spec.ts
       clockAhead.ts             # 5d — the sync's stamps against this device's clock, pure: clockAheadSeconds (the newest
                                 # stamp past the clock), clockAheadWords (Settings' words from CLOCK_AHEAD_S, ten minutes),
                                 # clockAheadLog (the publish's warn line — a duration, no amounts). A fast clock on another
@@ -1068,7 +1103,7 @@ src/
                                 # src/utils/__tests__/timeLimit.test.ts (STALL)
     pageTop.ts                  # BL51 (v1.1) — toPageTop(doc = document): both scrollers to 0 (<body>, the app's —
                                 # global.css: html and body 100% tall, overflow-x hidden — and the root). A page change
-                                # keeps the offset the last page left; Sharing's "Preview as viewer" (at its page's
+                                # keeps the offset the last page left; Sharing's "See what they see" (at its page's
                                 # foot) and the preview's "✕ Exit preview" (its sticky bar) each call it first, so the
                                 # preview opens at its top and his Dashboard after it (it opened part-way down: the
                                 # owner's report after BL50's live look). ZERO imports. Sweep 3 (3.4): every page opens
@@ -1177,7 +1212,8 @@ src/
                                 # tab. viewer.md § BL48. Tests: __tests__/viewerAccess.test.ts, e2e/viewerAlmanac.spec.ts.
                                 # BL50: previewTier({ viewerMode, viewerPreview, simpleMode, previewTrusted }) → the
                                 # tier the owner previews, or null (not previewing, a viewer's device, full mode — the
-                                # preview is drawn in simple mode alone). viewer.md § BL50.
+                                # preview is drawn in simple mode alone). viewer.md § BL50. TIER_SEES — the two words for a
+                                # tier, on Sharing and over the preview ("Loan health", "Balances too").
       DemoBanner.tsx            # C0/C2 — slim STICKY (position:sticky;top:0, C2 — not fixed) sandbox strip (+ .module.css).
                                 # Mounted by ONE AppShell line `{import.meta.env.VITE_DEMO === '1' && <DemoBanner/>}` (first
                                 # child of the top-level fragment → sticky keeps it in flow, PUSHING content down instead of
@@ -2449,17 +2485,24 @@ src/
                                 # branches (sharing ternary + gated network sibling; useRelayStatus also gated so no
                                 # probe sockets open behind it). See § Backup Gate Escalation Ladder
       SharingPage.tsx           # Viewer M3 — the 'sharing' subpage (+ .module.css; SettingsMain renders <SharingPage/>
-                                # for settingsPage==='sharing', owner-only). YOUR SHARE CODE (owner npub + copy) + YOUR
-                                # VIEWERS = <ViewerRoster/> (LOCAL-SIGNER-gated: a non-local device shows a note) + a
-                                # PREVIEW trigger. ViewerRoster lists every provisioned viewer (one .grantCard each:
-                                # label · npub · tier chip · "Show real figures" per-row Toggle [slot.tier] · ↻ Rotate ·
-                                # Remove-with-confirm) + the ADD flow (label + Safe|Trusted picker + optional passphrase →
-                                # Face-ID/PIN unwrap → deriveViewerKeyFromNsec(pk, keyVersion, index) → addViewerSlot →
-                                # publishViewerSnapshotNow → SecretKeyCard token reveal ~30s). ONE shared derive engine
-                                # for add + rotate; `rotatingIndex` (null ⇒ ADD) carries the intent through the PIN step.
+                                # for settingsPage==='sharing', owner-only). Made simple in the sharing piece's v1.2: ONE
+                                # thing at a time — the people, the form or the token — and a link to the preview; the share
+                                # code is gone (the token carries the npub). <ViewerRoster/> (LOCAL-SIGNER-gated: a non-local
+                                # device shows a line saying so) lists every viewer, a .person each: name · "Sees loan
+                                # health" / "Sees balances too" (TIER_SEES); a tap opens it: Toggle [slot.tier] · New token ·
+                                # Remove, asked once more · the short npub. The form: "Add someone", a name (they start at
+                                # 'safe'), or "New token for Ann"; and the PIN → Face-ID/PIN unwrap → changeSharing [the sync
+                                # → deriveViewerKeyFromNsec(pk, keyVersion, index) → addViewerSlot → sent] → the token, and the
+                                # four words it is locked with (newPassphrase), 10 minutes. ONE shared derive engine for add +
+                                # rotate, handed whose key it is by the
+                                # form's own button (⚠ never read off a state the same tap sets: with Face ID it runs before
+                                # React has it); `form.rotate` (null ⇒ ADD) stays until the token is made or cancelled.
+                                # Every change goes through changeSharing (BL74, call 3): "Syncing your sharing list…" (some
+                                # four seconds: it is read back), then nothing — or NOT_CHANGED / NOT_SENT, brought into view; no
+                                # token is shown for someone removed, or given a newer one, on another device meanwhile: it says which
                                 # The owner MINTS every viewer key — NO viewer-supplied-npub add path (died at Handoff v4).
-                                # NO replace-guard (add = fresh nextViewerIndex; rotate = the only confirmed overwrite).
-                                # Per-row Remove → publishViewerRevocationNow(slot.pubkeyHex) + removeViewerSlot
+                                # NO replace-guard (add = a number of their own; a new token = the only overwrite, and says so).
+                                # Per-row Remove → removeViewerSlot (it queues the tombstone; the plan's publish sends it)
                                 # BL51 (BL50 §10): the PREVIEW button is Monthly Mode's alone — full mode, which draws
                                 # no preview, shows PREVIEW_IN_MONTHLY_MODE in its place (sharingPreview.test.tsx) —
                                 # Monthly Mode as drawn here (useSimpleHere, v1.1 M1: a phone always has the button); the

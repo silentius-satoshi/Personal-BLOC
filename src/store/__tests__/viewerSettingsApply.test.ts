@@ -34,16 +34,17 @@ describe('Phase 4e — applyViewerSettings (the trusted viewer snapshot apply)',
 
   it('VIEWER — a snapshot can never write the viewer\'s relays, roster, gate stamp or the cold anchor\'s stamp', () => {
     const before = useStore.getState();
-    const relays = before.nostrRelays, viewers = before.viewers, next = before.nextViewerIndex;
+    const relays = before.nostrRelays, viewers = before.viewers, next = before.nextViewerIndex, removed = before.removedViewers;
     const verified = before.backupVerifiedAt, coldAsOf = before.coldStorageBtcAsOf;
     useStore.getState().applyViewerSettings({
-      nostrRelays: ['wss://foreign'], viewers: [{ pubkeyHex: 'x', index: 9 }], nextViewerIndex: 10,
+      nostrRelays: ['wss://foreign'], viewers: [{ pubkeyHex: 'x', index: 9 }], nextViewerIndex: 10, removedViewers: ['x'],
       backupVerifiedAt: 123, coldStorageBtcAsOf: 456, income: 1,
     });
     const s = useStore.getState();
     expect(s.nostrRelays, 'VIEWER strip').toEqual(relays);
     expect(s.viewers, 'VIEWER strip').toEqual(viewers);
     expect(s.nextViewerIndex, 'VIEWER strip').toBe(next);
+    expect(s.removedViewers, 'VIEWER strip').toEqual(removed);
     expect(s.backupVerifiedAt, 'VIEWER strip').toBe(verified);
     expect(s.coldStorageBtcAsOf, 'VIEWER strip').toBe(coldAsOf);
     expect(s.income, 'VIEWER strip: the rest still lands').toBe(1);

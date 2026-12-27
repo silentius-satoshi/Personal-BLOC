@@ -7,7 +7,16 @@ const byTsThenId = (a: PlanEvent, b: PlanEvent): number =>
   (a.ts - b.ts) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
- * Fold an event log to the latest value per field. Sort (ts, id), take the last event per field.
+ * 5c (BL74, call 3) — `removedViewers`, what is never to be used again, only GROWS: every event of it counts, all they say
+ * together, and not the last alone. It holds a key that was replaced; and of a viewer removed, their key and their number, so
+ * that a new key another device had given them is out too. The list itself (`viewers`) is saved whole, and the last save wins: a
+ * device that had not heard of a removal could bring the viewer back. Compaction keeps an event that still adds (compact.ts).
+ */
+export const joinKeys = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])].sort();
+
+/**
+ * Fold an event log to the latest value per field. Sort (ts, id), take the last event per field — but for `removedViewers`,
+ * which grows (joinKeys). A viewer whose key or number is there is not in the list, whichever list was saved last.
  * ABSENT fields are ABSENT from the output — fold never seeds defaults (that is the store's seed layer).
  * A set-to-empty event (viewers=[], blocStatementMinimum=null) DOES appear in the output (§6). Pure; the
  * input is not mutated. Values are `unknown` (the type authority is the 4c emit layer), assigned via a
@@ -16,7 +25,11 @@ const byTsThenId = (a: PlanEvent, b: PlanEvent): number =>
 export function foldPlanEvents(events: PlanEvent[]): Partial<PlanState> {
   const sorted = [...events].sort(byTsThenId);
   const out: Record<string, unknown> = {};
-  for (const e of sorted) out[e.field] = e.value;   // ascending order → last write per field wins
+  for (const e of sorted) {   // ascending order → last write per field wins
+    out[e.field] = e.field === 'removedViewers' ? joinKeys((out.removedViewers as string[] | undefined) ?? [], e.value as string[]) : e.value;
+  }
+  const { viewers, removedViewers } = out as Partial<PlanState>;
+  if (viewers && removedViewers) out.viewers = viewers.filter((v) => !removedViewers.includes(v.pubkeyHex) && !removedViewers.includes(`${v.index}`));
   return out as Partial<PlanState>;
 }
 

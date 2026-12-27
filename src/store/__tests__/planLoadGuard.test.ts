@@ -130,7 +130,7 @@ describe('⭐ GUARD — the store refuses every plan-dependent journal write whi
     const before = useStore.getState();
     const s = useStore.getState();
     s.setIncome(4321); s.setExpenses(1234); s.setCreditLine(20000); s.setAdvisorMonthStartBalance(500);   // the modal's four
-    s.addViewerSlot({ pubkeyHex: 'cd'.repeat(32), npub: 'npub1x', label: 'V', tier: 'safe', keyVersion: 1 } as never);
+    s.addViewerSlot({ index: 0, pubkeyHex: 'cd'.repeat(32), npub: 'npub1x', label: 'V', tier: 'safe', keyVersion: 1 });
     s.setCbCollateralBtc(2);
     const after = useStore.getState();
     expect(after.planEvents).toEqual([]);

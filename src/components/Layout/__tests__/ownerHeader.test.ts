@@ -87,7 +87,7 @@ describe('⭐ one rule for the layout drawn (v1.1, Claude Code\'s M1)', () => {
     for (const f of ['src/components/Settings/SharingPage.tsx', 'src/components/Settings/SettingsMain.tsx']) {
       expect(strip(read(f)), `ONE RULE ${f} asks it`).toMatch(/const \{ simpleHere(, computer)? \} = useSimpleHere\(\);/);
     }
-    expect(strip(read('src/components/Settings/SharingPage.tsx')), 'ONE RULE the preview\'s button, as drawn').toContain('{simpleHere ? (');
+    expect(strip(read('src/components/Settings/SharingPage.tsx')), 'ONE RULE the preview\'s button, as drawn').toContain('const preview = simpleHere ? (');
   });
 
   it('⭐ MONTHLY MODE — Settings\' switch says what this screen draws: on a phone, on, and no tap — full mode is a computer\'s (v1.1, Claude Code\'s m1)', () => {

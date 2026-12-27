@@ -6,12 +6,13 @@
 // publish is the only plan channel, and it now chains the viewer fan-out + the revocation retry itself.
 import { useStore } from '../../store/useStore';
 import { buildViewerSnapshotPayload } from '../../store/payloads';
-import { publishRecords, publishRelayListNip65, publishViewerSnapshot, publishEncrypted, PLAN_EVENTS_DTAG, PREFS_DTAG, RECORDS_DTAG, type ViewerSnapshot } from './publish';
-import { pullLanding } from './pullGate';
+import { publishRecords, publishRelayListNip65, publishViewerSnapshot, publishEncrypted, relaysSaid, PLAN_EVENTS_DTAG, PREFS_DTAG, RECORDS_DTAG, type ViewerSnapshot } from './publish';
+import { lookFirst, lookAgain, planUnseen, planOnlyTo, relaysHold, relaysLog, toldSome, tookIt, toldThis } from './pullGate';
 import { clockAheadLog } from './clockAhead';
 import { importNip65RelayList, DEFAULT_RELAYS } from './relays';
 import { foldPlanEvents } from '../planEvents/fold';
 import { compactPlanEvents } from '../planEvents/compact';
+import type { PlanEvent } from '../planEvents/types';
 import { PREFS_FIELDS } from '../../store/settingsFields';
 import { nostrLog } from './log';
 import { signerOpTimeout } from './timeout';
@@ -26,6 +27,7 @@ import { journalKnown, inJournalLane, type JournalKnown } from './journalState';
 import { planMissing } from './planLoad';
 import type { NostrSigner } from '@nostrify/nostrify';
 import type { RecordsState } from '../../simulation/mergeRecords';
+import type { StoreState } from '../../store/types';
 
 let recordsDebounceTimer: ReturnType<typeof setTimeout> | null = null;
 let planDebounceTimer: ReturnType<typeof setTimeout> | null = null;    // Phase 4c — plan-events channel debounce
@@ -67,9 +69,14 @@ function noteAhead(channel: 'plan' | 'prefs' | 'journal', floorS: number): void 
   const line = clockAheadLog(channel, floorS, Date.now());
   if (line) nostrLog('warn', line);
 }
-const lastRefusal: Partial<Record<PublishChannel, 'size' | 'failed' | 'held'>> = {};
+const lastRefusal: Partial<Record<PublishChannel, 'size' | 'failed' | 'held' | 'newer'>> = {};
+/** May the plan, or a viewer's copy of it, go out from here at all? */
+const mayPublish = (s: StoreState): boolean => s.isAuthenticated && !!s.nostrSigner && !!s.nostrPubkey && !s.viewerMode && isBackupGateSatisfied(s)
+  && s.initialSettingsPullDone && !planMissing(s);
 export function refusedForSize(channel: PublishChannel): boolean { return lastRefusal[channel] === 'size'; }
 export function heldWithoutPlan(channel: PublishChannel): boolean { return lastRefusal[channel] === 'held'; }
+/** 5c — was the last plan refused because another device's came first? */
+export function outrun(): boolean { return lastRefusal.plan === 'newer'; }
 
 // 5b — the journal publishes in the journal lane (journalState.ts): never interleaved with a pull or another publish.
 export function publishRecordsNowImmediate(): Promise<boolean> {
@@ -113,7 +120,7 @@ async function publishRecordsOnce(): Promise<boolean> {
       useStore.getState().setNostrReconnectNeeded(false);
       nostrLog('info', 'records published (records:v1 — before the journal pull)');
       known.v1 = await fingerprint(normRecords(journal));   // the bridge's content, as a pull would fingerprint it
-      void publishViewerSnapshotNow();   // fire-and-forget; never affects the owner's own sync result
+      void publishViewerSnapshotNow();   // fire-and-forget (before the session's first pull it feeds no one; the publish after it does)
       void flushViewerRevocations();     // durable owner-side revocations share the normal retry path
       return true;
     }
@@ -133,6 +140,7 @@ async function publishRecordsOnce(): Promise<boolean> {
       nostrLog('warn', `journal too large to sync: ${r.refused.join(', ')} (past ${PLAIN_STEP_BYTES} B plain) — the rest published`);
       return false;
     }
+    known.sent = { h: await fingerprint(normRecords(journal)), at: Date.now() };
     nostrLog('info', `journal published (${r.pages} page${r.pages === 1 ? '' : 's'}${r.manifest ? ', manifest' : ''}${r.v1 ? `, records:v1 ${r.v1}` : ''})`);
     return true;
   } catch (e) {
@@ -259,14 +267,28 @@ export function publishPlanEventsNow(): Promise<boolean> {
   return planWaiting;
 }
 
-async function publishPlanOnce(): Promise<boolean> {
+// Sharing (BL74, call 3) — what two devices send in the same seconds, neither having read the other's: of two plans a relay keeps the one dated
+// later. So a plan that takes someone out of the list is dated half a minute ahead of the clock, and one with any other change to the list ten
+// seconds: no plan sent without having read it takes its place. Nor does a copy that of a copy without balances which follows a change to the list,
+// ahead as the change is: another device can be sending one with them, theirs until that moment. A tombstone goes ten minutes ahead: nothing is ever
+// to be sent to that key again, and one device's clock can be minutes fast.
+const AHEAD_S = { removedViewers: 30, viewers: 10 }, TOLD_AHEAD_S = 600;
+let listChanged = false;   // …since the viewers' copies last went out
+/** The change to the list that this log holds and the relays' doesn't, if any. */
+const listNews = (log: PlanEvent[]): keyof typeof AHEAD_S | undefined => {
+  const had = new Set(relaysLog().map((e) => e.id)), news = new Set(log.filter((e) => !had.has(e.id)).map((e) => e.field));
+  return (['removedViewers', 'viewers'] as const).find((f) => news.has(f));
+};
+
+async function publishPlanOnce(again = 2): Promise<boolean> {
   const refusedAhead = lastRefusal.plan === 'size';   // v1.1 — the attempt before this one, read before it is cleared
   delete lastRefusal.plan;
   // A3-3 — a pull in flight first: its log may hold a removal this device's lacks, and the newest replaceable event
-  // would stand in for the merged plan meanwhile. (syncNow's own plan publish runs after its pull has landed, so it
-  // never waits here; the pull's repair is that publish — sync.ts.) The state is read AFTER the wait: the merged log.
-  const landing = pullLanding();
-  if (landing) await landing;
+  // would stand in for the merged plan meanwhile. (syncNow's own plan publish runs after its pull has landed; the pull's
+  // repair is that publish — sync.ts.) The state is read AFTER the wait: the merged log.
+  // Sharing (BL74, call 3) — and a look at the relays right before it, unless they were read seconds ago: a device left open can have lost
+  // its live connection hours since, and its plan, sent as it stands, undoes there what another device changed meanwhile.
+  await lookFirst(() => { const s = useStore.getState(); return s.planDirty && mayPublish(s) ? s.nostrRelays : null; });
   const state = useStore.getState();
   if (!state.isAuthenticated || !state.nostrSigner || !state.nostrPubkey || state.viewerMode || !isBackupGateSatisfied(state)) return false;
   if (!state.initialSettingsPullDone) return false;   // never publish before the baseline pull (mirrors Fix A)
@@ -284,24 +306,50 @@ async function publishPlanOnce(): Promise<boolean> {
     if (refusedAhead) { lastRefusal.plan = 'size'; return false; }
     return true;
   }
+  // Sharing (BL74, call 3) — never over a plan the latest pull could not see (no relay answered, or the signer could not open a newer
+  // copy): the relays would hold this device's older one, and what another device had changed — a viewer removed — would be undone
+  // there until that device is opened again. planDirty stays set: the retry syncs again, and sends the merged plan. Where none showed the
+  // plan and some say they hold none, it goes to those alone: what the silent ones hold is not known.
+  const only = planOnlyTo();
+  if (only ? !only.length : planUnseen()) {
+    lastRefusal.plan = 'failed';
+    useStore.getState().setNostrReconnectNeeded(true);
+    nostrLog('info', 'plan publish waits — the relays\' plan could not be seen');
+    return false;
+  }
   if (planDebounceTimer) { clearTimeout(planDebounceTimer); planDebounceTimer = null; }
   useStore.getState().setNostrSyncing(true);
+  let list: ReturnType<typeof listNews>;
   try {
     noteAhead('plan', (state.lastPlanEventsSyncAt ?? 0) + 1);
     const compacted = compactPlanEvents(state.planEvents, Date.now());
     useStore.getState().setPlanEvents(compacted);   // persist the GC'd log
+    // …and the same plan, sent to those same relays just now, isn't sent there again until one more answers, or it changes (or a while has passed).
+    if (only && toldThis(compacted, only)) {
+      lastRefusal.plan = 'failed';
+      useStore.getState().setNostrReconnectNeeded(true);
+      return false;
+    }
+    list = listNews(compacted);
+    if (only) toldSome(compacted, only);
     const createdAt = await publishEncrypted(
       state.nostrSigner,
       state.nostrPubkey,
       PLAN_EVENTS_DTAG,
       { events: compacted },
-      state.nostrRelays.length ? state.nostrRelays : undefined,   // ⚠ .length ? … : undefined — a bare [] would publish to zero relays
+      only ?? (state.nostrRelays.length ? state.nostrRelays : undefined),   // ⚠ .length ? … : undefined — a bare [] would publish to zero relays
       signerOpTimeout(state.nostrSigningMethod),
       (state.lastPlanEventsSyncAt ?? 0) + 1,   // A3-6 — newer than the copy last seen (the journal's floor): a relay keeps the newer, so a slow clock's edit still lands
+      list && AHEAD_S[list],
     );
     // v1.1 — a max, as the apply's: a newer copy applied while this event was going out stays the floor (the own stamp
     // set it back under that copy, and the next edit could be stamped below it — lost at the relays until the next pull).
     useStore.getState().setLastPlanEventsSyncAt(Math.max(createdAt, useStore.getState().lastPlanEventsSyncAt ?? 0));
+    // Two of the relays have it, or the only one there is: that is what "sent" means (publish.ts, the quorum). On one alone, the rest
+    // silent, it stays owed: another device may hear from one of those.
+    if (only && only.length < Math.min(2, state.nostrRelays.length)) { tookIt(); throw new Error('one relay alone has it; the others do not answer'); }
+    relaysHold(compacted, createdAt);
+    if (list) listChanged = true;
     // 5d (m1) — cleared only if the log is still the one sent (the store replaces the array on every edit and on every
     // merge that adds to it, so "unchanged" is a reference test — the journal's rule): an edit made while this event
     // went out stays unsent, and its own debounce, or the next sync, sends it.
@@ -313,6 +361,14 @@ async function publishPlanOnce(): Promise<boolean> {
     checkPlanParity();
     return true;
   } catch (e) {
+    const said = relaysSaid(e);
+    if (said === 'newer') {   // another device was quicker: what it sent is read and merged in, and this goes again
+      nostrLog('info', 'plan publish: the relays hold a newer one');
+      lookAgain();
+      if (!list && again) return await publishPlanOnce(again - 1);
+      lastRefusal.plan = 'newer';   // (a change to the list is made again on what came: sharingChange — or goes with the next sync, planDirty being set)
+      return false;
+    }
     nostrLog('error', 'plan events publish failed', e);
     if (e instanceof PayloadTooLargeError) {   // 5b — not a signer problem: no Reconnect, no retry of the same payload
       lastRefusal.plan = 'size';
@@ -445,18 +501,28 @@ let fanOutOwed = false;
 export async function publishViewerSnapshotNow(): Promise<void> {
   // A3-3 — a pull in flight first, and once after it for every call made meanwhile: the roster read below is then the
   // merged one, so a viewer another device removed is never fed from this device's stale roster.
-  const landing = pullLanding();
-  if (landing) {
-    if (fanOutOwed) return;
-    fanOutOwed = true;
-    try { await landing; } finally { fanOutOwed = false; }
-  }
+  // Sharing (BL74, call 3) — and a look at the relays, unless they were read seconds ago: an entry on a device left open goes out here
+  // with no pull before it, and the list may have changed on another since.
+  if (fanOutOwed) return;
+  fanOutOwed = true;
+  try { await lookFirst(() => { const s = useStore.getState(); return s.viewers.length > 0 && mayPublish(s) ? s.nostrRelays : null; }); } finally { fanOutOwed = false; }
   const s = useStore.getState();
-  if (s.viewerMode || !s.viewers.length || !s.isAuthenticated || !s.nostrSigner || !s.nostrPubkey || !isBackupGateSatisfied(s)) return;
-  if (planMissing(s)) return;   // 5c — never a snapshot of the seed plan (a roster added here, before the plan loaded)
+  // (Before the session's first pull: the journal is still unsent then, and its publish after the pull calls here again. 5c — and never
+  // a snapshot of the seed plan: a roster added here, before the plan loaded.)
+  if (!s.viewers.length && s.viewerCopiesOwed) s.setViewerCopiesOwed(false);
+  if (!s.viewers.length || !s.nostrSigner || !mayPublish(s)) return;
+  // Sharing (BL74, call 3) — nor on a list the relays could not show: it is as this device last knew it, and may hold a viewer another
+  // device has removed since. Their copies are owed, and nothing else is: the retry (useNostrSync) looks again, and no more than that.
+  const owed = planUnseen();
+  if (owed !== s.viewerCopiesOwed) s.setViewerCopiesOwed(owed);
+  if (owed) {
+    nostrLog('info', 'viewers\' copies wait — the sharing list could not be seen');
+    return;
+  }
   const signer = s.nostrSigner;
   const relays = s.nostrRelays.length ? s.nostrRelays : undefined;
-  const timeout = signerOpTimeout(s.nostrSigningMethod);
+  const timeout = signerOpTimeout(s.nostrSigningMethod), safeAhead = listChanged ? AHEAD_S.viewers : 0;
+  listChanged = false;
   try {
     const byTier = new Map<'safe' | 'trusted', ViewerSnapshot>();
     const payloadFor = (tier: 'safe' | 'trusted') => {
@@ -466,7 +532,7 @@ export async function publishViewerSnapshotNow(): Promise<void> {
     // FAILURE ISOLATION — allSettled so one slot's relay failure never aborts the rest. Each publish records
     // its OWN PublishReport (labeled by viewerDTag(pubkeyHex)) via the shared publish tail.
     const results = await Promise.allSettled(
-      s.viewers.map((slot) => publishViewerSnapshot(signer, slot.pubkeyHex, payloadFor(slot.tier), relays, timeout)),
+      s.viewers.map((slot) => publishViewerSnapshot(signer, slot.pubkeyHex, payloadFor(slot.tier), relays, timeout, slot.tier === 'safe' ? safeAhead : 0)),   // ⚠ one told that a later one is there is left at that: it can be a tombstone
     );
     const ok = results.filter((r) => r.status === 'fulfilled').length;
     nostrLog('info', `viewer fan-out: ${ok} ok / ${results.length - ok} failed (${results.length} viewers)`);
@@ -476,15 +542,21 @@ export async function publishViewerSnapshotNow(): Promise<void> {
 }
 
 /** Retry durable revocation tombstones after any successful owner sync. */
-export async function flushViewerRevocations(): Promise<boolean> {
-  const state = useStore.getState();
-  if (!state.pendingViewerRevocations.length) return true;
-  if (state.viewerMode) return false;
+let flushing: Promise<boolean> | null = null;   // one at a time: a call made meanwhile shares it, and hears what became of all that are owed
+export function flushViewerRevocations(): Promise<boolean> {
+  return (flushing ??= sendRevocations().finally(() => { flushing = null; }));
+}
+async function sendRevocations(): Promise<boolean> {
+  const tried = new Set<string>();
   let ok = true;
-  for (const pubkeyHex of [...state.pendingViewerRevocations]) {
-    if (!(await publishViewerRevocationNow(pubkeyHex))) ok = false;
+  for (;;) {
+    const { pendingViewerRevocations: owed, viewerMode } = useStore.getState();
+    const next = owed.find((k) => !tried.has(k));
+    if (next === undefined) return ok;
+    if (viewerMode) return false;
+    tried.add(next);
+    if (!(await publishViewerRevocationNow(next))) ok = false;
   }
-  return ok;
 }
 
 // Real-time revocation (M2 — PER-SLOT): seal a TOMBSTONE (empty payload + revoked:true) to ONE viewer's d-tag
@@ -497,14 +569,19 @@ export async function publishViewerRevocationNow(viewerPubkeyHex: string): Promi
     if (!s.viewerMode) s.queueViewerRevocation(viewerPubkeyHex);
     return false;
   }
+  const signer = s.nostrSigner, send = (aheadS: number) => publishViewerSnapshot(
+    signer,
+    viewerPubkeyHex,
+    { settings: {}, records: { entries: [], deletions: {} }, strike: { usd: null, btcAvail: null, rate: null }, revoked: true },
+    s.nostrRelays.length ? s.nostrRelays : undefined,
+    signerOpTimeout(s.nostrSigningMethod),
+    aheadS,   // no copy another device is just sending them takes its place
+  );
   try {
-    await publishViewerSnapshot(
-      s.nostrSigner,
-      viewerPubkeyHex,
-      { settings: {}, records: { entries: [], deletions: {} }, strike: { usd: null, btcAvail: null, rate: null }, revoked: true },
-      s.nostrRelays.length ? s.nostrRelays : undefined,
-      signerOpTimeout(s.nostrSigningMethod),
-    );
+    try { await send(TOLD_AHEAD_S); } catch (e) {   // a later one is there: another device's own word to them, as a rule, or a last copy. This one's goes over it, and is sent
+      if (relaysSaid(e) !== 'newer') throw e;
+      await send(TOLD_AHEAD_S + 60);
+    }
     useStore.getState().clearViewerRevocation(viewerPubkeyHex);
     nostrLog('info', 'viewer revocation published');
     return true;

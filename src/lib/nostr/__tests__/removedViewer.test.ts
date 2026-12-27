@@ -84,7 +84,7 @@ const T0 = Date.UTC(2026, 0, 5, 9, 0, 0);   // invented times
 const ownerB = () => useStore.setState({
   isAuthenticated: true, nostrSigner: signer as never, nostrPubkey: 'ownerpk', nostrSigningMethod: 'local',
   nostrRelays: ['wss://relay.test'], viewerMode: false, keyProvenance: null, backupVerifiedAt: null,
-  planLoaded: true, initialSettingsPullDone: true, viewers: [], nextViewerIndex: 0, planEvents: [],
+  planLoaded: true, initialSettingsPullDone: true, viewers: [], nextViewerIndex: 0, removedViewers: [], planEvents: [],
   pendingViewerRevocations: [], planDirty: false, recordsDirty: false, prefsDirty: false,
 } as never);
 
@@ -99,7 +99,7 @@ async function buildLogs() {
   const logA = useStore.getState().planEvents;
   await vi.dynamicImportSettled();
   vi.clearAllTimers();                                  // the two emits' own publishes are not this story
-  useStore.setState({ viewers: [V], nextViewerIndex: 1, planEvents: logB, planDirty: false } as never);
+  useStore.setState({ viewers: [V], nextViewerIndex: 1, removedViewers: [], pendingViewerRevocations: [], planEvents: logB, planDirty: false } as never);   // (the removal, its tombstone with it, was A's)
   return { logA, logB };
 }
 
@@ -267,9 +267,10 @@ describe('A3-3 — a removed viewer fed again from the owner\'s other device', (
     expect(pullLanding(), 'and the pull is landed').toBeNull();
   });
 
-  it('⭐ LANDS — a pull that fails still lands: an edit that waited on it is published, never left waiting', async () => {
-    await buildLogs();
-    relay.down = true;
+  it('⭐ LANDS — a pull that fails still lands: an edit that waited on it is not sent over the plan it could not see, and goes with the next that does, merged', async () => {
+    // Mutations: a failed pull left marked → red; the edit sent on the older log → red
+    const { logA } = await buildLogs();
+    relay.down = true; relay.planContent = JSON.stringify({ events: logA }); relay.createdAt = Math.floor((T0 + 3 * HOUR) / 1000);
     vi.setSystemTime(T0 + 6 * HOUR);
     const run = syncNow({} as never);
     await vi.advanceTimersByTimeAsync(0);
@@ -284,7 +285,12 @@ describe('A3-3 — a removed viewer fed again from the owner\'s other device', (
     await vi.advanceTimersByTimeAsync(0);
     expect(ok, 'PREMISE the sync failed').toBe(false);
     expect(pullLanding(), 'LANDED the gate is open again').toBeNull();
-    expect(pub.calls.filter((c) => c.what === 'plan').length, 'the edit went out once the pull had failed').toBe(1);
+    expect([pub.calls.filter((c) => c.what === 'plan').length, useStore.getState().planDirty], 'nothing over a plan unseen: the edit is still to send').toEqual([0, true]);
+    relay.down = false;                                   // the relays are back: the retry's next sync
+    expect(await syncNow({} as never), 'PREMISE the next sync ran').toBe(true);
+    const sent = pub.calls.filter((c) => c.what === 'plan');
+    expect([sent.length, useStore.getState().planDirty], 'the edit went out with it').toEqual([1, false]);
+    expect(sent[0].viewersSets, 'on the merged log: the removal in it').toContain(0);
   });
 
   it('⭐ ONE REPAIR — the relays\' plan behind this device\'s: the sync publishes the merged plan once, not twice', async () => {

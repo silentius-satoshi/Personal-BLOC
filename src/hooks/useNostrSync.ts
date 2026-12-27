@@ -1,6 +1,8 @@
 import { useEffect, useCallback } from 'react';
 import { useNostr } from '@nostrify/react';
 import { syncNow } from '../lib/nostr/syncNow';
+import { publishViewerSnapshotNow } from '../lib/nostr/syncEngine';
+import { tellAgain } from '../lib/nostr/pullGate';
 import { openLiveSync, closeLiveSync } from '../lib/nostr/liveSync';
 import { useStore } from '../store/useStore';
 import { isBackupGateSatisfied } from '../lib/backupGate';
@@ -46,6 +48,12 @@ export function syncDirty(f: { recordsDirty: boolean; planDirty: boolean; prefsD
   return f.recordsDirty || f.planDirty || f.prefsDirty || f.pendingRevocations > 0;
 }
 
+/** What a tick sends: a whole sync, or — the viewers' copies owed alone (5c: their list could not be read) — a look at the list, and the copies. A
+ *  sync would read the journal too, and send all of it where the one relay that answers is behind. */
+export function owedNow(f: Parameters<typeof syncDirty>[0] & { copies: boolean }): 'a sync' | 'the copies' | null {
+  return syncDirty(f) ? 'a sync' : f.copies ? 'the copies' : null;
+}
+
 export function useNostrSync(opts?: { live?: boolean }) {
   const { nostr } = useNostr();
   const viewerMode = useStore((s) => s.viewerMode);   // viewer installs run NO writer sync (read-only)
@@ -55,6 +63,7 @@ export function useNostrSync(opts?: { live?: boolean }) {
   const planDirty = useStore((s) => s.planDirty);
   const prefsDirty = useStore((s) => s.prefsDirty);
   const pendingViewerRevocations = useStore((s) => s.pendingViewerRevocations);
+  const viewerCopiesOwed = useStore((s) => s.viewerCopiesOwed);
   const isAuthenticated = useStore((s) => s.isAuthenticated);   // 4e: the retry waits for the unlock (see scheduleDirtyRetry)
   // Backup gate — subscribed (not read via getState) so a verification flip RE-RUNS both effects below,
   // attaching the listeners + opening the live sub. Without the subscription the engine would stay asleep.
@@ -70,26 +79,28 @@ export function useNostrSync(opts?: { live?: boolean }) {
       : syncNow(nostr)),
     [nostr],
   );
+  // A tap, the app in front again, the network back: what the retry is letting rest (pullGate, toldSome) goes at once.
+  const syncAtOnce = useCallback(() => { tellAgain(); return triggerSync(); }, [triggerSync]);
 
   useEffect(() => {
     if (viewerMode || !backupGateOk) return;   // no visibility/focus listeners → no openLiveSync, no auto syncNow
     const handler = () => {
       if (document.visibilityState === 'visible') {
         if (live) openLiveSync();
-        triggerSync();
+        syncAtOnce();
       } else if (live) {
         closeLiveSync();
       }
     };
     // A visible desktop tab never fires visibilitychange — focus covers app/window switches.
     const onFocus = () => {
-      triggerSync();
+      syncAtOnce();
       if (live) openLiveSync();   // idempotent — covers missed opens
     };
     // An OS-level network reconnect (e.g. iOS airplane-mode toggle while foregrounded) fires neither
     // visibilitychange nor focus — the tab never hides/shows and the window never loses/regains focus.
     const onOnline = () => {
-      triggerSync();
+      syncAtOnce();
       if (live) openLiveSync();   // idempotent — mirrors onFocus's "covers missed opens"
     };
     if (live && document.visibilityState === 'visible') openLiveSync();
@@ -102,20 +113,21 @@ export function useNostrSync(opts?: { live?: boolean }) {
       window.removeEventListener('online', onOnline);
       if (live) closeLiveSync();
     };
-  }, [triggerSync, live, nostrPubkey, viewerMode, backupGateOk]);
+  }, [syncAtOnce, live, nostrPubkey, viewerMode, backupGateOk]);
 
   // Dirty-gated backoff retry (a self-heal for a stranded offline publish — see CLAUDE.md Sync Triggers).
   // live-only so only the app-level instance runs it (a bare SettingsMain mount must not double-publish);
   // viewerMode-off by construction. A flag transition re-runs the effect (fresh dirty → restart at 5s;
   // successful sync clears the flags → the early guard tears the chain down via the prior cleanup).
+  const owed = owedNow({ recordsDirty, planDirty, prefsDirty, pendingRevocations: pendingViewerRevocations.length, copies: viewerCopiesOwed });
   useEffect(
     () =>
       scheduleDirtyRetry(
-        { dirty: syncDirty({ recordsDirty, planDirty, prefsDirty, pendingRevocations: pendingViewerRevocations.length }), live, viewerMode, backupGateOk, authenticated: isAuthenticated },
-        { isVisible: () => document.visibilityState === 'visible', onTick: triggerSync },
+        { dirty: owed !== null, live, viewerMode, backupGateOk, authenticated: isAuthenticated },
+        { isVisible: () => document.visibilityState === 'visible', onTick: () => { void (owed === 'the copies' ? publishViewerSnapshotNow() : triggerSync()); } },
       ),
-    [recordsDirty, planDirty, prefsDirty, pendingViewerRevocations.length, live, viewerMode, backupGateOk, isAuthenticated, triggerSync],
+    [recordsDirty, planDirty, prefsDirty, pendingViewerRevocations.length, owed, live, viewerMode, backupGateOk, isAuthenticated, triggerSync],
   );
 
-  return { triggerSync };
+  return { triggerSync: syncAtOnce };
 }

@@ -69,6 +69,7 @@ export function buildSettingsPayload(s: StoreState): Record<string, unknown> {
     // Multi-viewer roster (M1) — synced as the OWNER's plan events only; STRIPPED from every viewer snapshot below.
     viewers:                  s.viewers,
     nextViewerIndex:          s.nextViewerIndex,
+    removedViewers:           s.removedViewers,   // 5c
   };
 }
 
@@ -99,7 +100,7 @@ export function buildViewerSnapshotPayload(s: StoreState, tier: 'safe' | 'truste
     };
   }
   // C-TRUSTED (Option B): today's full payload. STRIP the owner's sharing/transport config (the viewers roster
-  // + nextViewerIndex + nostrRelays) — the viewer must never see who else the owner shares with, their tiers/key
+  // + nextViewerIndex + removedViewers + nostrRelays) — the viewer must never see who else the owner shares with (or did), their tiers/key
   // versions, nor the owner's relay set — AND backupVerifiedAt (R2a-1: the owner's key-custody state is none of
   // the viewer's business; it also gates nothing viewer-side).
   return {
@@ -108,7 +109,7 @@ export function buildViewerSnapshotPayload(s: StoreState, tier: 'safe' | 'truste
     asOf,
     // + coldStorageBtcAsOf: a conscious STRIP — the viewer receives cold PRE-DERIVED (below), so the anchor's stamp
     // means nothing on a device with no journal.
-    settings: (() => { const { viewers: _vs, nextViewerIndex: _ni, nostrRelays: _r, backupVerifiedAt: _bv, coldStorageBtcAsOf: _ca, ...rest } = buildSettingsPayload(s); return rest; })(),
+    settings: (() => { const { viewers: _vs, nextViewerIndex: _ni, removedViewers: _rv, nostrRelays: _r, backupVerifiedAt: _bv, coldStorageBtcAsOf: _ca, ...rest } = buildSettingsPayload(s); return rest; })(),
     records:  { entries: s.monthlyLog, deletions: s.deletedMonths },   // the viewer gets the rolled-up months, NOT the raw dayLog journal
     strike:   { usd: s.strikeUsdBalance, btcAvail: s.strikeBtcAvailable, rate: s.strikeRate },
     cbCollateralBtc: deriveCbCollateral(s.dayLog, s.cbCollateralBtc),   // P3 (BUG2) — the derived scalar; the viewer raw-sets it (applyViewerEvent), never via setCbCollateralBtc

@@ -17,6 +17,9 @@ export interface ViewerAccessState {
 /** 'trusted' or 'safe' by the last snapshot applied; null for the owner, and for a viewer before its first snapshot. */
 export type ViewerTier = 'trusted' | 'safe' | null;
 
+/** What a viewer of each tier sees, in two words: on Sharing's list and form, and over the preview it opens (sharing v1.2). */
+export const TIER_SEES = { safe: 'Loan health', trusted: 'Balances too' } as const;
+
 export function viewerTier(s: ViewerAccessState): ViewerTier {
   if (!s.viewerMode || !s.viewerDataLoaded) return null;
   return s.viewerSafeSnapshot === null ? 'trusted' : 'safe';

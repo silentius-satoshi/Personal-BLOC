@@ -3938,6 +3938,116 @@ goes red.)
       asked again over a reading that was left, too, and of this device's own balance, and could bring a deleted reading's back (IN STEP asks for it by
       name now: what is said again after a restore is a balance a reading that is there gives, or the backup's own, which no
       reading of its journal gave).
+- **Sharing — a change reads the relays first, and a removed viewer stays removed (BL74's call 3; the queue's 5c; 2026-12-24)**
+  (spec `pbloc-spec-sharing-v1` v1.7; Heavy; one plan field, `removedViewers`, and one device-local flag, `viewerCopiesOwed`, no store bump; a random number for each new
+  viewer, BL86; no plan over one unseen, BL87; silence is no answer, BL89; the relays looked at right before each send, BL90; a removal dated ahead of the clock, a change read
+  back, BL92, and three seconds later, BL93; none made over one made since the tap, BL94; +3 unit files, +83 unit tests; +1 e2e file, +20 e2e tests; every ⭐ red with its line planted out):
+  - `src/lib/nostr/__tests__/pullGate.test.ts` (8, new; the gate on its own, no store and no relay): ⭐ THE LATEST WORD (of two pulls that overlap
+    the one that began last counts, whichever lands last) · ⭐ LOOK FIRST (none before the session has pulled, nor within seconds of a pull or
+    a look; then one, for all who ask at once; a clock set back; a relay just added; a pull under way is waited for, and will do; none with nothing to send) · ⭐ LOOKED
+    AGAIN (one that took its time, or brought a relay: once more, three at most; one that could not see: not; a pull begun meanwhile isn't waited for where the look was good) · ⭐ GOOD FOR
+    A MOMENT (a second and a half; and not at all once it was called old) · ⭐ WHO ANSWERED LAST (of these very relays, less than a minute ago, where one was silent) · ⭐ WHAT THE RELAYS HOLD (the newest, not the last to come) · ⭐ NOT AGAIN TO THE SAME (ten minutes
+    where they took it; two seconds, and twice as long each time, where one didn't; from the start where it changed, or one relay more has answered) · ⭐ AT ONCE (a later one there, the list being changed, a tap).
+  - `src/lib/nostr/__tests__/askRelays.test.ts` (6, new; nostr-tools' OWN pool on sockets in this process, copies signed with an invented
+    key): ⭐ SAID, NOT SILENT (holds none, holds the copy, shows it and stops: it has answered; refuses the question, never answers, too late, shows
+    something else and stops, or a forged copy, hangs up, not reached in time, not there: it has not) · ⭐ SAID EACH ON ITS OWN (of several, those that
+    have not; given longer, the late one and the one slow to reach have) · ⭐ EACH RELAY'S OWN (the copy each holds as the asking ends: one replaced while
+    the question was open is not held any more; of one that keeps every old copy, its newest) · ⭐ PUT AWAY (the phone sleeps while the question is out, for hours or seconds: what one
+    relay had said by then is no answer; a page busy for a moment has slept through nothing) · ⭐ OF ONE SECOND (two copies with one date: the lower id is the newer) · ⭐ NOT WAITED FOR AGAIN (a relay that did not answer a moment ago, silent or out of reach, has a third of a
+    second more than the others, and is hung up on; back in time, it is heard).
+  - `src/lib/nostr/__tests__/sharingList.test.ts` (63, new; two devices THROUGH THE SYNC ITSELF — pull, merge, publish, each
+    opening a fresh module graph on what the device had stored — on one fake relay that can be behind, refuse, be out of reach, slow, or
+    silent, and in some stories two more beside it, alike, or one of them silent too; a viewer is a plain object whose "key" is its number, so no key is made): ⭐ IN THE SAME SECONDS (the phone's
+    removal reaches the relay right before the Mac's edit, its copies, a change of its own to the list, or a new key for her, on a relay that says no to an older plan and on one that says nothing: the removal and the tombstone stand, the edit goes
+    out merged at once, no trouble is shown) · ⭐ BALANCES OFF (switched off on the phone as the Mac sends a copy with them) · ⭐ TWO LISTS AT ONCE (the phone adds someone in the very moment the Mac adds, removes or switches one: first or next, saved before or after, said or not, both changes are in it when the Mac says "sent", and no one on it is told to go) ·
+    ⭐ LANDS AFTER (the phone's plan lands two seconds after the Mac's change, over it, its list saved before or after, or its log with the Mac's change in it and its list without; what stands as "sent" is said; and another after that) · ⭐ BY WHICHEVER WAY (the phone's plan comes live while the Mac's change waits to be read back: the repair that sends the plan then sends both) · ⭐ ONE AT A TIME (two changes tapped, one of them failing) · ⭐ A NEW KEY AND A SWITCH (a new token on one device, his balances off on the other: the new key, and none, whichever puts it together) ·
+    ⭐ SET LAST (a person's balances switched here as the Mac is at the list: what the Mac set since stands, an hour after or a second, also by a build that keeps no time; a list of the Mac's that had not heard of it takes nothing back, sent in the same moment, or an hour later, or dated by a fast clock; and one set here after a fast clock's is the later) · ⭐ OVER WHEN IT IS OVER (someone added here, taken off the list two hours later by an older build: off it) · ⭐ SET SINCE THE TAP (a new token, or a switch, tapped on a phone that is put away before it is made: what the Mac did since stands, not even for a moment otherwise, her newer key is not ended; what is tapped after that is made) · ⭐ NOT READ BACK (the relay answers no question after it; another's list each time it is read back: "kept") ·
+    ⭐ THE LIST IT WAS MADE ON (what the other device switched while a key was made is not put back; a new key it gave meanwhile stays, though a third device had not heard of it) · ⭐ LEFT OUT, NOT ENDED (a list that had not heard of her: she is not told to go; one removed is) ·
+    ⭐ HEARD ON THE WAY (the phone's list, brought live or shown by one relay alone while the Mac's was being sent over it) · ⭐ AND ONCE MORE (a second one right after) · ⭐ KEPT, AND ONE MORE (a change kept here goes with the next) ·
+    ⭐ WHAT THE OTHER KNOWS (a plan dated last on a list from before; a new person the other has heard of and changed) · ⭐ AHEAD OF THE CLOCK (30 s, 10 s, none; a tombstone ten minutes) · ⭐ REFUSED ONCE (asked too often: no word on the next, dated ahead like any; a relay that takes nothing from the future, or a minute of it: each once more, at once; a tombstone alone) · ⭐ REFUSED, NOT UNANSWERED (what none answered is not sent again; what is refused never under what the relays have) · ⭐ NOT OVER HER TOMBSTONE (a copy turned down, for a later one being there or for now, as she is told to go: not sent again) · ⭐ THE ONE BEGUN LATER (a copy still with the signer when she is removed) · ⭐ TOLD, THEN SENT (the
+    tombstone too) · ⭐ TOLD ALREADY (another device's own tombstone is there first) · ⭐ TOLD BY AN OLDER COPY TOO · ⭐ THE COPIES ALONE (a look and the copies, nothing else sent; no one to send to, no look) · ⭐ NOT THE JOURNAL AGAIN (two relays take and answer nothing, the third shows an old one; with something new in it, at once; and
+    where all answer, put right at once) · ⭐ NOT EVERY MINUTE (the plan, on one relay; at the next try where another device's took its place there, and not for one of its own, shown late) · ⭐ A BAD MOMENT (one relay dead, another that takes nothing as an edit goes out: seconds later; one that never does: less and less often; a tap: at once) · ⭐ WORTH THE WAIT (a slow relay it is owed to has the longer time) · ⭐ NOT KEPT WAITING (one found silent a moment ago) · ⭐ ONE REFUSAL (of the newest one shown, older than this device's own) · ⭐ BROKEN OFF (a signer that can't be brought back; a look half-way) · ⭐ THE KEYS
+    PUT OUT (the page's code: both wiped) · ⭐ ONE OF THREE (the
+    change is on two relays, and the phone hears the third, which missed it: nothing changed on it, no one fed, what is done there goes to it and stays owed) · ⭐ BEFORE IT
+    LEAVES (put away while the signer has the plan, or a copy, in hand: hours later it takes the place of nothing sent since) · ⭐ TAKEN BACK (a new viewer who could not be sent, taken back
+    hours later: who was added on the other device meanwhile stays; and out for good, though a list without her had come first) · ⭐ WHILE THE KEY IS MADE (put down in the middle of it: the list is read again right before it is
+    saved, or nothing is changed) · ⭐ LEFT OPEN (a phone in
+    front for hours, its live connection gone, while the Mac removes a viewer: a setting — also with the clock set back, and out of reach, where it waits and says so —, an
+    entry, a change to the list: the removal stands, she is sent nothing, what was done goes out merged; the Mac's journal comes in) · ⭐ PUT AWAY
+    MEANWHILE (its sync not over: the list is read again before the change is made, so who was added since stays) · ⭐ EVERY COPY (a restored phone beside an emptied
+    relay, the one with the plan silent: when it answers, its copy, older by date, is taken in and sent to all) · ⭐ ONLY WHERE IT WAS READ (an edit goes to the relay
+    that answered; the silent one, with the newest, keeps it, and nothing is lost) · ⭐ ON ONE ALONE (one relay's yes, the other silent: "kept", and owed) · ⭐ NOTHING NEW,
+    NOTHING OPENED (three looks open no copy; an old copy on a relay that takes nothing is opened once, and starts no sending) · ⭐ A COPY THAT DOESN'T
+    OPEN (held for one more try, then passed over; never for a signer that is away) · ⭐ SYNC FIRST (a phone that is behind
+    changes the list as the relays have it, and it is on the relays at once) · ⭐ NO CONNECTION (nothing made, nothing sent) · ⭐
+    ITS OWN READ (a sync under way read the relays before the tap, two seconds ago or half a one: a look of its own) · ⭐ NOT ITS READ (a copy the live subscription brings
+    meanwhile; and a pull someone else begins as the shared sync ends) · ⭐ KEPT (not taken: made here, the next sync sends
+    it) · ⭐ A NEW KEY (relays that say they hold none are read: the first viewer; and where they lost the plan, a change puts it back whole; one that does not
+    answer changes nothing; beside one that never does, the plan goes to the others first) · ⭐ NO PLAN HERE · ⭐ NEVER AGAIN (a stale list
+    saved last: gone on both, the last thing sent to her a tombstone, an edit since feeds the other viewer alone; and a viewer
+    that list does not hold is off it, a named limit) · ⭐ HER NEW KEY TOO (removed on one device, given a new key on another
+    that had not heard: out on both, the new key's last copy a tombstone) · ⭐ A NUMBER EACH (5,000 drawn: none twice, each whole
+    and under 2^52, over the whole range) · ⭐ FOUR WORDS (what a token is locked with: 5,000 made, none twice, four words of the list
+    each, over the whole of it) · ⭐ NOT BEFORE THE FIRST PULL (an entry logged before the session's pull goes out and
+    feeds no one; its premise: the journal's publish) · ⭐ READ NOTHING (the same after a pull that found no relay, or one that does not
+    answer, the first or a later one; the copies are owed, the journal is not sent again for them, and they go with the next that reads) · ⭐ NOT OVER A PLAN UNSEEN (no relay, or one that does
+    not answer, four syncs running: this device's own waits, and goes merged; a slow one is given longer, and one tap does; one that says it
+    holds none is given it) · ⭐ A RESTORED PHONE (a backup on a new phone before its first sync, where the relay does not answer: its plan waits, no one
+    is added; then merged, as at once on a slow line) · ⭐ ONE SPEAKS FOR ITSELF (beside a silent relay that has the plan, the others say they hold
+    none: no change, no one fed, the silent one left alone; the plan goes to the others, where it is taken, and is read there next) · ⭐ ANOTHER KEY FOR HER (a
+    rotated-out key) · ⭐ UPDATED HERE (a store
+    left by a build from before `removedViewers`: its first sync sets the list right, though the log brings nothing new).
+  - `planEvents.test.ts` (20 → 22): ⭐ NEVER BACK (every order of the log; by the key, and by the number) · ⭐ KEPT WHILE IT ADDS
+    (90 days, a burst, the budget; one that adds nothing goes). `planLogSize.test.ts`'s ⭐ FOLD-SAFE sweeps `removedViewers` too,
+    its oracle with the rule written its own way. `viewerRoster.test.ts` (7 → 8): ⭐ THE NUMBER IT IS GIVEN (kept whole through
+    the log; nothing counted up) · ⭐ ENDED FOR GOOD (removed — the key and the number — or given a new key: one emit, the
+    tombstone queued; a tier ends nothing) · ⭐ ALREADY GONE. `publishAckQuorum.test.ts` (10 → 11): ⭐ ONE WORD FOR ALL (what several relays'
+    answers to a send that failed come to: a later copy on one of them, a refusal, or no word).
+  - Changed: `characterization.test.ts` (114 persisted keys, 48 settings), `useNostrSync.test.ts` (⭐ THE COPIES ALONE: what a tick sends), `bridgeRetired.test.ts` (RETRY's wiring, and that a tap or a wake is none), `viewerSnapshot.test.ts`,
+    `viewerSettingsApply.test.ts`, `exportPlan.test.ts`, `validatePlanBackup.test.ts` (the removed keys leave in no snapshot and
+    no backup, and come in by neither); `planLoadPull.test.ts` (15 → 16: ⭐ SEEN, the table of what a pull makes of the relays'
+    plan); `viewerFanout.test.ts` (after the session's first pull); `removedViewer.test.ts` (its fixture's removal was the other
+    device's; ⭐ LANDS re-cut: what waited on a pull that failed is not sent over a plan unseen); `planEventsCutover.test.ts` (an add
+    emits the list alone); `planLoadGuard.test.ts` (its viewer brings a number).
+  - `e2e/sharing.spec.ts` (20, new; Settings › Sharing in the browser, one relay in the test's own process, an invented key
+    wrapped with a PIN, or with Face ID — Chromium's virtual authenticator, `hasPrf`): ⭐ ADD, NEW TOKEN, REMOVE (her number not the
+    first of a count, and the one that gives her key, by the app's own derivation, before and after the new key) · ⭐ FACE ID (a new
+    key takes the old one's place, and adds no one; thought better of, the next form is empty) · ⭐ TRY AGAIN (a mistyped
+    PIN, then no connection: the form still hers, in view on a short screen, and so is what it says) · ⭐ ONE THING AT A TIME (the
+    people, the form, the token, each alone; a name, the PIN, and the button waits for both; she starts at `safe`; the token copied
+    whole, and opened by the four words beside it; there after 9 minutes, gone after 10) · ⭐ THE OTHER PHONE (it connects by the viewer's
+    own sign-in, the token pasted and the words typed: no amount of the owner's on its screen until balances are shown; removed,
+    nothing of the plan left on it) · ⭐ BY ITSELF (a phone opened with no relay, then with one that
+    refuses the question each time the app asks again: an entry and an edit feed no one and go over nothing; once it answers, the dirty retry sends both) ·
+    ⭐ GONE MEANWHILE (removed on the other device while the phone locks their new token: none is shown, and it says so) · ⭐ GONE IN THAT MOMENT (the removal lands right after the new token's plan) · ⭐ ANOTHER TOKEN MEANWHILE (the other device has read the new key and given a newer one: none is shown, and it says why) · ⭐ TAKEN UP LATER (a phone that has not heard of two new tokens gives the one after them; one put away while it makes a token, two more given meanwhile: the newer stands, and it says so) · ⭐ SET SINCE (balances switched on, and off on the other device before it is made: off, and it says so; tapped after that, on) · ⭐ TAKEN BACK ALL THE SAME (a new person's list turned down just as another device's, without him, comes in live: nothing changed, it says, and his number is never used) · ⭐ PUT DOWN (a phone put down while it locks a new person's token: an hour later, who was added on the other device is still in the list) · ⭐ LEFT OPEN (a phone in front that hears nothing
+    live, an hour on: a setting, then an entry, each after a removal on the other device) · ⭐ BEHIND (two devices) · ⭐ NOT CHANGED (no connection: a tier, a
+    removal, a new viewer) · ⭐ NOT TAKEN (a relay that answers and takes nothing: a new viewer taken back, no token, the list not saved again; a new key,
+    or a removal, kept, and said to be on its way) · ⭐ LEFT IN THE MIDDLE (the page left while the list is read, or the key made: no one added whose token could not be shown) · ⭐ ONE CHANGE AT A TIME (no second tap;
+    "Remove …?" not carried to the next card; the PIN gone with its form) · ⭐ A LONG NAME (43 letters at 320 px; the form keeps its person's name). With the page's new words: `sharingPreview.test.tsx`, `ownerHeader.test.ts` (ONE
+    RULE), `viewerAlmanacWiring.test.ts` (PREVIEW), `e2e/viewerAlmanac.spec.ts` and `e2e/v2Look.spec.ts`.
+  - Planted bugs (241, each an exact-once edit, red where named; S90–S92, S114, S115, S137 are out with the lines they cut): S1–S2 the fold (the filter; the keys by the last word) · S3, S27, S131
+    the number (one of a few; 32 of its bits; Math.random) · S28 the store's own number in its place · S29–S30 a removal that ends the key
+    alone · S4–S6 compaction (90 days and bursts; the budget; everything kept) · S7–S12 the store's actions (the key not ended;
+    the tombstone not queued; a viewer already gone), S93, S196 one taken back by saving the list again, or only where they are in it just then · S13–S15, S18–S20, S32, S75, S94, S134 `changeSharing` (no read; no look right before the change, or once the
+    key is made, or one a moment old; relays that did not answer; no plan; not sent; not said; a live copy; a sync that throws), S199, S200 one begun while another is under way, or never behind one that failed · S107–S110, S117, S140, S144, S147–S151, S170–S182, S188, S195, S197, S198 the reading back (none; at once and no later, or a second later; the last word alone; an old list for news; a new person
+    as they were added; the tombstone not waited for; given up when second; something still to go; one try; a list heard on the way, live or on one relay; this change's own saves for another's; a number, or a key, that has ended put back; a switch left behind
+    with the key that ended, or the other device's, where the key was made here; one made here left out of the list that came, or put over one set there since by a build that keeps no time; when it was set not kept, or by the clock alone, or lost as two lists are put together, S201–S203 one made over what was set, or given, since the tap, or dated as it is made; the lists put together only where the relays have just been looked at, or not as they are read back; "sent" where it could not be read, or once the goes are used up; the change measured from the key's being ready and not from its beginning; S204 never over) · S21, S33–S35, S78, S119, S136
+    the fan-out (before the first pull; after it, whatever it saw; any pull that saw; owed to no one, or as the plan; no one to look for; a whole sync at each try) · S36, S40–S43, S98, S99 the plan over one unseen
+    (sent; the copies that don't open; the sync that doesn't say; an older one shut once, or for good) · S31, S60–S63, S76, S77, S79–S81, S100, S101 the look before a send (a pull not waited for; none; for the copies; good for the day, or for five seconds; a clock set
+    back; the journal left behind; the wait not said; the older of two; its own way out; one for each who asks; called old, and not heeded), S83, S87–S89, S97 (a relay just added; one look, however long it
+    took; no end to them; a signer that is away; held behind the retry's own pull) · S142, S167 dated once it is locked, or its date kept in mind only then · S111–S113, S116, S141, S152, S153, S168, S169, S183–S187, S191–S194 ahead of the clock (a removal, a tombstone, any other change, the copy after one by the clock; every copy; a tombstone half a minute; refused, not sent once more, or dated ahead all the same, or from ten minutes to none, or its second word taken; one refusal for good; "newer" for trouble, or not heard beside a refusal; left for the
+    next sync; out of reach for a no; a copy with balances; a copy sent over a later one, or once more though her tombstone has been begun; S205, S206 what none answered sent again, or under what the relays have), S143, S154, S190 the tombstones (two at them; one that meets a later one left for the next sync; whoever drops off the list told to go) · S102, S145, S146 what the relays hold · S103–S106, S155–S161, S165 the same plan to the same relays (one that changed; one more relay; for good; at each try; one that failed as long as one taken, or as short each time; one taken as if it failed; another
+    device's in its place, or its own shown late taken for one; the list being changed; a tap; longer for others) · S120–S122, S189 the journal again (at each sync; not even where all answer; never; whatever is new in it) · S64–S67, S70, S71, S118 every copy (the newest alone; not
+    sent on; opened each time; old news taken for news; one that doesn't open; whom it drops not told), S95, S96, S135 (beside one that is no plan; for a signer that is away; a look that broke off) · S68, S69 only where it was read, and two relays' yes · S85 one relay's word where there are three · S16, S17, S37–S39, S48, S49, S55–S59, S86,
+    S124–S130, S164 the asking (their word not taken; silence taken for it; not asked again; given no longer, or none where the plan is owed; one silent relay keeps the plan off the others, or every look waiting, or is never waited for again, or not a moment; the silent ones alone asked again;
+    waited for though the plan is there, or no relay is; one speaks for all; the plan sent to the silent ones too; a new key's not sent to
+    those that hold none, or one sent by a device without the plan, or by one with nothing to send; two of one second; one just added hung up on) · S50–S54, S72–S74, S82, S84, S162, S163, S166 what a relay said, and holds (a refusal; whoever is reached; EOSE inside a copy; another spelling;
+    a pool that takes no socket class; before a sleep, or a short one, or one that was none, or one its answer ended; another event; a forged one; every old copy; one replaced meanwhile) · S22–S25 the snapshot
+    and the backup · S26, S133 the list set only where the log has moved, or the viewers alone · S44, S45, S132 the four words · S138, S139 the keys left in memory · X1–X45 (no 30) the page, in the browser (X8 a count; X9 a number
+    that isn't the key's; X10 a new key not sent, and nothing said; X11, X12, X14, X36 whose new key; X13, X17 in view; X15, X16 the
+    app's own retry; X18, X23 how long a token stays; X19 other words shown; X20 the button; X21 dollar amounts from the start; X22, X35 a
+    name, or the PIN, left on the form; X24, X38 a token shown for someone gone meanwhile, or in that moment, X39 someone given a newer one said to be removed; X40 a new one not in the list just then said to be, and not taken back; X41 the key made from the page's own list; X42–X45 a token, or a switch, made over what was done since the tap, by the phone's clock alone, or with no word of it; X25 a refusal taken for "none"; X26, X27 no look before the plan, or the copies; X28 one taken back by saving the list again; X29 the list saved as it was before the token was made; X31 the
+    page left in the middle; X32–X34 a second tap, and "Remove …?" on the next card; X37 a long name). One of Claude Code's own can't be caught, being no change: the look's pool told not to reconnect, which is the pool's default.
 - **The sync fixes' leftovers (the queue's 5d; 2026-12-14)** (spec `pbloc-spec-sync-leftovers-v1` v1.5; Standard; no
   store change; +4 unit files, +26 unit tests; e2e unchanged; every ⭐ red with its line planted out):
   - `src/lib/nostr/__tests__/planPublishLane.test.ts` (15, new; the pull held at the relays' query, every publish
@@ -4041,8 +4151,8 @@ goes red.)
     and read BEFORE the pull lands: a page's digest is real crypto, off the thread, and read after the landing the test
     passes on a busy machine with the fan-out's wait taken out) · CONTROL (the same edit after the landing feeds nobody removed) ·
     ⭐ RE-TOMBSTONE (the fold that dropped V queues V's revocation, sent by this device) · ⭐ SIGNER (a NIP-46 signer still
-    reconnecting: nothing is published until the pull behind it lands) · ⭐ LANDS (a pull that fails still lands: the
-    edit that waited goes out, the gate open again) · ⭐ ONE REPAIR (the relays' plan behind: one publish of the merged
+    reconnecting: nothing is published until the pull behind it lands) · ⭐ LANDS (a pull that fails still lands, the gate open
+    again: the edit that waited goes with the next pull that sees the plan — it went out at once until the sharing piece) · ⭐ ONE REPAIR (the relays' plan behind: one publish of the merged
     plan, not two) · ⭐ EVERY WAY OUT (no signer to pull with, or a restore that throws: the pull is landed).
   - Changed: `mergeRecords.test.ts` + ⭐ STAMP (`nextJournalStamp`: one past every stamp it supersedes, never behind the
     clock).

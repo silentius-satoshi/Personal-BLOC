@@ -17,9 +17,10 @@ import type { PlanField, PrefsField } from './settingsFields';
 import type { PlanPolicySettings } from '../lib/planPolicy';
 import type { RearmableBreakerState } from '../simulation/supportPolicy';
 
-// Multi-viewer roster (M1) — one provisioned viewer. `index` is stable + monotonic (never reused after
-// removal); `pubkeyHex` is the derived viewer pubkey the snapshot encrypts to; `tier`/`keyVersion` are
-// per-viewer (M2 rotation bumps a single slot). SYNCED in the owner's settings, STRIPPED from viewer payloads.
+// Multi-viewer roster (M1) — one provisioned viewer. `index` is the number their key was made with, theirs for good:
+// random since 5c (sharingChange's newViewerNumber), counted from 0 before it. `pubkeyHex` is the derived viewer pubkey
+// the snapshot encrypts to; `tier`/`keyVersion` are per-viewer (M2 rotation bumps a single slot). SYNCED in the owner's
+// settings, STRIPPED from viewer payloads.
 export interface ViewerSlot {
   index:      number;
   pubkeyHex:  string;
@@ -27,6 +28,7 @@ export interface ViewerSlot {
   label:      string;
   tier:       'safe' | 'trusted';
   keyVersion: number;
+  tierAt?:    number;   // 5c — when their tier was last set, by the tap and not by the save (updateViewerSlot); of two devices' the later stands (lib/nostr/sharingChange)
 }
 
 type Tier = 'min' | 'rec' | 'ideal' | 'custom';
@@ -333,11 +335,18 @@ export interface StoreState {
   // NIP-44 encrypt target), display npub, owner nickname, per-viewer tier + keyVersion. SYNCED as plan events on
   // the OWNER's plan-events:v1 (roster + removals propagate across the owner's devices) but STRIPPED from every viewer
   // snapshot (a viewer must NEVER learn who else the owner shares with, their tiers, or key versions).
-  // nextViewerIndex is a monotonic counter — an index is NEVER reused after removal.
+  // nextViewerIndex — the count new viewers were numbered by before 5c. No action uses it any more; it stays in the plan for
+  // a device not updated yet. removedViewers (5c) — the keys of viewers removed, or replaced by a rotation, and the
+  // numbers of those removed: never in the list again, whatever an out-of-date device saves later. Synced and stripped as
+  // the roster is.
   viewers:            ViewerSlot[];
   nextViewerIndex:    number;
+  removedViewers:     string[];
   // Device-local durable queue for viewer revocation tombstones.
   pendingViewerRevocations: string[];
+  /** 5c — the viewers' copies are owed: the list could not be read when they were due (syncEngine). Device-local persisted, as the one above. */
+  viewerCopiesOwed: boolean;
+  setViewerCopiesOwed: (v: boolean) => void;
   // Viewer access (Phase 2, viewer-side / READ-ONLY) — device-local, NEVER synced. This install is a read-only
   // viewer of the writer at viewerWriterPubkey, decrypting the viewer:v1 snapshot with viewerSecretKey.
   // ⚠ Phase 2 stores viewerSecretKey as PLAINTEXT hex — Phase 3 will passkey/keyVault-wrap it.
@@ -364,9 +373,10 @@ export interface StoreState {
   setWriterKeyWrapMeta:  (v: WrapMeta | null) => void;
   setKeyProvenance:      (v: KeyProvenance | null) => void;
   setBackupVerifiedAt:   (v: number | null, nostr?: NostrParam) => void;
-  addViewerSlot:         (slot: Omit<ViewerSlot, 'index'>) => void;
+  addViewerSlot:         (slot: ViewerSlot) => void;
   updateViewerSlot:      (index: number, patch: Partial<ViewerSlot>) => void;
-  removeViewerSlot:      (index: number) => void;
+  removeViewerSlot:      (index: number, unsent?: boolean) => void;
+  setViewerSlots:        (viewers: ViewerSlot[]) => void;
   queueViewerRevocation: (pubkeyHex: string) => void;
   clearViewerRevocation: (pubkeyHex: string) => void;
   setViewerMode:         (v: boolean) => void;

@@ -99,7 +99,7 @@ The local store (`personal-bloc-store`, **v21**, zustand persist, optionally enc
 
 | Partition | Contents | Why it lives there |
 |---|---|---|
-| **Synced plan** (42 fields; with the 5 prefs, `SETTINGS_FIELDS`' 47) | income, expenses, `blocApr`, `creditLine`, the advisor anchors and `asOf` stamps, the CB loan fields and band settings (`cbLtvTriggerPct`/`cbLtvTargetPct`/`cbRotateBackPct`/`cbEmergencyCeilingPct`), min-payment config, skip flags, `nostrRelays`, `backupVerifiedAt`, the viewer roster | the plan itself — every field rides the plan-events log (`settings:v1` retired at 4e); `SETTINGS_FIELDS` in `src/store/settingsFields.ts` is the single source of truth for the list |
+| **Synced plan** (43 fields; with the 5 prefs, `SETTINGS_FIELDS`' 48) | income, expenses, `blocApr`, `creditLine`, the advisor anchors and `asOf` stamps, the CB loan fields and band settings (`cbLtvTriggerPct`/`cbLtvTargetPct`/`cbRotateBackPct`/`cbEmergencyCeilingPct`), min-payment config, skip flags, `nostrRelays`, `backupVerifiedAt`, the viewer roster and its removed keys | the plan itself — every field rides the plan-events log (`settings:v1` retired at 4e); `SETTINGS_FIELDS` in `src/store/settingsFields.ts` is the single source of truth for the list |
 | **Synced prefs** (5 fields) | `tabOrder`, `hiddenTabs`, `simpleMode`, `btcBuyingUnit`, `venueColors` | device taste — a stale clobber is harmless and self-corrects, so they stay whole-object LWW on `prefs:v1` instead of joining the event log |
 | **Device-local** (never synced) | `writerKeyWrapped`/`writerKeyWrapMeta`, `viewerKeyWrapped`/`viewerKeyWrapMeta` (encrypted key material), `keyProvenance`, the derived collateral caches (`strikeCollateralBtc`, `cbCollateralBtc`) | key material must never leave the device; derived caches converge via the day log instead of being synced as facts |
 | **Transient** (in-memory only) | unwrapped keys (zeroed after use), `viewerUnlocked`, live sync/dirty machinery | exists only while the app runs; nothing to persist |
@@ -163,7 +163,7 @@ Crash lens: the safety view also computes Strike's LTV at price × 0.2 — an 80
 
 ## State of the app, one line
 
-Store **v21** · 47 synced settings fields (42 plan + 5 prefs) · more than 3,600 vitest tests plus a Playwright gesture harness · event-sourcing shipped through Phase 4e (the settings bridge retired). These are the facts that drift; when this page and the repo disagree, the repo wins.
+Store **v21** · 48 synced settings fields (43 plan + 5 prefs) · more than 3,600 vitest tests plus a Playwright gesture harness · event-sourcing shipped through Phase 4e (the settings bridge retired). These are the facts that drift; when this page and the repo disagree, the repo wins.
 
 ---
 

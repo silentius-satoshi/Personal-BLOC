@@ -9,7 +9,17 @@ vi.mock('../../lib/nostr/syncNow', () => ({ syncNow: vi.fn() }));
 vi.mock('../../lib/nostr/liveSync', () => ({ openLiveSync: vi.fn(), closeLiveSync: vi.fn() }));
 vi.mock('@nostrify/react', () => ({ useNostr: () => ({ nostr: {} }) }));
 
-import { scheduleDirtyRetry } from '../useNostrSync';
+vi.mock('../../lib/nostr/syncEngine', () => ({ publishViewerSnapshotNow: vi.fn() }));
+
+import { scheduleDirtyRetry, owedNow } from '../useNostrSync';
+
+describe('⭐ owedNow — what a tick sends', () => {
+  it('⭐ THE COPIES ALONE — the viewers\' copies owed and nothing else: a look and the copies, not a sync, which would read the journal and send all of it where the one relay that answers is behind; with anything else owed a sync, which sends them too; nothing owed, nothing', () => {
+    // Mutations: a sync for them too → red: the journal goes out again and again, for as long as the app is in front; the copies before the rest → red: a setting waits
+    const none = { recordsDirty: false, planDirty: false, prefsDirty: false, pendingRevocations: 0, copies: false };
+    expect([owedNow(none), owedNow({ ...none, copies: true }), owedNow({ ...none, planDirty: true }), owedNow({ ...none, planDirty: true, copies: true }), owedNow({ ...none, pendingRevocations: 1, copies: true })], 'THE COPIES ALONE').toEqual([null, 'the copies', 'a sync', 'a sync', 'a sync']);
+  });
+});
 
 describe('scheduleDirtyRetry', () => {
   beforeEach(() => {

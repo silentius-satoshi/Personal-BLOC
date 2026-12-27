@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
 import { buildViewerSnapshotPayload } from '../../store/payloads';
 import { selectSafetyViewInputs, previewSafeSnapFromPayload } from '../../simulation/safetyView';
+import { TIER_SEES } from '../Layout/viewerAccess';
 import { ViewerHomeView } from './ViewerHomeView';
 import styles from './ViewerPreview.module.css';
 
@@ -10,7 +11,7 @@ const noop = () => {};
 
 /** BL50 — the preview's own label: the same words over its home and over the Almanac it opens. */
 export function previewLabel(trusted: boolean): string {
-  return `PREVIEW · what your viewer sees — ${trusted ? 'Trusted mode' : 'Safe mode'}`;
+  return `PREVIEW · what your viewer sees — ${TIER_SEES[trusted ? 'trusted' : 'safe']}`;
 }
 
 /** BL50 — over the Almanac a trusted preview opens: the label alone (the header's "← Preview" is the way back). */
@@ -76,18 +77,18 @@ export function ViewerPreview({ trusted, override, setOverride, onOpenAlmanac }:
               aria-pressed={!effectiveTrusted}
               onClick={() => setOverride(false)}
             >
-              Safe
+              {TIER_SEES.safe}
             </button>
             <button
               className={`${styles.modeBtn} ${effectiveTrusted ? styles.modeBtnActive : ''}`}
               aria-pressed={effectiveTrusted}
               onClick={() => setOverride(true)}
             >
-              Trusted
+              {TIER_SEES.trusted}
             </button>
           </div>
           <span className={drifting ? styles.driftCaption : styles.actualCaption}>
-            {drifting ? `previewing — actual: ${trusted ? 'Trusted' : 'Safe'}` : 'actual setting'}
+            {drifting ? 'previewing' : 'actual setting'}
           </span>
         </div>
       </div>

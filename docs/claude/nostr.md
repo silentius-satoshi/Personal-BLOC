@@ -427,7 +427,15 @@ src/
                                     # 'held' (heldWithoutPlan(channel)) before setNostrSyncing, the dirty flags kept (the
                                     # sync after the plan loads sends them); publishViewerSnapshotNow returns; and
                                     # publishRelayListToNip65 holds (this device's list isn't the plan's yet)
-    publish.ts                      # publishEncrypted (→ Promise<number>), publishRecords (RecordsPayload
+                                    # The sharing piece: both sends look first (lookFirst), and are dated as they are begun — a change to
+                                    # the list, a tombstone, and a copy without balances after such a change ahead of the clock
+                                    # (AHEAD_S, TOLD_AHEAD_S, listNews); a relay that holds a
+                                    # newer plan has it read, merged and sent again at once (relaysSaid; outrun() where the
+                                    # list was changed: changeSharing's to make again); the copies are owed by themselves
+                                    # (viewerCopiesOwed); tombstones go one round at a time, shared (flushViewerRevocations).
+                                    # § Sync Architecture, "A sharing change reads the relays first"
+    publish.ts                      # publishEncrypted (→ Promise<number>; dated as it is begun, `aheadS` seconds ahead of the clock where the sharing list
+                                    # asks for it, and once more without where a relay refuses that), publishRecords (RecordsPayload
                                     # v2 — P3 += dayLog + dayLogDeletions, REQUIRED). The d-tags: RECORDS_DTAG /
                                     # PLAN_EVENTS_DTAG / PREFS_DTAG + viewerDTag(pubkeyHex) — Phase 4e DELETED
                                     # SETTINGS_DTAG and publishSettings (settings:v1 is retired). ViewerSnapshot += optional cbCollateralBtc (P3 BUG2 scalar) + strikeCollateralBtc (C-P4 scalar, trusted-only) + coldStorageBtc (the cold ledger's derived total, trusted-only) + strikeLastDepositISO (the plan of record's Run 2, D9 — the latest logged Strike deposit date, trusted-only).
@@ -437,7 +445,10 @@ src/
                                     # private publishSignedToRelays tail (now QUORUM-ACK min(2,pubs.length) via the pure
                                     # exported awaitAckQuorum, was first-ack; gains a `label` param + records a PublishReport;
                                     # 12s-timeout, pool close after allSettled) — extracted from publishEncrypted, whose
-                                    # signature is unchanged. Exports awaitAckQuorum + PublishReport + getPublishReports (ring
+                                    # signature is unchanged. An event is dated as its publish begins, before the signer is asked: of two to one
+                                    # d-tag the one begun later is the later, in whatever order a signer in another app answers (sharing, BL92).
+                                    # relaysSaid(e) — of a send that failed: 'newer' (a relay holds a later copy), 'no', or null (none said a
+                                    # word). Exports awaitAckQuorum + PublishReport + getPublishReports (ring
                                     # buffer, last 30 — 5b: one journal publish can be several) for DevPanel PUBLISH ACKS + Copy Diagnostics (metadata only).
                                     # Phase 4a-inst: PublishReport += eventBytes/plainBytes (real byte lengths via a
                                     # TextEncoder byteLen helper, NOT String.length — additive-only, no publish/quorum
@@ -445,7 +456,8 @@ src/
                                     # 5b: publishEncrypted calls guardPayload(dTag, plainBytes) first — past 40,960 B plain
                                     # it throws PayloadTooLargeError before any encrypt or sign; an optional minCreatedAt
                                     # floor (publishRecords passes it through). ownLatestEventId(dTag): the id this device
-                                    # last signed per d-tag (the live sub skips its own echo)
+                                    # last signed per d-tag (the live sub skips its own echo); ownLatestAt(dTag): the latest date
+                                    # it gave one, taken anywhere or not (sharing)
     payloadSize.ts                  # 5a — PURE (imports only PLAN_LOG_BUDGET_BYTES from ../planEvents/compact): a relay
                                     # payload judged where NIP-44's padding steps sit. PLAIN_STEP_BYTES 40,960 (the largest
                                     # plain JSON whose padded event stays under 64 KiB; 40,961 B pads to 49,152 → ~66 KB on
@@ -465,7 +477,7 @@ src/
                                     # v1BridgeTarget); journalSizes (DevPanel). Pinned by __tests__/journalPages.test.ts
     journalState.ts                 # 5b — store-free session state: what this device knows the relays hold (page
                                     # listings, the manifest's fingerprint, unreadable listings, the bridge, seenAt — the
-                                    # newest created_at seen, the publishes' floor), keyed by pubkey, never persisted; the
+                                    # newest created_at seen, the publishes' floor; sent — the journal it last sent and they took), keyed by pubkey, never persisted; the
                                     # last relay check (DevPanel); inJournalLane — every journal pull and publish runs in
                                     # one lane; journalIdle (tests)
     syncGuard.ts                    # 5b — store-free: guardPayload (refuse past PLAIN_STEP_BYTES, record the d-tag; a
@@ -662,7 +674,10 @@ src/
                                     # bech32 echoes the ENTIRE ncryptsec into it (and 'Unknown letter' the offending
                                     # char) — same leak class as entropyFromWords
     sync.ts                         # applyRemoteEvent — THE single apply path for a remote plan or prefs event (both transports);
-                                    # fetchAndSync → { ok, planFound } (R2b-2; was a bare boolean). `ok` = decrypt health
+                                    # fetchAndSync → { ok, planFound, plan } (R2b-2; was a bare boolean; `plan`, a PlanLook — what
+                                    # the pull made of the relays' plan, to whom alone this device's may go, and when they
+                                    # answered; every copy they show is taken in, not the newest alone (takePlan); and the look
+                                    # before a send, of the plan alone (setLook) — the sharing piece: § Sync Architecture). `ok` = decrypt health
                                     # (breaks loop on first decrypt fail). `planFound` = latestByDTag.size > 0 — computed
                                     # BEFORE the decrypt loop from a map whose keys can only be the four owner d-tags (5b: + the manifest) (the
                                     # query filters authors+#d — records, plan-events, prefs since 4e, the v2 manifest since 5b — and the build loop
@@ -682,12 +697,20 @@ src/
                                     # plainBytes, never the payload ("payload parse failed (skipped)" is retired here). An
                                     # applied plan past PLAIN_STEP_BYTES (only a build before 5a sends one) → planDirty +
                                     # publishPlanEventsNow: republished trimmed. fetchAndSync settles the rest when no plan
-                                    # event came back: no relay answered (pool.listConnectionStatus — a relay that failed to
-                                    # connect leaves the map) → unreachable; a journal (records:v1 or the manifest) →
+                                    # event came back: no relay answered (askRelays: not reached, refused the question, or ran
+                                    # out of time — asked twice, § Sync Architecture) → unreachable; a journal (records:v1 or the manifest) →
                                     # unreadable · absent (the device waits; one that holds the plan sets planDirty — it
-                                    # puts the plan back, an empty log included); nothing of this key's → none, and the
+                                    # puts the plan back, as the relays say they hold none; an empty log
+                                    # included); nothing of this key's → none, and the
                                     # device still waits — its owner decides ("Start a new plan"). A plan event the loop
                                     # never reached (a decrypt failure on prefs first) → unreadable · not-reached
+    askRelays.ts                    # Sharing (BL74, call 3) — one question to a key's relays → { events, copies, silent, reached }:
+                                    # what they showed; of the event of one d-tag, the copy each holds as the asking ends (a question
+                                    # stays open till then: one replaced meanwhile isn't held); and which have not answered about it: neither SAID
+                                    # they were done (EOSE, heard on each one's own socket) nor shown their copy of it. ⚠ nostr-tools'
+                                    # querySync gives one answer — nothing — for a relay that holds nothing, one that refuses the
+                                    # question (CLOSED) and one whose time runs out. An asking that a sleep broke off is no answer
+                                    # from any. Every query of the plan goes through here, never straight to the pool
     liveSync.ts                     # foreground-only live relay subscription — module singleton (openLiveSync/
                                     # closeLiveSync); transport only — plan and prefs events → applyRemoteEvent; a journal
                                     # event (records:v1 or the v2 manifest, 5b) → scheduleJournalPull, its own echo skipped by
@@ -944,16 +967,135 @@ vercel.json                         # Catch-all rewrite → index.html (required
 - **A stale device's plan edit or journal write doesn't feed a removed viewer** (A3-3, `pullGate.ts`): `syncNow` marks its pull in flight
   (`pullStarts` — before it restores its signer, so a remote signer's reconnect is inside the wait — landed after
   `fetchAndSync` and on every way out); the viewer fan-out (`publishViewerSnapshotNow`) and the plan publish
-  (`publishPlanEventsNow`) wait it out — the fan-out owed ONCE after it for every call made meanwhile, on the merged
+  (`publishPlanEventsNow`) wait it out (`lookFirst`) — the fan-out owed ONCE after it for every call made meanwhile, on the merged
   roster — so a plan edit or a journal write made while the pull is out never publishes the pre-pull log or feeds a
   viewer another device removed. Inside that pull the plan's repair (the relays behind) is `syncNow`'s own publish after
   the landing — one publish, not two; a live event's pull, with no `syncNow` behind it, still repairs at once. And a pull
-  whose fold drops a viewer's key from the roster queues its revocation (`sync.ts`), so whichever device sees the removal
-  sends the tombstone again. Not covered: a pull that FAILS lands too, and what waited on it goes out on this device's
-  own roster, as before the gate; and the sharing list itself — one last-writer-wins plan field, with its next-slot
-  counter another — edited on a device that is behind brings a removed viewer back and feeds it, and can hand a slot's
-  key out twice (the queue's 5c, its own item: until it lands, sharing changes on one device only, after it has synced). Pinned by `removedViewer.test.ts` (⭐ PLAN EDIT, ⭐ JOURNAL, ⭐ RE-TOMBSTONE, ⭐ SIGNER,
-  ⭐ LANDS, ⭐ ONE REPAIR, ⭐ EVERY WAY OUT, CONTROL).
+  that brings the end of a viewer's key (`removedViewers`: removed, or given a new one, on another device) queues its revocation (`takeLog`, `sync.ts`), so
+  whichever device sees the removal sends the tombstone again. (Only then. One whom a list merely leaves out, saved by a device that had not heard of them, is put
+  back in a moment by the one that added them; told to go meanwhile, they were on the list and shown nothing until the next entry.) A pull that FAILS lands too, and what waited on it is let go or held by what that pull saw (the
+  next item, which also has the sharing list edited on a device that is behind). Pinned by
+  `removedViewer.test.ts` (⭐ PLAN EDIT, ⭐ JOURNAL, ⭐ RE-TOMBSTONE, ⭐ SIGNER, ⭐ LANDS, ⭐ ONE REPAIR, ⭐ EVERY WAY OUT, CONTROL).
+- **A sharing change reads the relays first, and a removed viewer stays removed** (BL74, call 3; spec `pbloc-spec-sharing-v1`). The list
+  (`viewers`) is ONE plan field, saved whole, and the last save wins: until this piece a device that had not heard of a removal
+  brought the viewer back at its next change — and fed them — and could give a new viewer a number, so a key, someone else had had.
+  What holds now:
+  - **The relays are looked at right before each send** (`pullGate`'s `lookFirst`, the first line of `publishPlanOnce` and of
+    `publishViewerSnapshotNow`). ⚠ An edit goes out two seconds after it is made, an entry's copies right after the journal's pages,
+    and neither had a pull before it: a device left in front whose live subscription had dropped (nothing opens one again until the app is hidden
+    and shown) sent its older plan over what another device had changed hours before. A viewer removed was back in the relays' list, and was
+    sent the plan at every entry and edit after it: the next sync read this device's own copy back, and found nothing amiss, until the
+    device that had removed them was opened again (found by reading, in Claude Code's plan of v1.3; seen on two devices open at once, and in a browser).
+    So unless the relays answered within the last second and a half — a sync's own publishes, the copies after a plan — the plan alone is asked for
+    again, and what they hold is merged in; then the store is read, and sent. (Five seconds, until v1.5: a removal made on the phone within them was
+    written over by the Mac's next edit.) It costs one question to each relay; a copy already
+    taken in, or sent from here, is not opened again (`taken`: a remote signer is asked for nothing); and a relay that did not answer the last time, less than a
+    minute ago, isn't waited for again (`answeredLast`; `askRelays`' `soon`: once the others are done it has a third of a second more, and is hung up on) —
+    else one dead relay cost every look 4.4 s, and a change to the list, which looks three times, 13. What it brings that is news has the journal
+    read too (`scheduleJournalPull`). By the clock on the wall, which a sleep doesn't stop; a clock set back is no "just now". A look that took its
+    time over what it found (a signer in another app, a phone put away), or that brought a relay not looked at yet, is followed by one more (three
+    at most); one that could not see is not: whoever sends waits, and a signer that is away isn't asked twice.
+  - **What goes out is dated as it is begun** (`publishEncrypted`): right after the look it rests on, before the signer is asked, however long that
+    takes. ⚠ A relay keeps the later of two by date. Dated when it leaves, a plan that a phone was put away with, or a person's OK kept
+    waiting, took the place of whatever another device had sent meanwhile, and a viewer's copy the place of their tombstone. Dated so it takes the
+    place of nothing sent since: refused, it stays owed, and the next look merges.
+  - **What takes someone out is dated ahead of the clock** (`AHEAD_S`, `syncEngine.ts`; `aheadS`, `publishEncrypted`): a plan with news of `removedViewers` in it, half a minute; a plan with
+    any other change to the list, and a copy without balances that follows one, ten seconds (`listNews`: what the log holds and the relays' doesn't, `relaysLog`). ⚠ Two devices at work in the same seconds have not read each other, and a look, however fresh, is over
+    before the send that rests on it arrives: a removal on the phone, "sent", between the Mac's look and its edit was gone from the relays, and the one removed was fed until the phone was opened again (Claude Code's
+    run of v1.4: 27 of 76 moments, 0.1 s apart; none since). Dated ahead, a removal outranks whatever is sent without having read it: an edit, someone added. **A tombstone goes ten minutes ahead** (`TOLD_AHEAD_S`): nothing is ever to be sent to that key again, and
+    half a minute was not enough for a device whose clock ran 45 s fast: its last copy stood over the tombstone, for the one removed to open, until that device synced again (up to 48 of 121 moments on a slow line). A relay takes all this for a clock that is a little fast. One that refuses it for
+    another reason than "I hold a newer one" gets it once more at once, half a minute ahead where it was more, then dated as any other, the refused date forgotten (`publishEncrypted`) — not where something later has been begun for that address since. ⚠ And no copy is
+    ever sent over a later one that is there: it can be a tombstone (this piece's own draft did, and the one removed could read on). ⚠ A refusal says nothing of the next send: until v1.6 one "rate-limited" ended the dating
+    ahead until the app was opened again, and a removal in the same seconds as an edit elsewhere was undone once more.
+  - **"I hold a newer one" is no trouble** (`relaysSaid`, `publish.ts`): another device was quicker. The relays are looked at again, whatever the look's age (`lookAgain`), what came is merged in, and the plan goes again
+    at once, three times at most: no Reconnect, no wait for the retry. A change to the list is not sent again on the merged log's last word, which would drop the other's: `changeSharing` makes it again (below). A tombstone told so goes again at once, a minute further ahead: as a rule
+    another device had heard of the removal live, and told them first; left for the next sync, the page said "not sent yet" of a change that was there (1 in 20 of two changes in the same seconds).
+  - **Every copy they show is taken in** (`takePlan`, `sync.ts`), one from each relay: the newest by the single apply path, then the older ones.
+    One can hold what no other does, under an older date: a phone restored from its backup beside an emptied relay, the others silent, puts its
+    plan on that one alone, the newest by date from then on, and until this piece its next edit replaced the rest: the list, and every change since the backup, gone
+    for good. What an older copy says that the log's own tidy-up (`compactPlanEvents`) would drop again is no news, so a relay that takes
+    nothing any more, and keeps its old copy, starts no sending. One that doesn't open is passed over only where that is its own fault: the signer has
+    just opened another, and had the time before; a signer that is away opens none, and nothing is held against a copy for that. And beside a newest one that is no
+    plan, or can't be opened, the older ones are read all the same. ⚠ The newest one shown may itself be older than this device's own last (the relay that has that is out of reach), and unread: a
+    signer that refuses it once holds the plan back, and the second time it is passed over (`shutCopy`), or one bad copy would hold it back for good.
+  - **What a pull, or a look, saw** (`PlanLook`, kept by `pullGate`). `read`: the relays' plan is merged in here, and enough of them have answered (below) — or
+    every one of them says it holds none. `none`: what is there holds nothing this device could write over unseen (something that is no plan; the very
+    copy this device saw last, or an older one that was shut the time before too, though its signer can't open it). Undefined: it could not see — no plan
+    shown and a relay that has not answered, one shown and too few have, a newer copy that didn't open, or a pull that broke off. Which is the latest is counted, not timed.
+    ⚠ **Silence is not an answer** (`askRelays.ts`). The pool gives back the same — nothing — for a relay that holds no plan, one that
+    refuses the question (CLOSED: rate-limited) and one whose answer is not in when its time runs out (4.4 s; on a slow line the journal's
+    list is in before the plan, up to 55 KB, is). Taken alike, a device "put back" its own older plan over the newer one, and fed the
+    viewers on it; a restored phone put its backup's there. So a relay holds none only where it SAYS it is done (EOSE) and has shown none.
+    ⚠ **And one relay's word is not enough where there are three** (`enough`, `sync.ts`). "Sent" is two relays' yes, so of three any two hold it between
+    them, and one alone may be the one that missed it: a phone that heard only that one changed the list on the older copy, and who had been added since was
+    off it for good. So of three relays or more two must have answered (of four or five that is likely enough, and no more: waiting for all but one would let two dead
+    relays stop everything). Where too few have, or no plan was shown and some have not said that they hold none, all are asked once more in the same pull, and given 12 s (11 s to connect, against
+    3 s: a phone that has just woken); not where no relay was there at all. Where that changes nothing, the pull has not seen: no change
+    to the list is made and no one is fed. And an asking the device slept in (the phone put away in the middle of it, for hours or for seconds: a
+    beat each second, and one that comes three late) has heard nothing: what one relay had said by then is as old as that.
+  - **The plan is written only where it was read** (`PlanLook`'s `to`; `pullGate`'s `planOnlyTo`): to the relays that answered, whether one of
+    them showed it or all of those say they hold none (a new key's first, too), and never to a silent one: it may hold what no other has shown. Its copy stays as it is until it
+    answers; then it is taken in, and written to again. So a relay that never answers doesn't keep the plan off the others; and
+    one that never keeps it — a paid one, one for profiles alone — doesn't speak for those that have it. "Sent" is still two relays' yes
+    (`publish.ts`'s quorum), or the only one's: on one alone, the rest silent, it stays owed. Where none answers, the plan waits for as long as that lasts. While it is owed so, the retry lets the same plan
+    rest before it goes to the same relays again (`toldSome`, `toldThis`): ten minutes where they took it (`tookIt`; it went once a minute, for as long as the app was in front); where one of them did not, two seconds, and
+    twice as long each time. A bad moment is over by the next try; a relay that never takes anything isn't sent it for ever. A tap, the app in front again, the network back, a change to the list, or another device's later
+    plan there ends the rest (`tellAgain`; not one of its own, shown late). And each look gives the silent ones the longer time: a relay that takes six seconds to answer is worth waiting for then.
+  - **`changeSharing(nostr, change)`** (`sharingChange.ts`) is the page's one way to change the list: `syncNow` first (the signer, and on a device that hasn't loaded the plan the plan), then a look of its own, whatever
+    that sync read and when (a sync already under way is shared; a copy the live subscription brings is no read of the relays); then `change`, on the merged list; then `publishPlanEventsNow` at once, and the tombstone of a key that ended.
+    A `change` that makes a key first is handed `still`: called right before the list is saved, it looks again, and on a no nothing is changed (a
+    phone put down in the middle of it saved, an hour later, a list without whoever had been added since).
+    **Then, three seconds later, the relays are read back.** Another device's list, sent in the same moment, can have come before this one or taken its place, or been heard, live or on one relay, while this one was on its way (`listsSeen`: every save of the list that a copy of the plan has brought; the log's own tidy-up lets go of one that another follows within ten seconds), and the last save alone would win: one of two people added at once was off the list for good, though both
+    pages had said "sent". So whom this change added or altered is put into the list that came (`setViewerSlots`), and it goes again: four times at most. ⚠ Put in before anything goes out that rests on the list, by whichever way (`whileChanging`, called at each `lookFirst`):
+    the plan is sent too by the repair of a log that a live copy has just brought, by the retry, by an edit's own debounce, and such a one, waiting for the same answer, sent this device's list as it stood over the other's: the balances were on again, for a second or two, on
+    a device that had said "sent" (three devices, one on a slow line: 3 of 2,450 moments). One change at a time (`before`): the page can be left in the middle of one, and opened again. A list saved before the
+    change was begun, though it comes last, says nothing of it; someone added here whom the other list already has was heard of there, and stays as they are there.
+    ⚠ Three seconds (`LANDS_MS`), not at once: a device on a slow line had looked before this change was there, and its plan lands a second or two after it, over it. Read back at once, the page had said "sent" by then: a removal was
+    undone until this device synced again, or the balances stayed on (Claude Code's run of v1.5: up to 23 of 91 moments, 0.05 s apart; none since, on lines that take up to 2.5 s to connect, beyond which a device can't read the relays in time and says so).
+    *Someone changed on both devices* keeps the key that has not ended, and sees what they were switched to **last**: each switch keeps when it was tapped (`tierAt`, from the page's `setTier`; later than the one it follows, whatever the clocks say), and the later
+    of the two lists' stands, whichever device puts them together, and however late. (A switch had been left behind with the key that the other device was just ending, and the new key got the balances for good.) ⚠ By the time of the tap, not of the save, nor by which
+    list came last: a phone put away before the word, and taken up an hour later, would put its old switch back over one made since; and one whose signer took that long would lose its own to a list that had never heard of it. (Two devices that give ONE person a
+    new token at once make one and the same key, from their number and its version: both tokens open it.) What is put into a list that came is all that has changed here since the change was begun, by whichever device: also a new key another one gave while this one's was being made.
+    ⚠ *Nor is a change made over one made since the tap.* A phone put away before the list is saved makes its change as it is taken up, on the list as it is by then: so `updateViewerSlot` leaves alone a tier set later than the tap, and a key newer than the one the phone has
+    made, and the page says that it was changed on another device. (Until v1.7 the switch was dated as it was made, and the older key was put over the newer: the token given last was dead, and she was off the list for good.) A removal is made all the same: the safe side.
+    `'sent'`: the relays show it by then, and whoever was removed has been told. `'not-synced'`: nothing was changed, and the page says so. `'kept'`: changed here and not sent, or it could not be read back; the next sync sends it. ⚠ Given
+    up on purpose: changing the list offline.
+  - **`removedViewers`** — the keys of viewers removed, or replaced by a rotation, and the numbers of those removed, written in the
+    same emit as the change that ends them (`viewerSlice`), their tombstones queued with it (`pendingViewerRevocations`; the plan's
+    publish flushes them — after any copy already on its way to that viewer). A new viewer whose list could not be sent is taken back
+    by them alone (`removeViewerSlot(index, true)`), in the list just then or not (another device's, which had not heard of them, can have come first, and one that had puts them in again): the list, hours old by then if the phone was put away, is not saved again for it. It only GROWS: the fold joins every event of it
+    (`joinKeys`, `planEvents/fold.ts`), compaction keeps one that says what no later one does, whatever its age, and the folded list
+    leaves out a viewer whose key or number is there, whichever list was saved last. So where a stale list wins all the same (the
+    relay with the newest was out of reach), the removal still holds on every device that has this build — a new key that another
+    device, which had not heard, gave them included. A plan field like the roster: synced, never in a snapshot or a backup. A
+    device just updated holds the list as the build before had folded it: a pull applies the fold where the list here isn't the
+    log's, though the log brings nothing new (`sync.ts`).
+  - **A new viewer's number is random** (`newViewerNumber`, `sharingChange.ts`: 52 bits of `crypto.getRandomValues`; the owner's
+    call, BL86). The number is what tells one viewer's key from another's (`viewerKey.ts`, unchanged). Until then it was the next of
+    a count, `nextViewerIndex`, and a device that was behind counted from an old one. The page draws it, makes the key with it, and
+    hands it to `addViewerSlot`, which keeps the two together. Present viewers keep the numbers they have. `nextViewerIndex` stays a
+    plan field that nothing uses, for a device not updated yet. ⚠ The price: a viewer's key can be made again only while the list
+    that holds their number is there; if the list is lost, they get a new key and a new token.
+  - **While the latest look could not see the plan, nothing of it goes out** (`planUnseen`; `syncEngine`). *Not this device's own*
+    (`publishPlanOnce`; but to relays that say they hold none, above): as the newest replaceable event it would stand in for the relays', and what another device had changed — a
+    viewer removed, one added — would be gone from there until that device was opened again; `planDirty` stays set, Reconnect says so, and the dirty
+    retry (5 s on) sends the merged plan. *And no viewer's copy* (`publishViewerSnapshotNow`; nor before the session's first pull): the
+    roster is as this device last knew it, and may hold a viewer another device has removed, or the old key of one. The copies are
+    owed, and nothing else is: `viewerCopiesOwed` (device-local, persisted), whose retry looks at the list, and sends them once it can be seen (`owedNow`, `useNostrSync`); a sync sends them too.
+    ⚠ Never as `recordsDirty`, nor as `planDirty`: each try is then a whole sync. A pull that finds nothing forgets what the relays hold of the journal, so all of it went out again at each
+    try — 337 times in half an hour, on relays that refuse questions and take what they are sent (this piece's own v1.1 to v1.3) — and one that hears a single relay, which shows an old journal and takes nothing,
+    found it behind each time: 332 times (v1.4), for each send started the retry over at 5 s.
+  ⚠ WHAT IT LEAVES: a change that was never "sent" — one relay alone took it, and the page said so — or that the relays which took it have lost, while that one is silent here: this device goes by the older list until it
+  answers — an entry or an edit here sends one more copy to a viewer removed since — and a change made to the list meanwhile can drop off it
+  someone added there (their screen waits, and the owner adds them again); a switch that was only `'kept'` is lost, and a new token that was leaves its person off the list, with neither key, where another device changes the list before it goes; and one made in the same seconds as another device's, which was sent, can take that back as it goes. With four relays or more, the same where the two that took a change are both silent. Every relay has lost what it held, or is
+  replaced at once, and a device that had not heard opens first. (Two changes to the list at once both stand, as does one beside an edit or an entry: the package's `pairs.mjs`, every pair of them on lines of four speeds each. It rests on the key being on the device, as the page demands.)
+  A device whose clock is more than ten seconds fast: the copy with balances it sent last outranks their being switched off elsewhere for as long as that clock is ahead. One whose clock is more than ten minutes fast: a removed viewer's last copy, the same.
+  The page left while a change is under way: a removal and a switch are made all the same; where they could not be, nothing says so but the list, which still shows it as it was. The journal's own pages and the prefs, which still go out with no look
+  (the queue's 5f). And a removal made before this build, or on a device without it, is not among the removed.
+  Measured on two and three devices left open at once, through the app's own sync and nostr-tools' pool, lines and relays in trouble (the spec's §8), things done seconds apart or at once:
+  no copy to anyone removed once the app had said that the change was sent.
+  Pinned by `sharingList.test.ts` (two devices through the sync itself), `pullGate.test.ts`, `planLoadPull.test.ts` (SEEN), `askRelays.test.ts` (nostr-tools'
+  own pool) and `e2e/sharing.spec.ts` (the page: add, new key, removal, two devices, one left open, no connection, a relay that refuses the question).
   - **Fix A — KEPT:** `publishPlanEventsNow` and `publishPrefsNow` refuse before the pull (their own first-line
     gate, and `syncNow`'s `planDirty && initialSettingsPullDone` / `prefsDirty && …`). On the plan channel a fresh
     device's seed is ABSENT from its log (§6), so there is nothing seed-valued to publish anyway; the gate keeps a
@@ -973,7 +1115,8 @@ vercel.json                         # Catch-all rewrite → index.html (required
   `recordsDirty`; per day event (by id), the higher `ts` wins, an exact tie → local; a tombstone strictly newer than the
   surviving copy deletes it, and a copy at or after its tombstone survives (re-log, edit-after-delete) and drops it;
   90-day tombstone GC. Applied verbatim (`btcHeld` is recorded per entry, never re-chained). If the next publish would
-  write anything, `recordsDirty` + the repair. With no journal on the relays, nothing merges. NO receive gates.
+  write anything, `recordsDirty` + the repair — but not the very journal this device sent, and the relays took, in the last ten minutes (`JournalKnown.sent`), where one of them did not answer: the one that
+  does may keep an old one for good, and take nothing. Where all answer it is put right at once. With no journal on the relays, nothing merges. NO receive gates.
 - **The sync's clocks** (A3-6): every stamp the journal writes over an entry — an edit (past the event's own stamp and
   its Strike move's own reading's), a delete, an Undo, a month's write, its delete — is `nextJournalStamp`: at least one
   past every stamp it supersedes (the plan's `nextPlanEventTs` guard), so a slow clock's delete, correction or sign-off
@@ -1107,9 +1250,9 @@ Seven entry points — all funnel into `syncNow()` — plus a receive-only live 
 | Login | NostrAuthGate ×3 (NIP-07, bunker URI, NostrConnect QR/deep link) → fire-and-forget `syncNow(nostr)` |
 | Cold launch | `useNostrAutoRestore` (optimistic auth, reverts only if restore failed with no signer) |
 | Tab visibility | `useNostrSync` visibilitychange → visible |
-| Window focus | `useNostrSync` window `'focus'` → triggerSync — a visible desktop tab never fires visibilitychange; focus covers app/window switches |
-| Network reconnect | `useNostrSync` window `'online'` → triggerSync (+ openLiveSync when live) — catches an OS-level reconnect that fires neither visibilitychange nor focus. **DESKTOP-ONLY in practice: iOS standalone PWAs NEVER fire `online`** (`navigator.onLine` stays true through an airplane-mode cycle, device-verified Jul 2026) → the dirty-gated retry below is the iOS self-heal |
-| Dirty-gated retry | `useNostrSync` second effect (`scheduleDirtyRetry`) — while `syncDirty({ recordsDirty, planDirty, prefsDirty, pendingRevocations })` (any unpublished channel or a pending viewer revocation; 4e — until then it watched `settingsDirty`, which nothing had set since 4c, so an offline plan edit had no retry, F2), a self-rescheduling backoff (5s→10s→20s→40s→60s, cap 60s) re-invokes `triggerSync`. **live instance only** (AppShell's `{live:true}` mount — a bare SettingsMain mount must not double-publish) + viewerMode-off + backup gate satisfied + **authenticated** (4e, G1: `isAuthenticated` stays false behind the LocalUnlockGate until the tap, and a tick there would reach `restoreSigner` → Face ID with no gesture, which iOS 17.4+ allows; the unlock flips it, re-arms the chain and runs `syncNow` itself). `triggerSync` itself is not gated (the focus / visibility / online handlers on a locked device are a separate queued item). Visible ticks call triggerSync + advance backoff; hidden ticks skip the call and hold the current delay (iOS freezes hidden timers anyway). A flag transition restarts at 5s; a successful publish clears the flags → the chain tears down. The ONLY self-heal on iOS for a publish that failed offline (see Network reconnect) |
+| Window focus | `useNostrSync` window `'focus'` → `syncAtOnce`: a sync, and what the retry is letting rest goes at once (so for the tab, the network and the button too; not for the retry) — a visible desktop tab never fires visibilitychange; focus covers app/window switches |
+| Network reconnect | `useNostrSync` window `'online'` → `syncAtOnce` (+ openLiveSync when live) — catches an OS-level reconnect that fires neither visibilitychange nor focus. **DESKTOP-ONLY in practice: iOS standalone PWAs NEVER fire `online`** (`navigator.onLine` stays true through an airplane-mode cycle, device-verified Jul 2026) → the dirty-gated retry below is the iOS self-heal |
+| Dirty-gated retry | `useNostrSync` second effect (`scheduleDirtyRetry`) — while `syncDirty({ recordsDirty, planDirty, prefsDirty, pendingRevocations })` (any unpublished channel or a pending viewer revocation; 4e — until then it watched `settingsDirty`, which nothing had set since 4c, so an offline plan edit had no retry, F2), or the viewers' copies alone are owed (`viewerCopiesOwed`; the sharing piece, § Sync Architecture), a self-rescheduling backoff (5s→10s→20s→40s→60s, cap 60s) re-invokes `triggerSync` — for the copies alone `publishViewerSnapshotNow` (`owedNow`): a look at the list, and no sync. **live instance only** (AppShell's `{live:true}` mount — a bare SettingsMain mount must not double-publish) + viewerMode-off + backup gate satisfied + **authenticated** (4e, G1: `isAuthenticated` stays false behind the LocalUnlockGate until the tap, and a tick there would reach `restoreSigner` → Face ID with no gesture, which iOS 17.4+ allows; the unlock flips it, re-arms the chain and runs `syncNow` itself). `triggerSync` itself is not gated (the focus / visibility / online handlers on a locked device are a separate queued item). Visible ticks call triggerSync + advance backoff; hidden ticks skip the call and hold the current delay (iOS freezes hidden timers anyway). A flag transition restarts at 5s; a successful publish clears the flags → the chain tears down. The ONLY self-heal on iOS for a publish that failed offline (see Network reconnect) |
 | Live subscription | `liveSync.ts` while visible — receive-only transport (no syncNow); applies the other device's publishes in ≈1s desktop / 2–3s iOS (NIP-46 decrypt); 5b: a journal change lands after a 1.5 s debounce and a pull of the changed pages |
 | Manual button | "↻ Sync now" in Settings (via `useNostrSync().triggerSync`) |
 
@@ -1206,7 +1349,7 @@ an owner-side **key-rotation** affordance (honors the handoff passphrase).
   decodes `tokenOwnerNpub` / `wrapSecretKey(activeKey.sk)` UNCHANGED; `viewerCanDone`'s `!!activeKey` already
   gates a failed/in-flight decrypt.
 - **`SecretKeyCard`** — one optional additive `hint?` prop (default password-manager copy); RevealRecoveryKey +
-  OwnerKeySetup omit it (byte-identical), SharingPage passes a token hint.
+  OwnerKeySetup omit it (byte-identical), SharingPage passed a token hint (until the sharing piece's v1.2: no caller passes one now).
 - Tests: `src/lib/nostr/__tests__/viewerKey.test.ts` (determinism; domain separation by version/pubkey/sk — the
   version case ALSO covers rotation's version-bump; valid secp key; input-not-mutated + distinct-output zeroing
   contract); `handoffToken.test.ts` (build/parse roundtrip for both kinds; bare-nsec → null + 2-part-required;
@@ -1224,9 +1367,13 @@ fan-out, and the SharingPage roster UI are later milestones (M2/M3). The 5 singl
 back-compat** (the only existing viewer was a test key): migration DROPS the old scalars and starts the roster
 EMPTY; the owner re-adds viewers fresh.
 
-- **`ViewerSlot`** (`useStore.ts`, exported) `= { index, pubkeyHex, npub, label, tier: 'safe'|'trusted', keyVersion }`.
+- **`ViewerSlot`** (`useStore.ts`, exported) `= { index, pubkeyHex, npub, label, tier: 'safe'|'trusted', keyVersion, tierAt? }`
+  (`tierAt`, since BL93: when their tier was last set, by the tap; none until it is).
   `index` is stable + monotonic (never reused after removal — `nextViewerIndex` never regresses). `pubkeyHex` is
   the NIP-44 encrypt target; `tier`/`keyVersion` are per-viewer.
+- ⚠ **Since BL74's call 3** a third field, `removedViewers`, stands beside the two, and the list changes only through
+  `changeSharing` — § Sync Architecture, "A sharing change reads the relays first". **And since BL86 a new viewer's `index` is random,**
+  drawn by the page: `addViewerSlot(ViewerSlot)` keeps the one it is given, and nothing counts `nextViewerIndex` up any more.
 - **Setters** `addViewerSlot(Omit<ViewerSlot,'index'>)` (assigns `index = nextViewerIndex`, increments),
   `updateViewerSlot(index, patch)` (merge by index), `removeViewerSlot(index)` (filter by index) — each
   `syncSettingsToNostr()` (existing convention; since 4c each emits a plan event instead).
@@ -1283,7 +1430,7 @@ deploy the owner rotates slot 0 and re-provisions the (test) viewer device.
   holder); the subscription/fetch filter uses `'#d': [viewerDTag(myPubkeyHex)]`. `DevPanel`'s two probes moved to
   `viewerDTag` (owner probe → `viewers[0].pubkeyHex`; viewer probe → `getViewerPubkeyHex()`).
 - **SharingPage derive:** add-path derives with `index = nextViewerIndex` (the value `addViewerSlot` WILL assign
-  — coupling commented); rotate-path with `slot.index` + the bumped `slot.keyVersion`.
+  — coupling commented; a number drawn at random since BL86); rotate-path with `slot.index` + the bumped `slot.keyVersion`.
 - **`ViewerPreview` safe-force:** now `buildViewerSnapshotPayload(state, 'safe')` (the required tier param
   replaced the `{ ...state, viewers: [] }` spread — fidelity preserved).
 - Tests: `viewerKey.test.ts` (index domain separation + regression pin), `viewerFanout.test.ts` (NEW — 2-tier
@@ -1297,32 +1444,54 @@ The UI catches up to the M1/M2 plumbing: the slot-0 grant card + `GenerateViewer
 `ViewerRoster` that lists N viewers. **The owner MINTS every viewer key — there is no other add path** (the
 legacy npub-paste "Add" form is DELETED; a viewer-supplied npub can't occur since Handoff v4).
 
+- **The page since the sharing piece's v1.2** (the owner's word, 2026-12-24: "more consumer-friendly and not overloaded with
+  information", the Strike look kept). One thing at a time, on the app's own black: **the people** (a card each: an initial, the name,
+  "Sees loan health" or "Sees balances too"; a tap opens one: the switch "Show balances", "New token", "Remove" and its own "Remove
+  Ann?", the short npub), or **the form** ("Add someone": a name; or "New token for Ann": nothing; and the PIN where there is one), or
+  **the token** (the words that open it beside it; "Copy token" takes the whole of it; gone after 10 minutes, or with the page). "See
+  what they see" opens the preview. A new person is asked for by name alone: they start at `safe`, and dollar amounts are switched on,
+  on purpose, on their card; and the app makes up what the token is locked with (`newPassphrase`, `sharingChange.ts`: four words of the
+  BIP-39 list, 44 random bits, each word as likely), to be read out on a call and typed once. Since nobody has them by heart, they stay
+  for a call's length, not the 30 s of a secret that is shown bare. The two words for a tier are `TIER_SEES` (`Layout/viewerAccess.ts`), the preview's too. YOUR SHARE CODE is gone:
+  since Handoff v4 the token carries the owner's npub, and nothing has asked for it. The token is shown as it is, not blurred: it is
+  always locked by the passphrase, and `SecretKeyCard` stays the recovery key's.
+- ⚠ **Since BL74's call 3 every change here goes through `changeSharing`** (§ Sync Architecture, "A sharing change reads the relays
+  first"): the page calls neither `publishViewerSnapshotNow` nor `publishViewerRevocationNow` any more — the plan's publish chains the
+  feeds, and the store's actions queue the tombstones. In `doDerive` the unlock comes first (a browser asks for Face ID only straight
+  after a tap), then the sync, then the key — a new viewer's by a number drawn for them (`newViewerNumber`, BL86), a rotation's by the
+  number and version in the MERGED list — then the token, then the list, read again first if that took its time (`still`). A new viewer whose add could not be sent is taken back, the
+  token never shown; a new key that could not be sent yet is said under the list once its token is hidden.
+- ⚠ **Whose new key it is goes with the tap** (`doDerive(rotate)`; the sharing piece's v1.2). It was read off `rotatingIndex`, which the
+  tap had only just set: with a PIN the state had time to land, and with Face ID, which unlocks within the tap, it had not — so every
+  "↻ Rotate" with Face ID ADDED a viewer named "Viewer", and the old key went on being sent the plan while the page showed a new
+  token. And a try that failed (a mistyped PIN, no connection) forgot whose it was: the button turned to "Add", and the next tap did
+  that. Now "New token" only opens the form, `form.rotate` is whose it is until the token is made or the owner cancels, and the form's
+  own button, drawn with it, hands it over. Each view opens at its title, and what a tap came to (the error on the form, the note under
+  the list) is brought into view. ⭐ FACE ID and ⭐ TRY AGAIN pin it, the first with the browser's own test authenticator, which knows
+  the passkey's PRF: no test had ever unlocked with Face ID here.
 - **`ViewerRoster`** (`SharingPage.tsx`, LOCAL-SIGNER-gated — the whole block, since every action derives from
-  the raw owner sk; a non-local device shows a note, share-code + preview stay ungated) — one `.grantCard` per
-  `viewers` slot: label · truncated npub · tier chip · a per-row "Show real figures" `<Toggle>`
-  (`updateViewerSlot(slot.index,{tier})` + `publishViewerSnapshotNow()`) · **↻ Rotate** · **Remove** (inline
-  `confirmRemoveIndex` → `publishViewerRevocationNow(slot.pubkeyHex)` + `removeViewerSlot`). Below it an ADD block
-  (label + Safe|Trusted picker + optional passphrase + "🔑 Add viewer").
-- **ONE shared derive engine (`doDerive`)** for add + rotate. `rotatingIndex: number | null` (null ⇒ ADD)
-  carries the intent through the PIN step. ADD: `index = nextViewerIndex` (the same value `addViewerSlot` will
-  assign — M2 coupling), `keyVersion = 1` → `addViewerSlot({…,tier:addTier,keyVersion:1})`. ROTATE(slot) is ATOMIC
-  (derive-at-target, commit-on-success — NO pre-bump): confirm → `doDerive` derives at the TARGET version
+  the raw owner sk; a non-local device shows a line saying so, and the preview) — one `.person` per `viewers` slot. The switch is
+  `updateViewerSlot(slot.index,{tier})`, "Remove" (asked once more in place) `removeViewerSlot`, each through `changeSharing`.
+- **ONE shared derive engine (`doDerive`)** for add + rotate, handed `form.rotate` (`number | null`; null ⇒ ADD).
+  ADD: `index = newViewerNumber()` (`nextViewerIndex` until BL86; kept with
+  the slot — M2 coupling), `keyVersion = 1` → `addViewerSlot({…,tier,keyVersion:1})`. ROTATE(slot) is ATOMIC
+  (derive-at-target, commit-on-success — NO pre-bump): `doDerive` derives at the TARGET version
   (stored kv + 1) → ONE atomic `updateViewerSlot(slot.index,{pubkeyHex,npub,keyVersion})` on success (preserves
-  tier) → `publishViewerRevocationNow(oldPubkeyHex)` (revoke the OLD d-tag so the old viewer device wipes + exits
+  tier), which queues the old key's tombstone (the plan's publish sends it, so the old viewer device wipes + exits
   to the waiting gate on its next live event / reconnect — the Remove mechanism); cancel/failure = true no-op
   (slot untouched, old key keeps working). `keyVersion` always means "version of the key currently issued," never
-  "next." Both: unwrap → `deriveViewerKeyFromNsec(pk, keyVersion, index)` → `publishViewerSnapshotNow()` (fan-out)
-  → `SecretKeyCard` token reveal (~30s, keys zeroed). **Handoff tokens are ALWAYS ncryptsec** — a passphrase is
-  REQUIRED for BOTH add and rotate (empty → inline error BEFORE the unwrap, nothing derived/published; the
-  R2c-7a-2 no-unprotected-key-artifacts doctrine); there is NO plaintext-nsec branch.
+  "next." Both: unwrap → the sync → `deriveViewerKeyFromNsec(pk, keyVersion, index)` → the list, sent (the fan-out with it)
+  → the token's view (10 minutes, keys zeroed). **Handoff tokens are ALWAYS ncryptsec**, for BOTH add and rotate, under a passphrase
+  made for each (the R2c-7a-2 no-unprotected-key-artifacts doctrine; typed by the owner until the sharing piece's v1.2); there is NO
+  plaintext-nsec branch.
 - **REPLACE-GUARD + `skipGuard` DELETED** — ADD always uses a fresh index (nothing to overwrite); ROTATE is the
-  only intentional overwrite and is confirmed by its own dialog. (Supersedes the handoff-v4
+  only intentional overwrite, and its form says the old token stops working. (Supersedes the handoff-v4
   `GenerateViewerKeyBlock` replace-guard.)
-- **Preview trigger UNCHANGED** — `ViewerPreview` already carries its own Safe|Trusted override toggle, so it
-  renders either tier on demand; no tier selector at the trigger, ViewerPreview untouched. (Residual: its
+- **Preview trigger UNCHANGED** — `ViewerPreview` already carries its own toggle between the tiers, so it
+  renders either on demand; no tier selector at the trigger. (Residual: its
   "actual" baseline reads `viewers[0]?.tier` — a generic tier lens, not per-specific-viewer; acceptable.)
-- **CSS:** reuses all existing classes; only new rule `.rowActions` (flex row for Rotate+Remove + the tier
-  picker). **Tests:** none (UI; store logic unchanged) — suite stays 610.
+- **CSS** (re-drawn with the page, v1.2): the app's tokens alone; inputs at 16 px (an iPhone zooms into anything smaller), touch targets
+  of 44 px or more; 480 px wide at most, on a computer. **Tests:** `e2e/sharing.spec.ts`; none before it.
 
 ### Viewer Access (Phase 1 writer-side + Phase 2 read client)
 
@@ -1345,7 +1514,8 @@ a v17-migrant holder until the one-time wrap.
 - **`buildViewerSnapshotPayload(s, tier)`** (M2 — required tier param) = the mode-shaped payload (see Viewer V2).
   `publishViewerSnapshotNow()` FANS OUT (M2): one `publishViewerSnapshot` per roster slot, each sealed to
   `slot.pubkeyHex` on `viewerDTag(slot.pubkeyHex)` = `personal-bloc:viewer:v2:<pubkeyHex>` (the v1 d-tag is
-  deleted), payload built once per tier, `Promise.allSettled` isolation. Fire-and-forget, log-only — see the
+  deleted), payload built once per tier, `Promise.allSettled` isolation; no one while the latest pull could not see the plan (BL74, call 3).
+  Fire-and-forget, log-only — see the
   Published Event Types table.
 - **`viewerNpub` / `viewerPubkey` / `viewerLabel`** (writer-side, the provisioned viewer + the owner's nickname for
   them): **SYNCED in the owner's own settings:v1** (public npubs — NIP-44 to self, no secret leak; viewer
@@ -1456,9 +1626,9 @@ a v17-migrant holder until the one-time wrap.
   `runViewerProbe` viewer-side decrypt still reads plaintext `viewerSecretKey`, so for a wrapped viewer it reports
   "no viewer key" rather than decrypting — event-presence query unaffected; decrypt-verify covers migrant + owner.)
 
-### All 47 Synced Settings Fields
+### All 48 Synced Settings Fields
 (`cbCollateralBtc` AND `strikeCollateralBtc` are LOCAL derived caches, NOT synced settings scalars — Daily Mode P3 / Collateral-Truth v20 CONVERGE them cross-device by carrying `dayLog`/`dayLogDeletions` on the journal channels (5b: monthly pages + manifest, records:v1 the bridge) (NOT as plan fields); each device re-derives them from the merged `dayLog`. `pendingCollateralAdjustment` was RETIRED at v20 — dropped from this list.)
-**How they sync (since 4e):** the 42 PLAN_EVENT_FIELDS as plan events on `plan-events:v1`, the 5 prefs (`tabOrder`,
+**How they sync (since 4e):** the 43 PLAN_EVENT_FIELDS as plan events on `plan-events:v1`, the 5 prefs (`tabOrder`,
 `hiddenTabs`, `simpleMode`, `btcBuyingUnit`, BL15's `venueColors`) whole-object on `prefs:v1`. `SETTINGS_FIELDS` / `buildSettingsPayload`
 still list all 47: the trusted viewer snapshot (minus `VIEWER_SNAPSHOT_STRIP`) and the plan backup read them.
 `settings:v1`, the channel the list was named for, is retired.
@@ -1476,7 +1646,7 @@ still list all 47: the trusted viewer snapshot (minus `VIEWER_SNAPSHOT_STRIP`) a
 `policyCbStopAtSupportPct`, `policyStrikeStopAtSupportPct`, `policyAccumulateBelow`, `policyPayDownAbove`,
 `policyBearBufferMonths`, `policyCashReserveMonths`,
 `planGoalNetBtc` (BL14 — the plan's goal; null = no goal),
-`nostrRelays`, `backupVerifiedAt`, `viewers`, `nextViewerIndex`
+`nostrRelays`, `backupVerifiedAt`, `viewers`, `nextViewerIndex`, `removedViewers` (BL74, call 3)
 (`backupVerifiedAt` (R2a-1) is synced so the backup attestation travels with the plan (an imported/external peer
 device sees it). ⚠ It does NOT un-gate a gated peer — a gated device runs no sync at all, not even a pull, and
 needn't, since only the sole GENERATING device is ever gated. It is a **ONE-WAY LATCH by construction** (since 4e:
@@ -1488,8 +1658,8 @@ backup (a restore lands on a device whose `keyProvenance` is null → satisfied 
 `keyProvenance` is device-local and NEVER synced — see § Backup Gate.
 `viewers` + `nextViewerIndex` (Multi-viewer M1, store v21) are the sharing roster — they REPLACE the 5 old
 single-viewer scalars (`viewerNpub`/`viewerPubkey`/`viewerLabel`/`viewerPrivacyTrusted`/`viewerKeyVersion`), which
-were dropped clean-cut. Each `ViewerSlot` = `{ index, pubkeyHex, npub, label, tier: 'safe'|'trusted', keyVersion }`;
-`nextViewerIndex` is monotonic (an index is NEVER reused). Both sync across the owner's devices so the roster +
+were dropped clean-cut. Each `ViewerSlot` = `{ index, pubkeyHex, npub, label, tier: 'safe'|'trusted', keyVersion, tierAt? }`;
+`nextViewerIndex` is the count new viewers were numbered by until BL86 (random since). Both sync across the owner's devices so the roster +
 removals propagate, but are STRIPPED from EVERY viewer snapshot (a viewer must never learn who else the owner shares
 with, their tiers, or key versions) AND from the plan backup. Until 4e `hydrateSettings` GUARDED them (an EMPTY
 incoming `viewers` never clobbered a populated local roster); since 4e the roster syncs only as plan events —

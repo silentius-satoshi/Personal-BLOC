@@ -114,7 +114,7 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     The names are apart: Fix A (no publish before the first pull) · Fix B (the first-pull hydrate relaxation) · Fix C
     (no dirty before the pull) · Option C (the relay guard) · Fix D (the seed sentinel). Only **Fix A** remains —
     `initialSettingsPullDone` (name historical) gates the plan and prefs publishes.
-  - **Kept:** `buildSettingsPayload` / `SETTINGS_FIELDS` (47 keys since BL15's venue colours, a pref on `prefs:v1` — 46
+  - **Kept:** `buildSettingsPayload` / `SETTINGS_FIELDS` (48 keys since the sharing piece's `removedViewers`; 47 since BL15's venue colours, a pref on `prefs:v1` — 46
     since BL14's goal, batch 1 build 2 — 45 since the plan of record's Run 1 added six plan fields on `plan-events:v1`
     with no bump — the trusted viewer snapshot and the plan backup);
     `checkPlanParity` (the emit layer's tripwire) + DevPanel's parity row; `nextPlanEventTs` / `makePlanEventId`
@@ -123,7 +123,7 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     flushViewerRevocations();` then `checkPlanParity()`.
   - **Two RAW appliers replace `hydrateSettings`** (no event, no dirty): `hydratePrefs` (PREFS_FIELDS — the
     `prefs:v1` apply) and `applyViewerSettings` (`VIEWER_SETTINGS_FIELDS` = SETTINGS_FIELDS − `VIEWER_SNAPSHOT_STRIP`
-    [viewers, nextViewerIndex, nostrRelays, backupVerifiedAt, coldStorageBtcAsOf] = 42 keys (34 at 4e; the plan of
+    [viewers, nextViewerIndex, removedViewers, nostrRelays, backupVerifiedAt, coldStorageBtcAsOf] = 42 keys (34 at 4e; the plan of
     record's six joined — a conscious EXPOSE, D9 — then BL14's goal and BL15's venue colours, each one too) — the trusted viewer
     snapshot). ⚠ Never narrow the viewer's apply to the prefs (F1): every trusted viewer would show the seed, or frozen
     figures, while the mocked viewer tests stay green — `viewerSettingsApply.test.ts` pins it on the REAL store.
@@ -146,7 +146,7 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     escape-hatch reset rebuilds the plan from the fold alone, so the field would come back as its seed. **Read it on
     each existing owner device right after the deploy, before any new device or escape hatch** (smoke step 0).
     Expected: none, or `backupVerifiedAt` (F14) / `nostrRelays` (discovered relays stay device-local). Any other name:
-    re-save that field once so it emits — for `nextViewerIndex`, add a viewer slot and remove it. A name a re-save
+    re-save that field once so it emits (but `nextViewerIndex`: nothing uses it since BL86 — leave it). A name a re-save
     doesn't clear → stop (no new device, no escape hatch) until it's understood.
   - **Residuals (accepted, documented):**
     - restore from words: an account whose relays hold only pre-4c state (`settings:v1`, no plan events) gets its
@@ -240,8 +240,8 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
   - **THE RULE** (`planLoad.ts`): a signed-in owner device writes nothing that depends on the plan until it holds the
     plan. `planLoaded` (device-local, persisted, never synced) is set when the device applies the relays' plan, by a
     restored backup, when it mints the key, or by its owner's "Start a new plan" after a pull found no plan and no
-    journal — **never inferred from a pull**: relays that return nothing (slow, refusing the query, or not the ones
-    that hold the plan) look exactly like a new key. A store saved before 5c derives it once, from its history. A device
+    journal — **never inferred from a pull**: relays that say they hold nothing (not the ones
+    that hold the plan, or they lost it) look exactly like a new key. A store saved before 5c derives it once, from its history. A device
     not signed in and a viewer never wait; signing in later unions a signed-out device's own work with the key's plan,
     as before 5c.
   - **Refused in the store** (`refuseWithoutPlan`, logged): the four day-event mutators, `upsertLogEntry` and
@@ -275,7 +275,7 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
   - **Residuals:** a device from before 5c that synced a plan once, or minted its key, derives "loaded" — so does a
     store the escape hatch rebuilt around a minted key on an older build (spec §7.4); the planless screens' other
     editors stay visible while the store refuses them; an owner can still choose "Start a new plan" wrongly (warned
-    twice); a put-back replaces a plan only a relay that didn't answer held; work done signed out unions into a key's
+    twice); a put-back goes to the relays that answered, and what only one out of reach, or silent, held is merged once it answers (the sharing piece); work done signed out unions into a key's
     plan at sign-in, as before 5c.
   - **Tests:** `planLoadGuard.test.ts` (26), `planLoadPull.test.ts` (15), `syncNowHeld.test.ts` (1),
     `planNotLoadedNotice.test.tsx` (4), `noPlanNotice.test.tsx` (5), `calendarModel.test.ts` (+4), the e2e

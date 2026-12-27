@@ -25,7 +25,7 @@
 .previewBarBottom {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 /* BL50 — the label over the Almanac a trusted preview opens, above its header: sticky, so a long face never scrolls
@@ -86,7 +86,7 @@
   background: transparent;
   border: none;
   border-radius: 6px;
-  padding: 4px 12px;
+  padding: 4px 10px;
   cursor: pointer;
   font-family: inherit;
 }
