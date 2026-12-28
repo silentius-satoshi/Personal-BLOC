@@ -21,6 +21,7 @@ export function ViewerSettings() {
   const setAlmanacLiveEnabled   = useStore((s) => s.setAlmanacLiveEnabled);
   const setAlmanacLiveConsented = useStore((s) => s.setAlmanacLiveConsented);
   const lastSync             = useStore((s) => s.viewerLastSyncAt);
+  const unanswered           = useStore((s) => s.viewerUnanswered);
   const npub                 = getViewerNpub();   // available — a viewer reaches Settings only after unlocking (holder populated)
 
   // Inline name edit — tap the row → field + Save/Cancel; empty Save clears to null (nameless greeting).
@@ -28,8 +29,8 @@ export function ViewerSettings() {
   const [nameDraft, setNameDraft]     = useState('');
   const [npubCopied, setNpubCopied]   = useState(false);
 
-  // Refresh feedback — success/failure via a before/after viewerLastSyncAt compare (a successful fetch
-  // always re-stamps it; fetchViewerSnapshot swallows network errors internally, so no rejection to await).
+  // Refresh feedback — the ask says how it ended (BL96), and 'unanswered' alone is an error: nothing newer to show is none. The line goes once
+  // the relays are heard again (useViewerSync goes on asking). fetchViewerSnapshot never rejects.
   const [refreshing, setRefreshing]     = useState(false);
   const [refreshError, setRefreshError] = useState(false);
 
@@ -40,10 +41,7 @@ export function ViewerSettings() {
     if (refreshing) return;
     setRefreshing(true);
     setRefreshError(false);
-    const before = useStore.getState().viewerLastSyncAt;
-    await fetchViewerSnapshot();
-    const after = useStore.getState().viewerLastSyncAt;
-    if (!after || after === before) setRefreshError(true);   // unchanged watermark = nothing arrived
+    setRefreshError((await fetchViewerSnapshot()) === 'unanswered');
     setRefreshing(false);
   };
 
@@ -53,8 +51,8 @@ export function ViewerSettings() {
     }
   };
 
-  // Freshness dot: green when recently synced (<10 min), amber otherwise/never.
-  const fresh = lastSync !== null && Date.now() - lastSync < 10 * 60_000;
+  // Freshness dot: green when recently synced (<10 min), amber otherwise/never, and while nobody answers (BL96: the copy stays, and its time with it).
+  const fresh = lastSync !== null && !unanswered && Date.now() - lastSync < 10 * 60_000;
 
   return (
     <div className={styles.root}>
@@ -136,7 +134,7 @@ export function ViewerSettings() {
         <span className={styles.rowTitle}>Sync status</span>
         <span className={styles.rowValue}>
           <span className={`${styles.dot} ${fresh ? styles.dotOn : styles.dotWarn}`} />
-          {lastSync ? `Connected · ${relativeAge(lastSync).replace('updated ', '')}` : 'Waiting for data…'}
+          {unanswered ? "Can't reach the relays" : lastSync ? `Connected · ${relativeAge(lastSync).replace('updated ', '')}` : 'Waiting for data…'}
         </span>
       </div>
       <div
@@ -150,7 +148,7 @@ export function ViewerSettings() {
         <span className={styles.rowTitle}>Refresh now</span>
         <span className={`${styles.refreshIcon} ${refreshing ? styles.spinning : ''}`}>↻</span>
       </div>
-      {refreshError && <p className={styles.errorLine}>Couldn't reach the relays — check your connection and try again.</p>}
+      {refreshError && unanswered && <p className={styles.errorLine}>Couldn't reach the relays — check your connection and try again.</p>}
 
       {/* ABOUT */}
       <div className={styles.groupLabel}>ABOUT</div>

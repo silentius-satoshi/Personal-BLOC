@@ -3,27 +3,28 @@ import { usePageVisibility } from './usePageVisibility';
 import { CB_PLATFORM_FEE_PCT } from '../simulation/runCoinbaseLoan';
 
 export interface MorphoRate {
-  borrowApy:    number | null;   // percent, e.g. 6.12 (null when unavailable)
-  netBorrowApy: number | null;   // percent, net of reward incentives
+  borrowApy: number | null;   // percent, MORPHO_WINDOW's average, e.g. 4.94 (null when unavailable)
 }
+
+/** W0 (BL96) — the one window the app reads, and its words: an average, so no screen calls this rate "live" or "right now". */
+export const MORPHO_WINDOW = { key: '6h', words: '6-hour average', over: 'over the last 6 hours' } as const;
 
 const REFRESH_MS = 300_000;   // slow refresh while visible — the proxy also caches 5 min; NOT a tight poll
 
 /**
- * Pure mapping of the proxy's GraphQL response → borrow APYs in PERCENT.
- * Morpho returns a decimal fraction (e.g. 0.0612), so ×100 → 6.12. Malformed/empty/null → nulls (no crash).
+ * Pure mapping of the proxy's REST answer → the borrow APY in PERCENT: MORPHO_WINDOW's average, and no other.
+ * Morpho returns a decimal fraction (e.g. 0.0494), so ×100 → 4.94. Anything but a finite number, 0 or more → null, never 0.
  */
 export function parseMorphoRate(json: unknown): MorphoRate {
-  const s = (json as any)?.data?.marketById?.state;
-  const toPct = (v: unknown) =>
-    typeof v === 'number' && isFinite(v) ? v * 100 : null;
-  return { borrowApy: toPct(s?.borrowApy), netBorrowApy: toPct(s?.netBorrowApy) };
+  const v: unknown = (json as any)?.data?.borrow_apy_averages?.[MORPHO_WINDOW.key];
+  return { borrowApy: typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v * 100 : null };
 }
 
 /**
  * What this market has ACTUALLY charged, from Morpho's `historicalState` (monthly points, Oct 2024 → Sep
  * 2026). Static on purpose: these move ~0.2pt/yr, so re-fetching 24 points at runtime to recompute them
  * would be a request and a consent gate for a rounding error. Refresh by hand when it feels stale:
+ * ⚠ this query stops working on 2027-01-31, when Morpho closes its GraphQL address (W0, BL96).
  *
  *   curl -s https://api.morpho.org/graphql -H 'Content-Type: application/json' \
  *     -d '{"query":"query { marketById(marketId: \"0x9103c3b4e834476c9a62ea009ba2c884ee42e94e6e314a26f04d312434191836\", chainId: 8453) { historicalState { borrowApy(options: {interval: MONTH}) { x y } } } }"}'
@@ -63,7 +64,7 @@ export const CB_REALIZED_NET_APR = {
 export function useMorphoRateOnDemand(): {
   rate: MorphoRate; loading: boolean; error: boolean; fetched: boolean; fetchNow: () => void;
 } {
-  const [rate, setRate]       = useState<MorphoRate>({ borrowApy: null, netBorrowApy: null });
+  const [rate, setRate]       = useState<MorphoRate>({ borrowApy: null });
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState(false);
   const [fetched, setFetched] = useState(false);
@@ -81,7 +82,7 @@ export function useMorphoRateOnDemand(): {
         setRate(parsed);
         setError(parsed.borrowApy === null);
       } catch {
-        setRate({ borrowApy: null, netBorrowApy: null });
+        setRate({ borrowApy: null });
         setError(true);
       } finally {
         setLoading(false);
@@ -95,12 +96,12 @@ export function useMorphoRateOnDemand(): {
 }
 
 /**
- * Live Morpho borrow APY for the confirmed cbBTC/USDC Base market, via the same-origin `/api/morpho-rate`
+ * Morpho's borrow APY (MORPHO_WINDOW's average) for the confirmed cbBTC/USDC Base market, via the same-origin `/api/morpho-rate`
  * proxy. Ephemeral/display-only — never written to the store (a labeled reference beside the manual CB APR).
  */
 export function useMorphoRate(): { rate: MorphoRate; loading: boolean; error: boolean } {
   const isVisible = usePageVisibility();
-  const [rate, setRate]       = useState<MorphoRate>({ borrowApy: null, netBorrowApy: null });
+  const [rate, setRate]       = useState<MorphoRate>({ borrowApy: null });
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState(false);
 
@@ -121,7 +122,7 @@ export function useMorphoRate(): { rate: MorphoRate; loading: boolean; error: bo
         }
       } catch {
         if (!cancelled) {
-          setRate({ borrowApy: null, netBorrowApy: null });
+          setRate({ borrowApy: null });
           setError(true);
         }
       } finally {

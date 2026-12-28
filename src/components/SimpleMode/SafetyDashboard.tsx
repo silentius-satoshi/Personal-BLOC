@@ -7,7 +7,7 @@ import {
 } from '../../simulation/safetyView';
 import { supportToday } from '../../simulation/powerLaw';
 import { strikeAvailableCredit } from '../../simulation/strikeCredit';
-import { useMorphoRate } from '../../hooks/useMorphoRate';
+import { useMorphoRate, MORPHO_WINDOW } from '../../hooks/useMorphoRate';
 import { PriceChart } from './PriceChart';
 import { NumberInput } from '../ui/NumberInput';
 import { ALL_IN, fmtBufferPct, fmtUSDCents, fmtLtvPct, todayLocalISO } from '../../utils/format';
@@ -42,7 +42,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   const cbLoanBalance          = useStore((s) => s.cbLoanBalance);
   const cbAprPct               = useStore((s) => s.cbAprPct);
   const setCbAprPct            = useStore((s) => s.setCbAprPct);
-  const { rate: morphoRate, loading: morphoLoading } = useMorphoRate();   // live cbBTC/USDC Base rate — reference only
+  const { rate: morphoRate, loading: morphoLoading } = useMorphoRate();   // Morpho's average (MORPHO_WINDOW), cbBTC/USDC on Base — reference only
   const cbLiquidationPrice     = useStore((s) => s.cbLiquidationPrice);
   const cbLtvTriggerPct        = useStore((s) => s.cbLtvTriggerPct);
   const cbLoanBalanceAsOf      = useStore((s) => s.cbLoanBalanceAsOf);
@@ -314,7 +314,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
             {morphoRate.borrowApy !== null ? (
               <>
                 <span className={styles.editHint}>
-                  Morpho cbBTC/USDC (Base) market rate: {morphoRate.borrowApy.toFixed(2)}% (live) ·
+                  Morpho cbBTC/USDC (Base), {MORPHO_WINDOW.words}: {morphoRate.borrowApy.toFixed(2)}% ·
                   {' '}{ALL_IN} {cbNetApr(morphoRate.borrowApy)!.toFixed(2)}% with Coinbase's
                   {' '}{CB_PLATFORM_FEE_PCT}% platform fee
                 </span>
@@ -325,7 +325,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
                     was guessing at exactly this fee; it is now named and applied. */}
                 {Math.abs(cbNetApr(morphoRate.borrowApy)! - cbAprPct) > 1 && (
                   <span className={styles.editHint}>
-                    Your APR differs from the live {ALL_IN} rate.{' '}
+                    Your APR differs from Morpho's {MORPHO_WINDOW.words}, {ALL_IN}.{' '}
                     <button
                       className={styles.editLink}
                       onClick={() => setCbAprPct(Number(cbNetApr(morphoRate.borrowApy)!.toFixed(2)))}

@@ -393,10 +393,14 @@ export interface StoreState {
   // viewer render on this so stale persisted data never shows for a key that can't decrypt the snapshot.
   viewerDataLoaded:      boolean;
   setViewerDataLoaded:   (v: boolean) => void;
-  // Transient (NOT persisted) — ms of the last VALID viewer snapshot hydrate. Drives the viewer home's
-  // "updated Nm ago" freshness pill. Set in applyViewerEvent on a good decrypt. Viewer Revamp V1.
+  // Transient (NOT persisted) — ms of the last VALID viewer snapshot hydrate, or (BL96) of the last ask that found the one on the
+  // screen to be the newest there. Drives the viewer home's "updated Nm ago" freshness pill. Viewer Revamp V1.
   viewerLastSyncAt:      number | null;
   setViewerLastSyncAt:   (v: number | null) => void;
+  // Transient (NOT persisted, never synced) — BL96. The last ask for the owner's copy was not answered (viewerSync's 'unanswered'):
+  // useViewerSync asks again while it is true, and the waiting page says why. Any answer clears it, and so does clearViewerData.
+  viewerUnanswered:      boolean;
+  setViewerUnanswered:   (v: boolean) => void;
   // Transient (NOT persisted) — Viewer V2. The last C-safe snapshot (ratios/config/at-snapshot price) the
   // viewer received; null in C-trusted mode (the store is fully hydrated instead). ViewerHomeView scales it
   // to the live price. Set in applyViewerEvent on a safe-mode decrypt; cleared on trusted/revoke.

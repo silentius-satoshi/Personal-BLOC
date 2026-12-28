@@ -41,7 +41,7 @@ import { useNostr } from '@nostrify/react';
 import { resetAndResync, resetAndResyncConfirmMessage } from '../../lib/store/escapeHatch';
 import { migrateEncryptedToPlaintext, blobIsPlaintext } from '../../lib/store/storeMigration';
 import { isStoreUnlocked } from '../../lib/store/storeCrypto';
-import { useMorphoRate } from '../../hooks/useMorphoRate';
+import { useMorphoRate, MORPHO_WINDOW } from '../../hooks/useMorphoRate';
 import { useRelayStatus } from '../../hooks/useRelayStatus';
 import { Toggle } from '../ui/Toggle';
 import { NumberInput } from '../ui/NumberInput';
@@ -310,7 +310,7 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
   const nostrSyncing        = useStore((s) => s.nostrSyncing);
   const { triggerSync }     = useNostrSync();
   const { nostr }           = useNostr();   // for the escape-hatch reset & re-sync
-  const { rate: morphoRate, loading: morphoLoading } = useMorphoRate();   // live cbBTC/USDC Base rate — reference only
+  const { rate: morphoRate, loading: morphoLoading } = useMorphoRate();   // Morpho's average (MORPHO_WINDOW), cbBTC/USDC on Base — reference only
   const nostrSigningMethod  = useStore((s) => s.nostrSigningMethod);
   const wrapScheme          = useStore((s) => s.writerKeyWrapMeta?.scheme);   // 'prf' | 'pin' — how the user unlocks
   // R2c-6a: scheme-honest local-key label — a PIN key is never promised a biometric.
@@ -945,13 +945,13 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
                 {morphoRate.borrowApy !== null ? (
                   <>
                     <span className={styles.fieldHint}>
-                      Morpho cbBTC/USDC (Base) market rate: {morphoRate.borrowApy.toFixed(2)}% (live) ·
+                      Morpho cbBTC/USDC (Base), {MORPHO_WINDOW.words}: {morphoRate.borrowApy.toFixed(2)}% ·
                       {' '}{ALL_IN} {cbNetApr(morphoRate.borrowApy)!.toFixed(2)}% with Coinbase's
                       {' '}{CB_PLATFORM_FEE_PCT}% platform fee. Enter the {ALL_IN_CAPS} figure here.
                     </span>
                     {/* Same fix as SafetyDashboard: compare to the all-in rate, or this fires forever. */}
                     {Math.abs(cbNetApr(morphoRate.borrowApy)! - cbAprPct) > 1 && (
-                      <span className={styles.fieldHint}>Your APR differs from the live {ALL_IN} rate.</span>
+                      <span className={styles.fieldHint}>Your APR differs from Morpho's {MORPHO_WINDOW.words}, {ALL_IN}.</span>
                     )}
                   </>
                 ) : (

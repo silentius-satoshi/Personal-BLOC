@@ -13,7 +13,7 @@
 
 import { SimplePool } from 'nostr-tools/pool';
 import { hexToBytes } from 'nostr-tools/utils';
-import { getPublicKey } from 'nostr-tools/pure';
+import { getEventHash, getPublicKey } from 'nostr-tools/pure';
 import { nip19 } from 'nostr-tools';
 import { NSecSigner } from '@nostrify/nostrify';
 import { useStore } from '../../store/useStore';
@@ -24,12 +24,13 @@ import { signerOpTimeout } from './timeout';
 import { withTimeout } from './timeout';
 import { nostrLog } from './log';
 import type { RemoteEvent } from './sync';
+import { askRelays, type Asked } from './askRelays';
 
 // The unwrapped viewer key (in-memory only) + a signer built lazily from it.
 let unwrappedViewerKey: Uint8Array | null = null;
 let cachedSigner: NSecSigner | null = null;
 let cachedSignerKey: Uint8Array | null = null;
-let lastAppliedViewerEventAt = 0;
+let lastApplied: { at: number; id?: string; gone?: true } = { at: 0 };   // the last event applied: its date, and which copy it was, or that it was the owner's removal
 
 /** Set (or clear) the in-memory viewer key. Rebuilds/clears the cached signer and mirrors viewerUnlocked
  *  so React (AppShell) can reactively gate on "holder populated". */
@@ -39,7 +40,7 @@ export function setUnwrappedViewerKey(sk: Uint8Array | null): void {
   unwrappedViewerKey = sk ? sk.slice() : null;   // own copy — caller may zero/reuse its buffer
   cachedSigner = null;
   cachedSignerKey = null;
-  lastAppliedViewerEventAt = 0;
+  lastApplied = { at: 0 };
   useStore.getState().setViewerUnlocked(!!sk);
 }
 
@@ -50,7 +51,7 @@ export function setUnwrappedViewerKey(sk: Uint8Array | null): void {
  * — the key-clear is explicit here), viewerMode + writer pubkey, then re-arms onboarding so the device
  * becomes UNDECIDED → the fork renders (the clean exit door; never the empty owner shell). Shared by the
  * Settings "Sign out" AND the gate escapes (ViewerUnlockGate/ViewerWaitingGate via AppShell's resetViewer).
- * Lossless: the owner's snapshot stays on the relay.
+ * Lossless: the owner's snapshot stays on the relay. (BL96 — a removal this device was told of stays noted, REMOVALS below: the same token can be pasted again.)
  */
 export function resetViewerSession(): void {
   const st = useStore.getState();
@@ -108,16 +109,62 @@ const filter = (writerPubkey: string, viewerPubkeyHex: string) => ({
   '#d':    [viewerDTag(viewerPubkeyHex)],   // M2 — this viewer's own d-tag
 });
 
+/** BL96 — whose copy this device asks for: the owner's key and this viewer's; '' when nobody's (signed out, an owner's device, the key still
+ *  locked). What an ask or a decrypt brings back is theirs alone: compared before anything is applied, wiped or marked. */
+const viewing = (): string => {
+  const { viewerMode, viewerWriterPubkey } = useStore.getState();
+  const me = viewerMode && viewerWriterPubkey ? getViewerPubkeyHex() : null;
+  return me ? `${viewerWriterPubkey}:${me}` : '';
+};
+
+/** BL96 — the owner's removals this device was told of, the only events it keeps: { whose copy it ended: its date }. In a key of its own (wipeLocalPlanData's
+ *  inventory), not in the store: another page of the app reads it at once and can't save over it, and it outlives a sign-out. Whose: a hash of the two
+ *  keys, neither of them in the clear (nostr-tools' own, of an event nobody sends). */
+const REMOVALS = 'bloc-viewer-removals';
+const removals = (): Record<string, number> => { try { return (JSON.parse(localStorage.getItem(REMOVALS) ?? '{}') as Record<string, number> | null) ?? {}; } catch { return {}; } };
+const hashed = (who: string): string => getEventHash({ kind: 0, created_at: 0, tags: [], content: who, pubkey: '0'.repeat(64) });
+
+/** The owner's removal, noted before it wipes: with the device's storage full, a wipe throws once it is made. */
+function noteRemoval(who: string, at: number): void {
+  lastApplied = { at, gone: true };
+  try { localStorage.setItem(REMOVALS, JSON.stringify({ ...removals(), [hashed(who)]: at })); } catch { /* no room: it stands while the app is open */ }
+}
+
+/** BL96 — the last event applied; or the owner's removal, where this device was told of it later than that: before the app was started again or the person
+ *  signed out, or in another page of it. A relay that is behind still shows the copy from before it, and no silence wipes that any more. */
+const last = (): typeof lastApplied => {
+  const who = viewing(), at = (who && removals()[hashed(who)]) || 0;
+  return at && at >= lastApplied.at ? { at, gone: true } : lastApplied;
+};
+
+/** BL96 (rule 8) — the ONE order: a newer event than the last one applied; or that very one again (by its id), only while nothing is loaded — "every
+ *  relay says none" can wipe a copy that a relay then shows. An older one never, nor another one of the same second. */
+const mayApply = (event: RemoteEvent): boolean => event.created_at > last().at
+  || (event.id !== undefined && event.id === last().id && !useStore.getState().viewerDataLoaded);
+
+let taken = 0;   // BL96 — events that did something here, whichever way they came (an ask, the live line)
+
+/** One that can't be read — this key doesn't open it, or what it opens is no snapshot: it wipes. The copy it wiped stays out: its date stands,
+ *  but it is not "that very one" any more. (The date isn't moved to this one's, so one from between the two may land: the finish map's TV-3.) */
+function refused(event: RemoteEvent): 'none' {
+  useStore.getState().clearViewerData();
+  taken++;
+  if (event.id !== lastApplied.id) lastApplied = { at: lastApplied.at };
+  return 'none';
+}
+
 // Decrypt the owner's snapshot with the viewer key and hydrate the store READ-ONLY. Shared by the batch
-// fetch and the live sub.
-async function applyViewerEvent(event: RemoteEvent): Promise<void> {
+// fetch and the live sub. Says what came of it: 'shown' (it is on the screen), 'none' (an answer with nothing to show: the owner's
+// removal, a copy this key can't open or that can't be read), 'passed' (mayApply refused it, or it is for nobody here any more).
+async function applyViewerEvent(event: RemoteEvent): Promise<'shown' | 'none' | 'passed'> {
   const s = useStore.getState();
   const { viewerMode, viewerWriterPubkey, viewerSecretKey, nostrSigningMethod } = s;
   backfillFromPlaintext(viewerSecretKey);
-  if (!viewerMode || !viewerWriterPubkey || !unwrappedViewerKey) return;
-  if (event.created_at <= lastAppliedViewerEventAt) return;
+  if (!viewerMode || !viewerWriterPubkey || !unwrappedViewerKey) return 'passed';
+  if (!mayApply(event)) return 'passed';
   const signer = getViewerSigner();
-  if (!signer || !signer.nip44) return;
+  if (!signer || !signer.nip44) return 'passed';
+  const who = viewing();
   let plaintext: string;
   try {
     plaintext = await withTimeout(
@@ -129,18 +176,21 @@ async function applyViewerEvent(event: RemoteEvent): Promise<void> {
     // Invalid MAC / wrong key (revoked or wrong owner) — WIPE any stale hydrated data so a key that can't decrypt
     // the snapshot never leaves the previous viewer's numbers on screen. (Past the viewerMode guard → viewer-only.)
     nostrLog('warn', 'viewer decrypt failed', e);
-    if (event.created_at <= lastAppliedViewerEventAt) return;
-    s.clearViewerData();
-    return;
+    if (!mayApply(event) || viewing() !== who) return 'passed';
+    return refused(event);
   }
+  // Decryption is asynchronous. A newer event may have hydrated while this one was in flight;
+  // never let the older result regress the viewer or clear the newer snapshot on an error.
+  if (!mayApply(event) || viewing() !== who) return 'passed';
   try {
     const snap = JSON.parse(plaintext) as ViewerSnapshot;
-    // Decryption is asynchronous. A newer event may have hydrated while this one was in flight;
-    // never let the older result regress the viewer or clear the newer snapshot on an error.
-    if (event.created_at <= lastAppliedViewerEventAt) return;
+    if (snap?.revoked) noteRemoval(who, event.created_at);
     applyViewerSnapshot(snap);
-    lastAppliedViewerEventAt = event.created_at;
-  } catch { nostrLog('warn', 'viewer payload parse failed (skipped)'); }
+    if (!snap.revoked) lastApplied = { at: event.created_at, id: event.id };
+    taken++;
+    s.setViewerUnanswered(false);   // an answer, whichever way it came
+    return snap.revoked ? 'none' : 'shown';
+  } catch { nostrLog('warn', 'viewer payload parse failed (skipped)'); return refused(event); }
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -261,22 +311,66 @@ export function applyViewerSnapshot(snap: ViewerSnapshot): void {
   nostrLog('info', 'viewer snapshot hydrated');
 }
 
-// Batch pull — latest snapshot by created_at. Called on foreground.
-export async function fetchViewerSnapshot(): Promise<void> {
-  const { viewerMode, viewerWriterPubkey, viewerSecretKey, nostrRelays } = useStore.getState();
-  backfillFromPlaintext(viewerSecretKey);
-  if (!viewerMode || !viewerWriterPubkey || !unwrappedViewerKey) return;
-  const myHex = getViewerPubkeyHex();   // holder is non-null past the guard above
-  if (!myHex) return;
-  const pool = new SimplePool();
+/** BL96 — how an ask for the owner's copy ended. 'shown': a newer copy was applied, or the one on the screen is the newest there. 'none': an answer,
+ *  with nothing to show (every relay says so; the owner's removal, then or before; a copy this key can't open). 'unanswered': a relay that may hold more
+ *  was silent — nothing is wiped for it, and useViewerSync asks again. null: no ask was made, or it is for nobody here any more. */
+export type ViewerAsk = 'shown' | 'none' | 'unanswered' | null;
+
+let asks = 0, lastEnded = 0;   // BL96 — asks overlap (coming to the front starts two): each has a number, and the highest of those that have ended
+let quiet = false;             // BL96 — an ask has gone unanswered since the live line was opened
+const LONGER_MS = 12_000;      // BL96 — what a relay is given once one has: on a slow line it isn't reached in the pool's own 3 s (as the owner's, sync.ts)
+
+// Batch pull — latest snapshot by created_at. Called on foreground, by the ladder after an ask that was not answered, and by Refresh. Never rejects.
+export async function fetchViewerSnapshot(): Promise<ViewerAsk> {
   try {
-    const events = await pool.querySync(nostrRelays, filter(viewerWriterPubkey, myHex));
-    pool.close(nostrRelays);
-    // Nothing shared (wrong writerPubkey / revoked) — no authorized data to show, so wipe stale residue.
-    if (!events.length) { useStore.getState().clearViewerData(); return; }
-    const latest = events.reduce((a, b) => (b.created_at > a.created_at ? b : a));
-    await applyViewerEvent(latest);
-  } catch (e) { nostrLog('warn', 'viewer fetch failed', e); try { pool.close(nostrRelays); } catch { /* noop */ } }
+    const end = await askForCopy();
+    // A live line opened while no relay could be reached is open to nobody, and stays so: a removal would never come by it. One answers now: opened anew.
+    if (quiet && sub && (end === 'shown' || end === 'none')) { closeViewerSync(); openViewerSync(); }
+    return end;
+  } catch (e) { nostrLog('warn', 'viewer fetch failed', e); return null; }   // (the device's storage is full: what was set stands, and isn't kept)
+}
+
+// ⚠ BL96 — "nobody answered" is not "nothing there": the pool gives back the same, nothing, for both. A silent relay wipes nothing.
+async function askForCopy(): Promise<ViewerAsk> {
+  const { viewerMode, viewerWriterPubkey, viewerSecretKey, nostrRelays, viewerUnanswered } = useStore.getState();
+  backfillFromPlaintext(viewerSecretKey);
+  if (!viewerMode || !viewerWriterPubkey || !unwrappedViewerKey) return null;
+  const myHex = getViewerPubkeyHex();   // holder is non-null past the guard above
+  if (!myHex) return null;
+  const who = viewing(), ask = ++asks;
+  if (last().gone) useStore.getState().clearViewerData();   // told of in another page of the app: this one has the figures still
+  let told: Pick<Asked, 'events' | 'silent' | 'heard'> | null = null, before = taken;
+  // A removal acts the moment one relay shows it: the others may take 7 s more, and figures kept through a silence would stay up for them, where that
+  // silence used to have wiped them. A copy waits for the ask's end: another relay may hold the removal.
+  const shown = async (event: RemoteEvent) => {
+    try {
+      const text = mayApply(event) && await getViewerSigner()?.nip44?.decrypt(viewerWriterPubkey, event.content);
+      if (text && viewing() === who && (JSON.parse(text) as ViewerSnapshot | null)?.revoked && await applyViewerEvent(event) === 'none') before++;   // (this ask's own)
+    } catch { /* one that can't be read: the ask's end sees to it */ }
+  };
+  try {   // (with no relay to ask, the pool never ends: nobody answered)
+    if (nostrRelays.length) told = await askRelays(nostrRelays, filter(viewerWriterPubkey, myHex), viewerDTag(myHex), viewerUnanswered ? LONGER_MS : undefined, undefined, (event) => { void shown(event); });
+  } catch (e) { nostrLog('warn', 'viewer fetch failed', e); }
+  if (viewing() !== who) return null;
+  // `heard` — the phone slept through the ask: a removal in it wipes at once, and it is asked again whatever it said, being as old as that.
+  const events = told?.heard ?? told?.events ?? [], silent = !told || told.silent.length > 0;
+  const latest = events.length ? events.reduce((a, b) => (b.created_at > a.created_at ? b : a)) : null;
+  const did = latest ? await applyViewerEvent(latest) : 'passed';
+  if (viewing() !== who) return null;
+  const s = useStore.getState(), { gone } = last();
+  // The removal is an answer still, whoever is silent now. An older copy alone, and a relay silent: the one that has the newer may be that one. Not "shown", not "none".
+  const end = told?.heard ? 'unanswered' : did !== 'passed' ? did : gone ? 'none'
+    : latest && s.viewerDataLoaded && (latest.id === lastApplied.id || !silent) ? 'shown' : silent ? 'unanswered' : 'none';
+  if (end === 'unanswered') quiet = true;
+  // An older ask never undoes a newer one: with a copy applied some other way since it began, or a later ask ended, its "nothing" is old news.
+  const overtaken = lastEnded > ask || taken - before > (did === 'passed' ? 0 : 1);
+  lastEnded = Math.max(lastEnded, ask);
+  if (overtaken && end !== 'shown' && end !== did) return s.viewerUnanswered ? 'unanswered' : s.viewerDataLoaded ? 'shown' : 'none';
+  // Nothing shared (wrong writerPubkey / revoked), and every relay says so — no authorized data to show, so wipe stale residue.
+  if (end === 'none' && (!latest || gone)) s.clearViewerData();
+  if (end === 'shown') s.setViewerLastSyncAt(Date.now());
+  s.setViewerUnanswered(end === 'unanswered');
+  return end;
 }
 
 // Live sub — module singleton, mirrors openLiveSync (disposable; opened on visible, torn down on hidden).
@@ -291,8 +385,8 @@ export function openViewerSync(): void {
   if (!viewerMode || !viewerWriterPubkey || !unwrappedViewerKey || !nostrRelays.length) return;
   const myHex = getViewerPubkeyHex();   // holder is non-null past the guard above
   if (!myHex) return;
-  pool = new SimplePool();
-  subRelays = nostrRelays;
+  pool = new SimplePool(); pool.maxWaitForConnection = LONGER_MS;
+  subRelays = nostrRelays; quiet = false;
   sub = pool.subscribeMany(
     nostrRelays,
     { ...filter(viewerWriterPubkey, myHex), since: Math.floor(Date.now() / 1000) - 60 },

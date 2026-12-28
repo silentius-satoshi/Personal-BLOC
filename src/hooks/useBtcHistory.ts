@@ -43,6 +43,9 @@ export function parseCandles(raw: number[][], count: number): Candle[] {
  * than 5 minutes old: the chart draws it muted with "as of …" until a fresh one lands — and a timer labels a history on
  * screen the moment it crosses, so one the refreshes can't renew (offline) is labeled on time. A range draws only its own
  * history. A load that fails keeps whatever history the chart can draw; with nothing to draw, it says so.
+ *
+ * BL96: a copy under a minute old is as fresh as the refreshes keep it, so a chart that comes up on one (a screen swapped, a range tapped
+ * again) doesn't ask for it: its first ask falls when the copy turns a minute old.
  */
 export function useBtcHistory(range: ChartRange): { candles: Candle[]; loading: boolean; error: boolean; asOf: number | null } {
   const isVisible = usePageVisibility();
@@ -68,6 +71,7 @@ export function useBtcHistory(range: ChartRange): { candles: Candle[]; loading: 
     const outer = new AbortController();   // the unmount (or a range change) aborts the request in flight
     const { granularity, count } = RANGE_CFG[range];
     setFailed(false);
+    setLoading(false);   // (BL96: a request given up on the way here never says it is over, and the first ask may be a minute off)
 
     async function fetchCandles() {
       setLoading(true);
@@ -94,8 +98,10 @@ export function useBtcHistory(range: ChartRange): { candles: Candle[]; loading: 
       }
     }
 
-    void fetchCandles();
-    const id = setInterval(() => void fetchCandles(), REFRESH_MS);   // slow refresh, not a tight poll
+    const begin = () => { void fetchCandles(); return setInterval(() => void fetchCandles(), REFRESH_MS); };   // slow refresh, not a tight poll
+    const held = readHistory(range), at = Date.now(), ms = granularity * 1000;
+    const wait = isDrawable(held, ms, at) ? historyTime(held, ms) + REFRESH_MS - at : 0;
+    let id = wait > 0 ? setTimeout(() => { id = begin(); }, wait) : begin();   // (the one call clears either)
     return () => { cancelled = true; clearInterval(id); outer.abort(); };
   }, [range, isVisible]);
 

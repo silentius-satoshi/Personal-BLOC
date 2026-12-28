@@ -35,7 +35,7 @@ export const createCbLoanSlice = (set: StoreSet, get: StoreGet): CbLoanSlice => 
   // seed site uses the same constant so they cannot drift apart again.
   // NO MIGRATION for existing installs on purpose: a blind +1.5 would double-count for anyone who had
   // already entered a net figure by hand. Persisted values stay put; the faces and the Settings/Safety
-  // hints now state the live all-in number so the owner can correct their own slider.
+  // hints now state the all-in number (of Morpho's 6-hour average, W0) so the owner can correct their own slider.
   cbAprPct:            CB_APR_SEED_PCT,
   cbMonthlyPayment:    0,
   cbLiquidationPrice:  0,

@@ -11,6 +11,7 @@ const { mockState, mockPool, decryptImpl } = vi.hoisted(() => ({
     querySync:     vi.fn(),
     close:         vi.fn(),
     subscribeMany: vi.fn(),
+    listConnectionStatus: () => new Map([['wss://r', true]]),   // BL96 — asked through askRelays: this pool makes no socket, and says it is there
   },
   decryptImpl: { fn: vi.fn() as ReturnType<typeof vi.fn> },
 }));
@@ -60,6 +61,7 @@ function resetStore(overrides: Partial<Record<string, any>> = {}) {
     setViewerLastSyncAt: vi.fn(),
     setViewerSafeSnapshot: vi.fn(),       // Viewer V2 — the C-safe transient
     setViewerUnlocked:   vi.fn(),
+    setViewerUnanswered: vi.fn(),         // BL96
     clearViewerData:     vi.fn(),
     ...overrides,
   });
@@ -251,6 +253,24 @@ describe('viewerSync — applyViewerEvent (P3 scalar)', () => {
 
     expect(mockState.applyViewerSettings).toHaveBeenCalledTimes(1);
     expect(mockState.applyViewerSettings).toHaveBeenCalledWith(expect.objectContaining({ income: 5000 }));
+    closeViewerSync();
+  });
+
+  it('⭐ BOTH CHECKS — BL96: once a copy has been opened, or found it can\'t be, the order and whose copy it is are looked at again: an older one isn\'t applied by then and wipes nothing, and nothing is applied or wiped for the person who was here before', async () => {
+    // Mutations: no second look at the order once it is open → red: an old copy over the newer one; none when it can't be → red: it wipes the newer one; none at whose copy it is → red: another person's figures, or theirs wiped
+    let onEvent!: (event: any) => void;
+    const opens: Record<string, { ok: (text: string) => void; no: (e: Error) => void }> = {}, settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    mockPool.subscribeMany.mockImplementation((_relays: unknown, _filter: unknown, opts: { onevent: (event: any) => void }) => { onEvent = opts.onevent; return { close: vi.fn() }; });
+    decryptImpl.fn.mockImplementation((_pk: string, content: string) => new Promise<string>((ok, no) => { opens[content] = { ok, no }; }));
+    const plan = JSON.stringify({ snapshotVersion: 2, privacyMode: 'trusted', settings: PLAN, records: { entries: [], deletions: {} }, strike: null });
+    openViewerSync();
+    onEvent({ id: 'a', content: 'older', created_at: 1 }); onEvent({ id: 'e', content: 'old', created_at: 1 }); onEvent({ id: 'b', content: 'newer', created_at: 2 });
+    opens.newer.ok(plan); await settle(); opens.old.ok(plan); opens.older.no(new Error('invalid MAC')); await settle();
+    expect([mockState.applyViewerSettings.mock.calls.length, mockState.clearViewerData.mock.calls.length], 'BOTH CHECKS the order').toEqual([1, 0]);
+    onEvent({ id: 'c', content: 'theirs', created_at: 3 }); onEvent({ id: 'd', content: 'sealed', created_at: 4 });
+    mockState.viewerWriterPubkey = 'p'.repeat(64);   // another owner's viewer, by the time they are open
+    opens.theirs.ok(plan); opens.sealed.no(new Error('invalid MAC')); await settle();
+    expect([mockState.applyViewerSettings.mock.calls.length, mockState.clearViewerData.mock.calls.length], 'BOTH CHECKS whose copy').toEqual([1, 0]);
     closeViewerSync();
   });
 });

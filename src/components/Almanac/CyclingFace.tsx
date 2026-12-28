@@ -10,7 +10,7 @@ import {
   cycleConvergencePath, cycleTurnsInHorizon, upcomingCycleTurns, CYCLE_PHASE_SHIFT_MAX_MONTHS, type PathKind,
 } from '../../simulation/cyclePath';
 import { accruedCbBalance } from '../../simulation/cbMetrics';
-import { CB_LLTV, CB_FEE_TIER1_PCT, CB_FEE_TIER2_PCT, CB_FEE_TIER_BREAK, CB_PLATFORM_FEE_PCT } from '../../simulation/runCoinbaseLoan';
+import { CB_LLTV, CB_FEE_TIER1_PCT, CB_FEE_TIER2_PCT, CB_FEE_TIER_BREAK, CB_PLATFORM_FEE_PCT, cbNetApr } from '../../simulation/runCoinbaseLoan';
 import { STRIKE_MAX_DRAW_LTV } from '../../simulation/strikeCredit';
 import { STRIKE_MARGIN_CALL_LTV } from '../../simulation/emergencyModel';
 import { LEVEL_COLOR } from '../../simulation/safetyView';
@@ -49,7 +49,7 @@ import { useFutures } from './useFutures';
 import { futuresCardLine } from './futuresView';
 import { SliderInput } from '../ui/SliderInput';
 import { InfoTip } from '../ui/InfoTip';
-import { useMorphoRateOnDemand, CB_REALIZED_NET_APR } from '../../hooks/useMorphoRate';
+import { useMorphoRateOnDemand, MORPHO_WINDOW, CB_REALIZED_NET_APR } from '../../hooks/useMorphoRate';
 import { ALL_IN, ALL_IN_CAPS, fmtUSD, todayLocalISO } from '../../utils/format';
 import { planCbCollateralOf, planCbLoanBalanceOf } from './planRun';
 import styles from './CyclingFace.module.css';
@@ -303,7 +303,7 @@ export default function CyclingFace() {
   // 🔴 ON-DEMAND ONLY — never polls. The Almanac's background network surface stays the consented
   // useChainTip alone; this fires when the owner taps. Writes to the session overlay, never the store.
   const morpho = useMorphoRateOnDemand();
-  const liveApy = morpho.rate.borrowApy;
+  const morphoApy = morpho.rate.borrowApy;
 
   // Opt-in "on the line": month 1 lands ON the band, so the path opens with a visible step.
   const onTheLine = convergeMonths === PL_ON_THE_LINE;
@@ -1144,25 +1144,25 @@ export default function CyclingFace() {
             min={0} max={20} step={0.25} display={`${cbAprPct}%`} minLabel="0%" maxLabel="20%" />
         </div>
         <div className={styles.presetRow}>
-          {liveApy !== null ? (
+          {morphoApy !== null ? (
             <button type="button" className={styles.ghostBtn}
-              onClick={() => set('cbAprPct', Number((liveApy + CB_PLATFORM_FEE_PCT).toFixed(2)))}>
-              Use live {(liveApy + CB_PLATFORM_FEE_PCT).toFixed(2)}%
+              onClick={() => set('cbAprPct', Number(cbNetApr(morphoApy)!.toFixed(2)))}>
+              Use {cbNetApr(morphoApy)!.toFixed(2)}%
             </button>
           ) : (
             <button type="button" className={styles.ghostBtn} onClick={morpho.fetchNow} disabled={morpho.loading}>
-              {morpho.loading ? 'checking Morpho…' : morpho.fetched ? 'Retry live rate' : 'Check live rate'}
+              {morpho.loading ? 'checking Morpho…' : morpho.fetched ? 'Try again' : "Check Morpho's rate"}
             </button>
           )}
-          {liveApy !== null && (
+          {morphoApy !== null && (
             <button type="button" className={styles.ghostBtn} onClick={morpho.fetchNow} disabled={morpho.loading}>
               {morpho.loading ? 'refreshing…' : 'Refetch'}
             </button>
           )}
         </div>
         <p className={styles.noteQuiet}>
-          {liveApy !== null
-            ? `Morpho cbBTC/USDC (Base) is ${liveApy.toFixed(2)}% right now — ${(liveApy + CB_PLATFORM_FEE_PCT).toFixed(2)}% once Coinbase's ${CB_PLATFORM_FEE_PCT}% platform fee is on top, which is what you actually pay. `
+          {morphoApy !== null
+            ? `Morpho cbBTC/USDC (Base) averaged ${morphoApy.toFixed(2)}% ${MORPHO_WINDOW.over}: ${cbNetApr(morphoApy)!.toFixed(2)}% once Coinbase's ${CB_PLATFORM_FEE_PCT}% platform fee is on top. `
             : morpho.error ? 'Morpho market rate unavailable. ' : ''}
           The Coinbase APR here is {ALL_IN_CAPS}: Morpho's market rate plus Coinbase's {CB_PLATFORM_FEE_PCT}%
           platform fee, which is billed onto the balance monthly.

@@ -30,6 +30,7 @@ const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Pro
 
 function harness(o: { mode?: 'live' | 'manual'; socket?: boolean; spot?: number | null } = {}) {
   let t = 1_000_000;
+  let clock = 0;   // the device's clock, where someone set it: the timers don't follow it
   let nextId = 1;
   const timers = new Map<number, { at: number; fn: () => void }>();
   const sockets: FakeSocket[] = [];
@@ -43,7 +44,7 @@ function harness(o: { mode?: 'live' | 'manual'; socket?: boolean; spot?: number 
   const deps: LiveDeps = {
     openSocket: o.socket === false ? null : () => { const s = new FakeSocket(); sockets.push(s); return s; },
     fetchSpot: () => { fetches.push(t); return Promise.resolve(spot); },
-    now: () => t,
+    now: () => t + clock,
     setTimer: (fn, ms) => { const id = nextId++; timers.set(id, { at: t + ms, fn }); return id; },
     clearTimer: (id) => { timers.delete(id as number); },
     isVisible: () => visible,
@@ -73,6 +74,7 @@ function harness(o: { mode?: 'live' | 'manual'; socket?: boolean; spot?: number 
     setVisible: (v: boolean) => { visible = v; visFn?.(); },
     setMode: (m: 'live' | 'manual') => { mode = m; },
     setSpot: (p: number | null) => { spot = p; },
+    setClock: (ms: number) => { clock += ms; },
   };
 }
 
@@ -269,6 +271,43 @@ describe('the live price (BL64) — one feed for the app', () => {
     h.setVisible(false);
     h.setVisible(true);
     expect(h.sockets.length, 'RECONNECT shown again: a fresh start').toBe(5);
+  });
+
+  it('⭐ SILENT SOCKET — BL96: a socket with no price for a minute, from its opening or its last one, is closed, and opened again as a dropped one is: 5 s later if it had spoken, 45 s if it never did, and after three that never did the REST price alone. One that speaks once a minute, or has been open for less than one, is left alone; one that says anything but a price is not', async () => {
+    // mutations: never looked at → red: a socket dead since a phone's sleep holds its place, and the per-second price with it, until the app is hidden and shown; counted from the last price of the one before → red, the
+    // second: closed ten seconds after it opened, or while it opens; counted from the asking and not the opening → red; kept by any word it says → red; closed without its retry → red; one that spoke counted as a failure → red
+    const h = harness();
+    h.feed.hold(); h.last().open(); h.last().tick(100_000);
+    const state = (): unknown[] => [h.sockets.length, h.last().closed];
+    await h.advance(59_000); const before = state(); await h.advance(1_000); const dead = state();
+    await h.advance(4_000); const waits = state(); await h.advance(1_000);
+    expect([before, dead, waits, state()], 'SILENT SOCKET it had spoken').toEqual([[1, false], [1, true], [1, true], [2, false]]);
+    h.last().open(); await h.advance(55_000); const young = state(); await h.advance(10_000); const silent = state(); await h.advance(44_000); const longer = state(); await h.advance(1_000);
+    expect([young, silent, longer, state()], 'SILENT SOCKET it never spoke').toEqual([[2, false], [2, true], [2, true], [3, false]]);
+    await h.advance(600_000); expect(state(), 'SILENT SOCKET two more, never open: then none').toEqual([4, true]);
+    const asked = h.fetches.length; await h.advance(30_000); expect(h.fetches.length - asked, 'SILENT SOCKET the REST price alone').toBe(3);
+    const ok = harness(); ok.feed.hold(); ok.last().open();
+    for (let i = 0; i < 12; i++) { await ok.advance(50_000); ok.last().tick(100_000 + i); }
+    expect([ok.sockets.length, ok.last().closed], 'SILENT SOCKET one that speaks').toEqual([1, false]);
+    const slow = harness(); slow.feed.hold(); await slow.advance(55_000); slow.last().open(); await slow.advance(50_000);
+    expect([slow.sockets.length, slow.last().closed], 'SILENT SOCKET 55 s in opening: its minute starts there').toEqual([1, false]);
+    const next = harness(); next.feed.hold(); next.last().open(); next.last().tick(100_000); await next.advance(85_000); next.last().open(); next.last().tick(100_001); await next.advance(30_000);
+    expect([next.sockets.length, next.last().closed], 'SILENT SOCKET the one after it, 20 s in opening').toEqual([2, false]);
+    const words = harness(); words.feed.hold(); words.last().open(); for (let i = 0; i < 6; i++) { words.last().onmessage?.({ data: JSON.stringify({ type: 'error', message: 'rate limited' }) }); await words.advance(10_000); }
+    expect(words.sockets[0].closed, 'SILENT SOCKET words, and no price').toBe(true);
+  });
+
+  it('⭐ CLOCK SET BACK — BL96: the device\'s clock goes back an hour: the next price is on the screen within the second, the slow one within its ten, the saved one within its minute, and a silent socket is still made up for by the REST price and replaced. By half a minute, or by seconds: the same', async () => {
+    // mutations: any one of the feed's gaps read as it comes, negative → red: that price stands still for an hour; only a clock set far back seen to → red; a gap's size taken, either way → red: the slow price stands still for as long as it takes to catch up
+    const setBack = async (by = 3600_000): Promise<ReturnType<typeof harness>> => { const h = harness({ spot: 90_000 }); h.feed.holdPerSecond(); h.last().open(); h.last().tick(100_000); await h.advance(3_000); h.setClock(-by); return h; };
+    const speaking = async (h: ReturnType<typeof harness>, seconds: number): Promise<void> => { for (let i = 0; i < seconds; i++) { h.last().tick(100_000 + (i % 2)); await h.advance(1_000); } };
+    const a = await setBack(); a.last().tick(100_050); await a.advance(1_000); expect(a.feed.get()?.price, 'CLOCK SET BACK on the screen').toBe(100_050);
+    const b = await setBack(); await speaking(b, 12); expect(b.now() - 3600_000 - (b.feed.getSlow()?.at ?? 0), 'CLOCK SET BACK the slow one').toBeLessThanOrEqual(12_000);
+    const c = await setBack(); const saved = c.saved.length; await speaking(c, 75); expect(c.saved.length, 'CLOCK SET BACK the saved one').toBeGreaterThan(saved);
+    const d = await setBack(); await d.advance(20_000); expect([d.feed.get()?.price, d.feed.get()?.source], 'CLOCK SET BACK the REST price').toEqual([90_000, 'poll']);
+    const e = await setBack(); await e.advance(15_000); expect(e.sockets.length, 'CLOCK SET BACK the silent one replaced').toBe(2);
+    const f = await setBack(30_000); f.last().tick(100_050); await f.advance(1_000); expect(f.feed.get()?.price, 'CLOCK SET BACK by half a minute').toBe(100_050);
+    const g = await setBack(8_000), from = g.now(); let at = Infinity; g.feed.subscribeSlow(() => { at = Math.min(at, g.now()); }); await speaking(g, 20); expect(at - from, 'CLOCK SET BACK by eight seconds: the slow one').toBeLessThanOrEqual(10_000);
   });
 
   it('⭐ HIDDEN — hidden, the socket closes and nothing is asked; shown, it starts over', async () => {

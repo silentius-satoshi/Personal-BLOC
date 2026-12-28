@@ -532,10 +532,10 @@ src/
                                 # price and runs no minute clock (a show still re-reads the time). Read by SafetyDashboard,
                                 # Daily's trio figure (TrioAvailCredit), ViewerHomeView's figures and Settings' goal line
     useLivePrice.ts             # BL64 — useLivePrice(opts?): the live price for what you watch, lib/liveBtc.ts's fast snapshot (a price every 5 s from Coinbase's batch feed; each second while a `perSecond` holder holds the feed — the Engine, and the price chart's LIVE strip while it is on screen, BL65), re-rendering only its reader. useLiveFeedHold(): AppShell's hold on the feed for the whole session; it reads nothing, so a tick never re-renders the frame. Readers: PriceChart and its LiveStrip, PowerLawFace's TodayTiles, PowerLawChart's LiveTodayDot
-    useClock.ts                 # BL64 v1.1 — the clocks for what reads the time as it draws (the frame's old 10 s / 30 s / on-show re-draw kept them by accident): useNow(everyMs) — now, every everyMs and at once on a show (the Emergency Console, 30 s); useLocalDay() — the local day, changed a second after local midnight (msToNextLocalDay, pure) and re-read on a show; AppShell holds it, so the open screen re-draws when the day turns, and only then. Show = usePageVisibility's signals. Tested in src/hooks/__tests__/useClock.test.ts and liveWiring.test.ts CLOCKS
+    useClock.ts                 # BL64 v1.1 — the clocks for what reads the time as it draws (the frame's old 10 s / 30 s / on-show re-draw kept them by accident): useNow(everyMs) — now, every everyMs and at once on a show (the Emergency Console, 30 s); useLocalDay() — the local day, changed a second after local midnight (msToNextLocalDay, pure) and re-read on a show and every 20 s (BL96: a phone asleep over midnight); AppShell holds it, so the open screen re-draws when the day turns, and only then. Show = usePageVisibility's signals. Tested in src/hooks/__tests__/useClock.test.ts and liveWiring.test.ts CLOCKS
     useAppUpdate.ts             # BL51 — the session's update state (lib/appUpdate) through useSyncExternalStore: the home's card and Settings → About read it. No store field
     usePageVisibility.ts        # !document.hidden, SELF-CORRECTING (iOS-PWA resume fix): updates on visibilitychange + window focus/pageshow + a 20s interval re-read (one shared sync = setIsVisible(!document.hidden); the primitive bail-out adds no re-renders). visibilitychange ALONE misfires on iOS PWA launch/resume → isVisible could stick false → consumer polls (useBtcHistory, useChainTip; lib/liveBtc.ts and hooks/useClock.ts read the same signals themselves) died forever; the extra signals recover it. Still genuinely pauses when backgrounded (NOT hardcoded true)
-    useBtcHistory.ts            # BTC candle history (1H/1D/1W) via same-origin /api/btc-candles proxy; usePageVisibility gate + slow 60s refresh (NOT a tight poll); NEVER written to the store; pure parseCandles (Coinbase [t,low,high,open,close,vol] newest-first → asc close series, s→ms) + RANGE_CFG. BL23 (the plan of record's Run 4): the request AND its body run inside utils/timeLimit's withTimeLimit (15 s), so a stall ends as failed; a range change or an unmount aborts the request in flight. 5e (F12): it draws the range's history from this device's copy (lib/btcCandlesCache, through useSyncExternalStore — every mounted chart redraws when any fetch lands) at ANY age and refreshes behind it; `asOf` is the history's time once it is more than 5 minutes old (the chart labels it), and a timer labels a history on screen the moment it crosses (offline, nothing renews it); a landing goes through the cache's newer-wins rule; a range draws only its own history; a load that fails keeps whatever it can draw, and only with nothing to draw sets `error` (the chart's "price history unavailable"). Run 4's `shownRange` is gone
+    useBtcHistory.ts            # BTC candle history (1H/1D/1W) via same-origin /api/btc-candles proxy; usePageVisibility gate + slow 60s refresh (NOT a tight poll — and BL96: a chart that comes up on a copy under a minute old asks first when that copy turns a minute old; one that can't be drawn is asked for at once); NEVER written to the store; pure parseCandles (Coinbase [t,low,high,open,close,vol] newest-first → asc close series, s→ms) + RANGE_CFG. BL23 (the plan of record's Run 4): the request AND its body run inside utils/timeLimit's withTimeLimit (15 s), so a stall ends as failed; a range change or an unmount aborts the request in flight. 5e (F12): it draws the range's history from this device's copy (lib/btcCandlesCache, through useSyncExternalStore — every mounted chart redraws when any fetch lands) at ANY age and refreshes behind it; `asOf` is the history's time once it is more than 5 minutes old (the chart labels it), and a timer labels a history on screen the moment it crosses (offline, nothing renews it); a landing goes through the cache's newer-wins rule; a range draws only its own history; a load that fails keeps whatever it can draw, and only with nothing to draw sets `error` (the chart's "price history unavailable"). Run 4's `shownRange` is gone
     useTickFlash.ts             # BL67, BL71 — a price shows the way it moved, a moment: ONE rule for the Engine's price bar and the price
                                 # chart's headline (FLASH_MS 650; tickFlashOf, pure: up or down while `on`; none for the same
                                 # price, none from or to no figure). The effect sets its answer on EVERY run, so a flash under
@@ -545,7 +545,7 @@ src/
     useSimulation.ts            # Smart BLOC tab simulation hook
     useLivingSimulation.ts      # Living on Bitcoin tab hook
     usePowerLawData.ts          # Blockchain.com historical price (via Vercel proxy in prod). BL23 (the plan of record's Run 4): the request AND its body run inside utils/timeLimit's withTimeLimit (15 s), so a stall ends as failed (error "Blockchain.com timed out") — THIS MONTH then shows its cached breaker's line, the Decision face says the history didn't load, the Power Law face says it is unavailable; an unmount aborts it and sets nothing
-    useMorphoRate.ts            # Live Morpho borrow APY for the confirmed cbBTC/USDC Base market via same-origin /api/morpho-rate; usePageVisibility gate + slow 5-min refresh; ephemeral, NEVER stored/synced; pure parseMorphoRate (GraphQL state.borrowApy/netBorrowApy fraction → percent ×100, null on malformed). Display-only reference beside the manual cbAprPct (Settings APR field AND the SafetyDashboard CB anchor editBox) — never feeds CB math
+    useMorphoRate.ts            # Morpho's borrow APY for the confirmed cbBTC/USDC Base market via same-origin /api/morpho-rate — a 6-HOUR AVERAGE since W0 (BL96), never "live": MORPHO_WINDOW holds the key and its words; usePageVisibility gate + slow 5-min refresh; ephemeral, NEVER stored/synced; pure parseMorphoRate (borrow_apy_averages["6h"], a fraction → percent ×100; null, never 0, on anything else). Display-only reference beside the manual cbAprPct (Settings APR field AND the SafetyDashboard CB anchor editBox) — never feeds CB math
     useRelayStatus.ts           # Network subpage P3 — live per-relay connection dots. Owns its OWN dedicated NRelay1
                                 # probe sockets (idleTimeout:false — NOT useNostr()'s NPool, which drives zero I/O and
                                 # whose 30s default idleTimeout would self-close a status-only socket → false-offline
@@ -703,6 +703,7 @@ src/
                                 # The plan of record (Run 2): ui += planNoteDismissed + planBreakerCache (with plain-`set`
                                 # setters); viewer += viewerStrikeDepositISO (raw-set by viewerSync's trusted apply, reset
                                 # by clearViewerData) — the three device-local keys (§ Zustand Store Shape)
+                                # BL96: viewer += viewerUnanswered (in memory: a viewer's last ask for the copy went unanswered)
                                 # Batch 1 build 4: planInputs += fireInputs + setFireInputs (a plain merge; null resets) —
                                 # device-local, in no field list (store.md § FIRE's own inputs)
                                 # BL15 (Customization): ui += venueColors + setVenueColor + resetVenueColors (the prefs
@@ -994,7 +995,10 @@ src/
                                 # same socket only while a per-second holder holds it; at most one price a second on screen
                                 # (SCREEN_MS, a burst's latest); the REST spot price (SPOT_URL) every POLL_MS once the socket
                                 # is QUIET_MS silent; reconnect 5 s after a socket that spoke, 45 s after a silent one, the
-                                # REST price alone after MAX_FAILS silent; hidden → closed, nothing asked; the last holder
+                                # REST price alone after MAX_FAILS silent; one with no price for DEAD_MS (a minute, from
+                                # its opening or its last price; looked at in the poll's 10 s turn) is closed and goes the same
+                                # way (BL96); every gap goes through one helper, where one that reads negative — the clock set
+                                # back — counts as a long one (BL96); hidden → closed, nothing asked; the last holder
                                 # gone IDLE_MS → closed, the last per-second holder gone IDLE_MS → the batch again (a
                                 # remount changes nothing). Two cadences: get (what you watch) and getSlow (≥ 9 s apart, for
                                 # useBtcPrice). The saved price by its old rule — a 0.1% move (PUSH_MOVE) or a minute (PUSH_MS),
@@ -1043,14 +1047,17 @@ src/
                                 # those alone. ⚠ Which is
                                 # the latest is counted, never timed; how long it is good for is timed. Module state, no store.
                                 # Tested in src/lib/nostr/__tests__/pullGate.test.ts, removedViewer.test.ts, sharingList.test.ts
-      askRelays.ts              # Sharing (BL74, call 3) — askRelays(relays, filter, about, maxWait?, soon?) → { events, copies, silent,
-                                # reached }: a question that has the plan in it; the copy each relay holds of the event of the
+      askRelays.ts              # Sharing (BL74, call 3) — askRelays(relays, filter, about, maxWait?, soon?, shown?) → { events, copies, silent,
+                                # reached, heard? }: a question that has the plan in it, or (BL96) a viewer's copy; the copy each relay holds of the event of the
                                 # d-tag `about`, as the asking ends; and which of them have not answered about it:
                                 # neither SAID they were done (EOSE, heard on each one's
                                 # socket: a class handed to the pool, which 2.23.5 takes though its type leaves it out) nor shown their copy. A refusal
                                 # (CLOSED) and a time that ran out are silence, and silence is not "I hold none"; an asking that a sleep
-                                # broke off is silence from all. `soon` — some of the relays: once these are done the rest have
-                                # 300 ms more, and are hung up on. A pool that makes
+                                # broke off is silence from all — and only then `heard` has what had been shown by then, apart
+                                # (BL96: a viewer's removal in it still wipes; sharing reads none of it). `soon` — some of the relays: once these are done the rest have
+                                # 300 ms more, and are hung up on. `shown` (BL96) — told each event the moment a relay has shown it, signed and
+                                # asked for as it should be: a viewer's removal doesn't wait for the rest; sharing never passes it. The end closes
+                                # every socket the asking made, one still being reached too (BL96: the pool leaves those to open, and stay). A pool that makes
                                 # no socket (a test's) is taken at its listConnectionStatus.
                                 # Tested in src/lib/nostr/__tests__/askRelays.test.ts (nostr-tools' own pool, sockets in process)
       sharingChange.ts          # Sharing (BL74, call 3) — changeSharing(nostr, change): a sync, then the relays looked at (and
@@ -3219,10 +3226,10 @@ src/
                                 # anchor: a <div role=button onClick={toggleEdit}/onKeyDown> (guarded e.target===
                                 # currentTarget so typing in a field can't toggle) with .flipHint "tap to set/update"
                                 # cue + stopPropagation on the .editBox — mirrors the Strike whole-card tap (the thin
-                                # barTrackBtn is gone). The .editBox also shows a read-only live Morpho rate
+                                # barTrackBtn is gone). The .editBox also shows Morpho's 6-hour average, read-only, as a
                                 # reference line (via useMorphoRate, same as the Settings APR field). When
-                                # cbAprPct diverges >1pt from the live Morpho rate, the divergence hint gains a
-                                # one-tap "Use X%" apply (.editLink button → setCbAprPct(morphoRate.borrowApy),
+                                # cbAprPct diverges >1pt from it all-in, the divergence hint gains a
+                                # one-tap "Use X%" apply (.editLink button → setCbAprPct(cbNetApr of the average),
                                 # standard synced setter) — applying it closes the gap so the hint + button
                                 # self-clear next render. Save → balance + liq price, both set…AsOf today. neverAnchored
                                 # (both asOf null) → ONE calm .anchorNudge (not three amber warnings); freshness "as
@@ -3289,8 +3296,8 @@ src/
 api/                             # Vercel serverless functions — they run only on a deploy (preview or production), never under `npm run dev`
   btc-history.js               # Vercel serverless proxy for Blockchain.com (CORS workaround)
   btc-candles.js               # Vercel serverless proxy for Coinbase Exchange candles (api.exchange.coinbase.com; granularity whitelist, s-maxage=60) — same-origin so the browser avoids CORS; feeds useBtcHistory
-  morpho-rate.js               # Vercel serverless proxy — POST GraphQL to api.morpho.org/graphql, marketById for the on-chain-confirmed cbBTC/USDC Base market 0x9103c3b4… (chainId 8453, 86% LLTV), s-maxage=300; feeds useMorphoRate. Schema note: this endpoint's Market uses `marketId`, NOT `uniqueKey`
-  strike-balances.js           # Strike balances proxy (STRIKE_API_KEY server-only). NIP-98 gated: validateOwnerRequest(Authorization, PUBLIC_ORIGIN+req.url, method, OWNER_PUBKEY) → 401/403 (see NIP-98 Proxy Auth)
+  morpho-rate.js               # Vercel serverless proxy — GET api.morpho.org/v0/blue/markets/8453:<market>/apy-averages (W0, BL96: the GraphQL address closes 2027-01-31) for the on-chain-confirmed cbBTC/USDC Base market 0x9103c3b4… (chainId 8453, 86% LLTV), no key, s-maxage=300, the answer passed on as it came; feeds useMorphoRate
+  strike-balances.js           # Strike balances proxy (STRIKE_API_KEY server-only). NIP-98 gated: validateOwnerRequest(Authorization, PUBLIC_ORIGIN+req.url, method, OWNER_PUBKEY) → 401/403 (see NIP-98 Proxy Auth). All three Strike proxies: 503 = no key on this deployment, and that alone (useStrikeData stops asking on it); Strike's own failure → 502, whatever its status (BL96)
   strike-rates.js              # Strike BTC→USD rate proxy — same NIP-98 gate as strike-balances. Strike's API is payments and trading only — no lending-APR endpoint — so the BLOC APR stays a manual input (`blocApr`): variable (US Prime + a margin, changing at most quarterly) and account-specific
   strike-invoices.js           # Strike invoices proxy — same NIP-98 gate (no client calls it today; gated for parity / fail-closed)
   _lib/

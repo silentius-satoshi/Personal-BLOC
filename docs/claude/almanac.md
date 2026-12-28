@@ -418,7 +418,7 @@ agreement with `cbMetrics` at t=0 plus the invariants in `cyclingSim.test.ts`.
   live price — the app's one feed (BL64; `useLivePrice` on the Power Law face, `useBtcPrice`'s 10 s cadence elsewhere), and the Power Law, Decision and FIRE faces fetch the price history on mount
   (`usePowerLawData`). Both cycling faces now also carry
   **`useMorphoRateOnDemand`** — same-origin `/api/morpho-rate`, **never on mount and never on a timer**,
-  fires only when the owner taps "Check live rate" / "Refetch". It writes to the SESSION OVERLAY, never the
+  fires only when the owner taps "Check Morpho's rate" / "Try again" / "Refetch". It writes to the SESSION OVERLAY, never the
   store, so the faces stay zero-store-write. The polling `useMorphoRate` is still confined to Settings and
   the SafetyDashboard.
 - Tests: `src/simulation/__tests__/cyclingSim.test.ts` (100) + `powerLaw.test.ts` (18, all RELATIONAL against
@@ -2106,7 +2106,7 @@ mismatch would mean two runs crept in (a hand check pins the two against the par
   wrong tool (the C8 trap already recorded in that file).
 - **⚠ A SUMMARY, NOT THE UNION OF EVERY CARD.** Nine engine controls (ten with the 4-yr cycle's timing) —
   fewer than either parent. Income, bills and both APRs come from the live plan; the venue split, the safety
-  gauges, the rate sliders and the live Morpho check stay on the parents. Do not grow it into a third copy.
+  gauges, the rate sliders and the check of Morpho's rate stay on the parents. Do not grow it into a third copy.
   ⚠ **Two additions:** the Support policy card (Run 2b) — the same shared card the parents render, placed after the
   Strategy card — and the futures readout (Policy v2 — the lenses, R3): `<FuturesCard>` under the tiles and above
   `{lensView === 'position' ? (`, so Position and Flywheel both show it, titled with the CURRENT horizon

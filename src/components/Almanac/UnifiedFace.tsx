@@ -71,7 +71,7 @@ import styles from './UnifiedFace.module.css';
  *
  * ⚠ A SUMMARY, NOT THE UNION OF EVERY CARD. Nine engine controls (ten with the 4-yr cycle's timing) —
  * fewer than either parent. Income, bills and both APRs come straight from the live plan; the venue split,
- * the safety gauges, the rate sliders and the live Morpho check stay on the parent faces. Do not grow this
+ * the safety gauges, the rate sliders and the check of Morpho's rate stay on the parent faces. Do not grow this
  * face into a third copy of both. The shared Support policy card (Run 2b — its settings collapsed behind a
  * disclosure) is the ONE addition: it is the same card on all three faces, so the rule still holds.
  *

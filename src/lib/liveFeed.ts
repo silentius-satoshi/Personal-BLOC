@@ -8,7 +8,8 @@
  *   18 MB an hour before compression, against about 0.3 MB for the batch.
  * - At most one price a second reaches the screen (the owner's prototype's rule); a burst keeps its latest.
  * - The socket sends only its subscribe and unsubscribe for BTC-USD — never an amount.
- * - When it has said nothing for QUIET_MS, the REST price is asked every POLL_MS, as every screen did before.
+ * - When it has said nothing for QUIET_MS, the REST price is asked every POLL_MS, as every screen did before. A socket that
+ *   has brought no price for DEAD_MS is closed, and opened again as one that dropped is (BL96).
  * - Two cadences come out: `get` for what you watch (each price let through), and `getSlow` for the screens that read the
  *   price as before — about every 10 s (`useBtcPrice`).
  * - The saved price (the store's `btcPrice`) keeps the rule it always had — a 0.1% move or a minute, live mode only —
@@ -27,6 +28,7 @@ export const SCREEN_MS       = 1_000;          // at most one price a second on 
 export const SLOW_MS         = 10_000;         // the old cadence, for `useBtcPrice`'s screens
 export const QUIET_MS        = 12_000;         // the socket silent this long → ask the REST price
 export const POLL_MS         = 10_000;         // the REST price's cadence (as before)
+export const DEAD_MS         = 60_000;         // a socket with no price this long → closed, looked at in the poll's own turn (BL96)
 export const PUSH_MS         = 60_000;         // the saved price: at least once a minute…
 export const PUSH_MOVE       = 0.001;          // …or on a 0.1% move, at the next slow snapshot
 export const RETRY_HEARD_MS  = 5_000;          // reconnect after a socket that spoke…
@@ -125,6 +127,7 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
   let heard = false;
   let fails = 0;
   let lastSocketAt = -Infinity;
+  let aliveAt = -Infinity;                // this socket's opening, or its last price
 
   let retryT: unknown = null;
   let pollT: unknown = null;
@@ -144,15 +147,17 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
 
   const want = (): Channel => (perSecond > 0 ? 'ticker' : 'ticker_batch');
   const clear = (id: unknown): null => { if (id !== null) deps.clearTimer(id); return null; };
+  /** Every gap the feed reads, by the device's own clock. One that reads negative — the clock was set back — counts as a long one: it costs an
+   *  early price and perhaps the socket, once (closed as a silent one, opened again), never a price that stands still (BL96). */
+  const gap = (from: number, to = deps.now()): number => (to < from ? Infinity : to - from);
 
   function save(price: number): void {
     if (deps.priceMode() !== 'live') return;
-    const now = deps.now();
     const moved = lastPush === null || Math.abs(price - lastPush) / lastPush >= PUSH_MOVE;
-    if (moved || now - lastPushAt >= PUSH_MS) {
+    if (moved || gap(lastPushAt) >= PUSH_MS) {
       deps.savePrice(price);
       lastPush = price;
-      lastPushAt = now;
+      lastPushAt = deps.now();
     }
   }
 
@@ -160,7 +165,7 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
     lastScreenAt = deps.now();
     tick = t;
     fastFns.forEach((f) => f());
-    if (slow === null || t.at - slow.at >= SLOW_MS - 1_000) {   // a second's slack: a poll lands a little early or late
+    if (slow === null || gap(slow.at, t.at) >= SLOW_MS - 1_000) {   // a second's slack: a poll lands a little early or late
       slow = t;
       slowFns.forEach((f) => f());
       save(t.price);   // weighed here alone: a tick a second never saves more often than the old 10 s poll (v1.1)
@@ -169,7 +174,7 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
 
   function flush(): void {
     if (pending === null) return;
-    const wait = SCREEN_MS - (deps.now() - lastScreenAt);
+    const wait = SCREEN_MS - gap(lastScreenAt);
     if (wait <= 0) {
       flushT = clear(flushT);
       const t = pending;
@@ -198,8 +203,10 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
     ws = s;
     wsChannel = null;
     heard = false;
+    aliveAt = deps.now();
     s.onopen = () => {
       if (ws !== s) return;
+      aliveAt = deps.now();
       wsChannel = want();
       send('subscribe', wsChannel);
     };
@@ -209,7 +216,7 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
       if (price === null) return;
       heard = true;
       fails = 0;
-      lastSocketAt = deps.now();
+      lastSocketAt = aliveAt = deps.now();
       pending = { price, at: lastSocketAt, source: 'socket' };
       flush();
     };
@@ -229,7 +236,7 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
   function pollNow(): void {
     deps.fetchSpot().then((price) => {
       if (!awake || price === null) return;
-      if (deps.now() - lastSocketAt <= QUIET_MS) return;   // the socket spoke meanwhile
+      if (gap(lastSocketAt) <= QUIET_MS) return;   // the socket spoke meanwhile
       accept({ price, at: deps.now(), source: 'poll' });
     }, () => { /* the next poll tries again */ });
   }
@@ -238,7 +245,8 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
     pollT = deps.setTimer(() => {
       pollT = null;
       if (!awake) return;
-      if (deps.now() - lastSocketAt > QUIET_MS) pollNow();
+      if (gap(aliveAt) >= DEAD_MS) ws?.onerror?.();   // it says nothing and isn't closed either (a phone's sleep, a network change): closed here, and its retry is a dropped one's
+      if (gap(lastSocketAt) > QUIET_MS) pollNow();
       schedulePoll();
     }, POLL_MS);
   }

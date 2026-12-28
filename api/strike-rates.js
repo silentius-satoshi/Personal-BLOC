@@ -15,7 +15,7 @@ export default async function handler(req, res) {
       'https://api.strike.me/v1/rates/ticker?sourceCurrency=BTC&targetCurrency=USD',
       { headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' } },
     );
-    if (!response.ok) return res.status(response.status).json({ error: 'Strike API error' });
+    if (!response.ok) return res.status(502).json({ error: 'Strike API error' });   // whatever Strike's own status: a 503 from here says there is no key on this deployment, and that alone (BL96)
     const data = await response.json();
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json(data);

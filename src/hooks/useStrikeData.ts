@@ -41,10 +41,12 @@ export function useStrikeData(enabled: boolean): void {
           fetch(ratesUrl,    { headers: { Authorization: rateAuth } }),
         ]);
 
-        // 503 = key not configured — silent, no error state
+        // 503 = key not configured: our proxies say it for nothing else (BL96 — Strike's own failure is a 502; a 503 of the host's own reads the same).
+        // Silent, no error state; and not connected
         if (balanceRes.status === 503 || rateRes.status === 503) {
           if (!isActive()) return;
           strikeProxyUnconfigured = true;
+          setStrikeApiConnected(false);
           return;
         }
 

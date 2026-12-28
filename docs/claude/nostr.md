@@ -110,8 +110,9 @@ from devtools → anyone could `curl /api/strike-balances` with the secret and r
   by all three Strike proxies — balances, rates, invoices): `validateToken` (kind/ts/url/method + `verifyEvent`
   schnorr sig) — handles BOTH the
   false-return AND the throw — then `unpackEventFromToken` → `pubkey === OWNER_PUBKEY` else **403**; missing/
-  expired/bad-sig/url-mismatch → **401**. The `STRIKE_API_KEY` 503-guard stays first; the Strike fetch is
-  unchanged. `_lib/` is `_`-prefixed so Vercel does NOT route it (bundled into each function's import graph);
+  expired/bad-sig/url-mismatch → **401**. The `STRIKE_API_KEY` 503-guard stays first, and says that alone: Strike's
+  own failure answers **502** whatever its status (BL96 — its 503 passed on read as "no key here", and the app
+  stopped asking with "Connected" still green); the Strike fetch is unchanged. `_lib/` is `_`-prefixed so Vercel does NOT route it (bundled into each function's import graph);
   plain ESM `.js` so it imports in both the Vercel node runtime AND vitest.
 - **The `u`-tag gotcha (get right on first deploy):** server validates against **`PUBLIC_ORIGIN` + req.url**
   (a configured env, robust over header reconstruction behind Vercel's edge). `PUBLIC_ORIGIN` must equal the
@@ -359,7 +360,9 @@ src/
     ViewerWaitingGate.tsx          # Data-remanence guard — "Waiting for the owner's data…" until viewerDataLoaded
                                     # (valid decrypt) + "Reset viewing key" escape (a revoked/rotated-out viewer
                                     # isn't trapped → reset re-enters the onboarding fork → reconnect with a new
-                                    # token). Handoff v4 PASTE-ONLY: the send-your-npub/"Copy my npub" affordance is
+                                    # token). BL96: after an ask nobody answered (viewerUnanswered) it says "Can't reach
+                                    # the relays. Check your connection; this opens by itself." instead, and no word of a
+                                    # token. Handoff v4 PASTE-ONLY: the send-your-npub/"Copy my npub" affordance is
                                     # RETIRED (owner mints the key; viewer only pastes a token) — no getViewerNpub here
   hooks/
     useNostrAutoRestore.ts          # Optimistic session restore on reload — NIP-07 AND NIP-46 (via nostrLogin).
@@ -710,7 +713,10 @@ src/
                                     # they were done (EOSE, heard on each one's own socket) nor shown their copy of it. ⚠ nostr-tools'
                                     # querySync gives one answer — nothing — for a relay that holds nothing, one that refuses the
                                     # question (CLOSED) and one whose time runs out. An asking that a sleep broke off is no answer
-                                    # from any. Every query of the plan goes through here, never straight to the pool
+                                    # from any — what had been heard by then is handed over apart (`heard`, BL96); and a caller can be told
+                                    # each event as it comes (`shown`, BL96: a viewer's removal doesn't wait for the others). Its end
+                                    # closes every socket it made, one still being reached too (BL96). Every query of
+                                    # the plan goes through here, never straight to the pool; so does a viewer's ask for the copy (BL96)
     liveSync.ts                     # foreground-only live relay subscription — module singleton (openLiveSync/
                                     # closeLiveSync); transport only — plan and prefs events → applyRemoteEvent; a journal
                                     # event (records:v1 or the v2 manifest, 5b) → scheduleJournalPull, its own echo skipped by
@@ -719,7 +725,11 @@ src/
                                     # OWNER's snapshot (authors:[viewerWriterPubkey], #d:[viewerDTag(myPubkey)] — M2
                                     # per-viewer addressing; getViewerPubkeyHex() computes the viewer's own pubkey from
                                     # the in-memory holder) and decrypts with the VIEWER's key (NSecSigner(...)).
-                                    # fetchViewerSnapshot (batch) + open/closeViewerSync (singleton live sub) →
+                                    # fetchViewerSnapshot (batch; BL96: asked through askRelays, and it says how it ended —
+                                    # 'shown' | 'none' | 'unanswered' | null, no ask made: rules sync.md, "What wipes a viewer's
+                                    # copy"; never rejects. A removal acts at the first relay's word, and is noted on the
+                                    # device past a restart and a sign-out: 'bloc-viewer-removals', a hash and a date)
+                                    # + open/closeViewerSync (singleton live sub; the first answer after a silence opens it anew) →
                                     # applyViewerEvent → read-only hydrate (applyViewerSettings — VIEWER_SETTINGS_FIELDS,
                                     # 4e; was hydrateSettings/setMonthlyLog/
                                     # setDeletedMonths/setStrike*); NEVER publishes/dirties. P3/C-P4 (BUG3): raw-sets
@@ -733,7 +743,8 @@ src/
                                     # (coldMovesFromSnapshot). It fails closed: a payload that isn't an object, or a
                                     # trusted one without the plan (trustedSnapshotOk), is wiped and thrown before any of
                                     # it applies; a part-way throw wipes too (viewer.md § BL48).
-                                    # useViewerSync (hook) mounts it on foreground; gated on viewerMode
+                                    # useViewerSync (hook) mounts it on foreground (and on `online`), and asks again on the owner's
+                                    # ladder (useNostrSync's retryLadder) while viewerUnanswered; gated on viewerMode
     syncNow.ts                      # THE single unified sync sequence — all entry points call this (restore-if-needed → relays-if-empty → fetch+merge → initialSettingsPullDone → publish-if-dirty: records, plan, prefs, revocations); honest result (true only if pull AND push-if-dirty succeeded); concurrent calls deduped to one in-flight run. Phase 4e RETIRED genesis (pickPlanFields + the synthesize block) and the settings push. 5b: a channel refused for its size (`refusedForSize`) doesn't raise Reconnect. 5c: nor does a publish HELD because this device hasn't loaded the plan (`heldWithoutPlan`) — the log says "held until the plan loads here, not a signer problem". 5e (F1): it marks the session's first pull for the loading screen — `firstPullStarts` first in the `try`, `firstPullLands` right after `fetchAndSync` returns (before any publish) and in the `finally` — and nothing else changed.
     relays.ts                       # fetchUserRelays; NIP-65 kind:10002 discovery. DEFAULT_RELAYS = the SINGLE
                                     # source for the default relay list (store nostrRelays default + Network "Restore
@@ -821,8 +832,8 @@ src/
                                     # clearStoreEncryptionState() (blob + enc flag + pending-decrypt + in-memory key),
                                     # then removes WK_* + personal-bloc-onboarded + the 3 GATE_* identity keys +
                                     # personal-bloc-provenance (R2c-6-final) + sessionStorage 'bloc-nostr-log'.
-                                    # RETAINS the two device-level keys, 'bloc-device-tag' and 'bloc-btc-candles'
-                                    # (the price chart's public prices, 5e). ⚠ THE CLASSIFIED KEY INVENTORY IN ITS DOC COMMENT IS THE CONTRACT — a new
+                                    # RETAINS the three device-level keys, 'bloc-device-tag', 'bloc-btc-candles'
+                                    # (the price chart's public prices, 5e) and 'bloc-viewer-removals' (BL96). ⚠ THE CLASSIFIED KEY INVENTORY IN ITS DOC COMMENT IS THE CONTRACT — a new
                                     # storage key must be classified there; wipeLocalPlanData.test.ts asserts it
                                     # exhaustively. ⚠ personal-bloc-onboarded is standalone, NOT blob-resident: wiping
                                     # only the blob leaves onboardingComplete true → the fresh entry fork never renders
@@ -1252,7 +1263,7 @@ Seven entry points — all funnel into `syncNow()` — plus a receive-only live 
 | Tab visibility | `useNostrSync` visibilitychange → visible |
 | Window focus | `useNostrSync` window `'focus'` → `syncAtOnce`: a sync, and what the retry is letting rest goes at once (so for the tab, the network and the button too; not for the retry) — a visible desktop tab never fires visibilitychange; focus covers app/window switches |
 | Network reconnect | `useNostrSync` window `'online'` → `syncAtOnce` (+ openLiveSync when live) — catches an OS-level reconnect that fires neither visibilitychange nor focus. **DESKTOP-ONLY in practice: iOS standalone PWAs NEVER fire `online`** (`navigator.onLine` stays true through an airplane-mode cycle, device-verified Jul 2026) → the dirty-gated retry below is the iOS self-heal |
-| Dirty-gated retry | `useNostrSync` second effect (`scheduleDirtyRetry`) — while `syncDirty({ recordsDirty, planDirty, prefsDirty, pendingRevocations })` (any unpublished channel or a pending viewer revocation; 4e — until then it watched `settingsDirty`, which nothing had set since 4c, so an offline plan edit had no retry, F2), or the viewers' copies alone are owed (`viewerCopiesOwed`; the sharing piece, § Sync Architecture), a self-rescheduling backoff (5s→10s→20s→40s→60s, cap 60s) re-invokes `triggerSync` — for the copies alone `publishViewerSnapshotNow` (`owedNow`): a look at the list, and no sync. **live instance only** (AppShell's `{live:true}` mount — a bare SettingsMain mount must not double-publish) + viewerMode-off + backup gate satisfied + **authenticated** (4e, G1: `isAuthenticated` stays false behind the LocalUnlockGate until the tap, and a tick there would reach `restoreSigner` → Face ID with no gesture, which iOS 17.4+ allows; the unlock flips it, re-arms the chain and runs `syncNow` itself). `triggerSync` itself is not gated (the focus / visibility / online handlers on a locked device are a separate queued item). Visible ticks call triggerSync + advance backoff; hidden ticks skip the call and hold the current delay (iOS freezes hidden timers anyway). A flag transition restarts at 5s; a successful publish clears the flags → the chain tears down. The ONLY self-heal on iOS for a publish that failed offline (see Network reconnect) |
+| Dirty-gated retry | `useNostrSync` second effect (`scheduleDirtyRetry`; its chain is `retryLadder`, a viewer's hook's too since BL96) — while `syncDirty({ recordsDirty, planDirty, prefsDirty, pendingRevocations })` (any unpublished channel or a pending viewer revocation; 4e — until then it watched `settingsDirty`, which nothing had set since 4c, so an offline plan edit had no retry, F2), or the viewers' copies alone are owed (`viewerCopiesOwed`; the sharing piece, § Sync Architecture), a self-rescheduling backoff (5s→10s→20s→40s→60s, cap 60s) re-invokes `triggerSync` — for the copies alone `publishViewerSnapshotNow` (`owedNow`): a look at the list, and no sync. **live instance only** (AppShell's `{live:true}` mount — a bare SettingsMain mount must not double-publish) + viewerMode-off + backup gate satisfied + **authenticated** (4e, G1: `isAuthenticated` stays false behind the LocalUnlockGate until the tap, and a tick there would reach `restoreSigner` → Face ID with no gesture, which iOS 17.4+ allows; the unlock flips it, re-arms the chain and runs `syncNow` itself). `triggerSync` itself is not gated (the focus / visibility / online handlers on a locked device are a separate queued item). Visible ticks call triggerSync + advance backoff; hidden ticks skip the call and hold the current delay (iOS freezes hidden timers anyway). A flag transition restarts at 5s; a successful publish clears the flags → the chain tears down. The ONLY self-heal on iOS for a publish that failed offline (see Network reconnect) |
 | Live subscription | `liveSync.ts` while visible — receive-only transport (no syncNow); applies the other device's publishes in ≈1s desktop / 2–3s iOS (NIP-46 decrypt); 5b: a journal change lands after a 1.5 s debounce and a pull of the changed pages |
 | Manual button | "↻ Sync now" in Settings (via `useNostrSync().triggerSync`) |
 
@@ -1544,7 +1555,9 @@ a v17-migrant holder until the one-time wrap.
   `nip44.decrypt(viewerWriterPubkey, …)` → `{ settings, records, strike }` → **read-only hydrate**
   (`applyViewerSettings` [`VIEWER_SETTINGS_FIELDS` — 4e; was `hydrateSettings`]/`setMonthlyLog` (verbatim — never recomputed)/`setDeletedMonths`/`setStrike*`). NEVER sets dirty
   flags, NEVER publishes. `useViewerSync` (hook) wires it on foreground; AppShell mounts it (no-op unless
-  viewerMode).
+  viewerMode). Since BL96 the batch ask goes through `askRelays`, and a relay that didn't answer is not one that
+  holds nothing: it ends 'unanswered', wipes nothing, and the hook asks again (5 s to 60 s, each relay given 12 s)
+  until an answer, which opens the live line anew.
 - **READ-ONLY is two layers; structural is load-bearing.** (1) **No writer publish/sync path is reachable in
   viewerMode by construction:** AppShell passes `useNostrSync({ live: !viewerMode })`, and `useNostrSync`
   early-returns its whole effect + no-ops `triggerSync` when viewerMode → no `syncNow`/`openLiveSync`/`publish*`
@@ -1572,7 +1585,8 @@ a v17-migrant holder until the one-time wrap.
   `viewerStrikeDepositISO` → null, so the owner's Strike deposit date leaves with the rest — and, since BL48,
   `viewerColdMovedByMonth` → null and `venueColors` → undefined, the owner's cold moves and colours with them); pure local `set`, **no
   emit** (no plan event, no publish). Called from **VIEWER paths only** (audited): `resetViewer` (before `setViewerMode(false)`),
-  `applyViewerEvent` decrypt-failure, `fetchViewerSnapshot` zero-events, a SAFE snapshot's apply (BL48 — first, so a
+  `applyViewerEvent` decrypt-failure (and, since BL96, a text that is no JSON), `fetchViewerSnapshot` with every relay
+  saying it holds none (BL96 — until then on zero events, which silence gives too), a SAFE snapshot's apply (BL48 — first, so a
   demotion leaves nothing), a revocation (below), a trusted one that can't apply (BL48 — a payload that isn't an object
   or a trusted one without the plan, before any of it applies; one that throws part-way, in its catch), onboarding
   viewer-provision (before `setViewerMode(true)`) — NEVER the owner's Remove or any owner edit (it would wipe the
@@ -1580,7 +1594,7 @@ a v17-migrant holder until the one-time wrap.
   **no internal `viewerMode` guard** by design, because the onboarding call precedes `setViewerMode(true)`).
   (2) **`viewerDataLoaded`** (transient, non-persisted, in the partialize exclusion) is set true ONLY after a VALID
   `applyViewerEvent` hydrate; AppShell gates the viewer render on it — `viewerMode && !viewerDataLoaded` →
-  **`ViewerWaitingGate`** ("Waiting for the owner's data…" + a **Reset viewing key** escape, essential because a
+  **`ViewerWaitingGate`** ("Waiting for the owner's data…" — why, by `viewerUnanswered` — + a **Reset viewing key** escape, essential because a
   revoked viewer unlocks fine yet never decrypts the re-sealed snapshot). So stale store data never renders for a
   key that hasn't validly decrypted a snapshot; the gate sits AFTER the unlock branches.
 - **Real-time revocation (tombstone — Option A).** Settings → VIEWER ACCESS **Revoke** (was "Remove") calls
@@ -1589,7 +1603,10 @@ a v17-migrant holder until the one-time wrap.
   viewer's apply (`applyViewerSnapshot` since BL48) detects `snap.revoked` before any hydrate → `clearViewerData()` + return (no
   hydrate) → `viewerDataLoaded` false → `ViewerWaitingGate`. So the viewer EXITS the data in real-time (online via
   the live sub) or on reconnect (offline). `viewer:v1` is replaceable, so the tombstone supersedes the old
-  snapshot (no NIP-09 needed). Fire-and-forget, log-only — never touches the owner's own sync.
+  snapshot (no NIP-09 needed). Fire-and-forget, log-only — never touches the owner's own sync. Since BL96 it acts at the
+  first relay that shows it, while the others are still being asked, and the device notes it (`bloc-viewer-removals`): started
+  again, or signed in again with the same token, the app takes nothing from before it, whatever a relay that missed the
+  tombstone still holds.
 - **Owner-only Settings hidden in viewerMode.** `SettingsMain` reads `viewerMode` and wraps the NOSTR IDENTITY +
   VIEWER ACCESS section, the SETUP section, the TAB VISIBILITY & ORDER section, and the DevPanel render in
   `{!viewerMode && …}` — a viewer sees none of the owner's identity/setup/layout/diagnostics (just a small
@@ -1691,6 +1708,7 @@ VIEWER_SETTINGS_FIELDS — an absent key is skipped, an unknown one ignored.)
 | `backupVerifiedAt` | `number \| null` | ✅ | R2a-1 backup gate. **SYNCED** — an authed stamp is a plan event (also in SETTINGS_FIELDS/payload, so every plan backup carries it); **ONE-WAY LATCH** by construction (no null event exists, 4e); STRIPPED from the trusted viewer snapshot. Authed, the setter emits (`planDirty`) + wakes `syncNow`; pre-auth it sets the field only |
 | `viewerKeyWrapped` / `viewerKeyWrapMeta` | `string \| null` / `WrapMeta \| null` | ✅ (device-local) | Phase 3 — wrapped-at-rest viewer nsec + wrap meta — **NEVER synced**. Unwrapped bytes live only in viewerSync's in-memory holder |
 | `viewerUnlocked` | boolean | ❌ | In-memory; true once viewerSync's key holder is populated (post-unlock/provision) — AppShell gates the ViewerUnlockGate on it |
+| `viewerUnanswered` | boolean | ❌ | BL96 — in-memory: a viewer's last ask for the owner's copy was not answered. The waiting page says so, and `useViewerSync` asks again while it is true; any answer, and `clearViewerData`, clears it. Never saved, synced or sent |
 | `nostrBunkerUri` | string | ✅ | NIP-46 reconnect |
 | `nostrRelays` | string[] | ✅ | From NIP-65 discovery. **Option C: SYNCED** across the owner's devices as a plan event (also in `SETTINGS_FIELDS`/`buildSettingsPayload`); a folded list always applies (4e retired the receive guard); stripped from the viewer snapshot. **User edits go through `setNostrRelaysAndSync`** (set + a plan event → `planDirty` → publishes on its own); the plain `setNostrRelays` is retained RAW for the `syncNow` boot bootstrap (`fetchUserRelays` discovery) so fetched/default relays don't spuriously publish |
 | `lastRecordsSyncAt` | number | ✅ | Unix SECONDS (event.created_at) of the newest `records:v1` / v2 manifest seen (5b) — or of this device's last journal publish — observability ONLY, not a gate |

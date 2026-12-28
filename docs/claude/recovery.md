@@ -416,8 +416,9 @@ it exhaustively — a new storage key added without classifying it here fails th
 | `personal-bloc-nostr-pubkey` / `-auth` / `-method` | local | PLAN (identity) — also removed by the setters; wiped here too so the fn is correct STANDALONE |
 | `personal-bloc-provenance` | local | PLAN (identity) — `keyProvenance` standalone (R2c-6-final; survives the escape hatch) |
 | `bloc-nostr-log` | **session** | PLAN — relay/sync metadata for the departing identity |
-| `bloc-device-tag` | local | **DEVICE — RETAIN** (one of the two retained keys) |
+| `bloc-device-tag` | local | **DEVICE — RETAIN** (one of the three retained keys) |
 | `bloc-btc-candles` | local | **DEVICE — RETAIN** — the price chart's history (5e, F12): public prices, the same for every identity, never synced, never in a backup |
+| `bloc-viewer-removals` | local | **DEVICE — RETAIN** — the owner's removals a viewer's device was told of (BL96, `viewerSync`): for each a hash of the owner's key and the viewer's, and the event's date; no figure, no key in the clear. Kept past a sign-out too: with the old token pasted again, a relay that missed the removal would show the old copy. Never synced, never in a backup |
 
 - ⚠ **`personal-bloc-onboarded` is NOT blob-resident.** It's the standalone `GATE_ONBOARDED_KEY`, seeded into the
   store's INITIAL state at module init. **Wiping only `personal-bloc-store` leaves `onboardingComplete: true` → the

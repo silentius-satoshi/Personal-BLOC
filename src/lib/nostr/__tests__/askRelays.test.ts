@@ -12,11 +12,12 @@ type Say = (message: unknown[], after?: number) => void;
 type Way = ((say: Say, id: string, cut: () => void) => void) & { opens?: number };
 let relays: Record<string, Way> = {};
 class Socket extends EventTarget {
-  static OPEN = 1; readyState = 0; url: string;
+  static OPEN = 1; static made: Socket[] = []; readyState = 0; url: string;
   onopen: (() => void) | null = null; onmessage: ((m: { data: string }) => void) | null = null; onclose: ((e: object) => void) | null = null; onerror: (() => void) | null = null;
   constructor(url: string) {
-    super(); this.url = url;
+    super(); this.url = url; Socket.made.push(this);
     setTimeout(() => {
+      if (this.readyState === 3) return;   // closed while it was being reached: it never opens, as a browser's doesn't
       if (!relays[this.name()]) { this.readyState = 3; this.onerror?.(); return; }
       this.readyState = 1; this.dispatchEvent(new Event('open')); this.onopen?.();
     }, relays[this.name()]?.opens ?? 10);
@@ -115,5 +116,36 @@ describe('⭐ askRelays — a relay that has neither said it is done nor shown t
     expect([await two(), await two(hours), await two(seconds), await two(setBack), await two(busy)], 'PUT AWAY').toEqual([heard, nothing, nothing, nothing, heard]);
     expect([await ask({ a: HOLDS_IT, b: SLOW_TO_REACH, c: NEVER_ANSWERS }, ['a', 'b', 'c'], 12_000), await two(hours, 12_000), await two(seconds, 12_000), await two(busy, 12_000)], 'PUT AWAY given longer').toEqual([[1, ['c'], true], nothing, nothing, heard]);
     expect([await ask({ a: A_SECOND_LATER }), await ask({ a: A_SECOND_LATER }, ['a'], undefined, seconds)], 'PUT AWAY its answer the first thing heard').toEqual([[1, [], true], [0, ['a'], true]]);
+  });
+
+  it('⭐ WHAT IT HAD HEARD (BL96) — put away in the middle: all that was shown by then is handed over apart, and the answer says no more for it: no event, no copy, all of them silent. Awake, there is none', async () => {
+    // Mutations: not handed over → red: the removal of a viewer, heard and lost (viewerCopy's REMOVED, THEN PUT AWAY); among the events or the copies → red: sharing would take the morning's copy for the evening's; the first of them alone → red; always there → red
+    const heard = async (there: typeof relays, sleeps: boolean) => {
+      relays = there; const asked = askRelays(['wss://a.test', 'wss://b.test'], { kinds: [30078], '#d': ['x'] }, 'x');
+      await vi.advanceTimersByTimeAsync(1000); if (sleeps) vi.setSystemTime(Date.now() + 6 * 3600_000); await vi.advanceTimersByTimeAsync(20_000);
+      const r = await asked; return [r.events.length, r.copies.length, r.silent.length, r.heard?.map((e) => e.id)];
+    };
+    expect([await heard({ a: HOLDS_IT, b: NEVER_ANSWERS }, true), await heard({ a: HOLDS_NONE, b: NEVER_ANSWERS }, true), await heard({ a: HOLDS_IT, b: NEVER_ANSWERS }, false)], 'WHAT IT HAD HEARD').toEqual([[0, 0, 2, [copy.id]], [0, 0, 2, []], [1, 1, 1, undefined]]);
+    const newer = signed('x', 5), NEWER: Way = (say, id) => say(['EVENT', id, newer], 200);
+    const [events, copies, silent, both] = await heard({ a: HOLDS_IT, b: NEWER }, true); expect([events, copies, silent, [...both as string[]].sort()], 'WHAT IT HAD HEARD from two').toEqual([0, 0, 2, [copy.id, newer.id].sort()]);
+  });
+
+  it('⭐ TOLD AS IT COMES (BL96) — who asks to be told hears of an event the moment one relay has shown it, with the others still asked; never of one that is forged, or that was not asked for. The answer is the same as without', async () => {
+    // Mutations: told at the end → red; before the signature is looked at → red: any relay could show a viewer a "removal"; whatever comes → red
+    const NOT_ASKED_FOR: Way = (say, id) => { say(['EVENT', id, signed('z')]); say(['EOSE', id]); };
+    relays = { a: HOLDS_IT, b: SHOWS_IT_FORGED, c: NOT_ASKED_FOR, d: NEVER_ANSWERS }; const told: string[] = [];
+    const names = Object.keys(relays).map((n) => `wss://${n}.test`), filter = { kinds: [30078], '#d': ['x', 'y'] }, asked = askRelays(names, filter, 'x', undefined, undefined, (e) => { told.push(e.id); });
+    const says = (r: Awaited<typeof asked>) => [r.events.map((e) => e.id), r.copies.map((e) => e.id), r.silent, r.reached];
+    await vi.advanceTimersByTimeAsync(100); const early = [...told]; await vi.advanceTimersByTimeAsync(20_000); const r = await asked, plain = askRelays(names, filter, 'x'); await vi.advanceTimersByTimeAsync(20_000);
+    expect([early, told.length, says(r)], 'TOLD AS IT COMES').toEqual([[copy.id], 1, says(await plain)]);
+    relays = { a: SHOWS_IT_FORGED, b: NOT_ASKED_FOR }; const none: string[] = [], other_ = askRelays(names.slice(0, 2), filter, 'x', undefined, undefined, (e) => { none.push(e.id); }); await vi.advanceTimersByTimeAsync(20_000);
+    expect([none, (await other_).events.length], 'TOLD AS IT COMES neither forged nor unasked').toEqual([[], 0]);
+  });
+
+  it('⭐ NOTHING LEFT OPEN (BL96) — once an ask has ended not one of its sockets is open, nor opens later: the relay the pool gave up on while it was still being reached, the one that never answers, the one that has all along; asked for longer, and put away in the middle too', async () => {
+    // Mutation: the end closes what the pool still knows of, no more → red: on a slow line each ask leaves a socket that opens after it and stays open; a viewer's phone asks once a minute (BL96's ladder), and in an hour a relay has some two hundred of them
+    const SLOWER: Way = Object.assign(() => {}, { opens: 15_000 }), left = async (there: typeof relays, maxWait?: number, sleeps?: { after: number; ms: number }) => { Socket.made = []; await ask(there, undefined, maxWait, sleeps); await vi.advanceTimersByTimeAsync(60_000); return [Socket.made.length, Socket.made.filter((s) => s.readyState !== 3).map((s) => s.name())]; };
+    const all = { a: HOLDS_IT, b: NEVER_ANSWERS, c: SLOW_TO_REACH, d: SLOWER };
+    expect([await left(all), await left({ c: SLOW_TO_REACH }), await left(all, 12_000), await left(all, undefined, { after: 1000, ms: 6 * 3600_000 })], 'NOTHING LEFT OPEN').toEqual([[4, []], [1, []], [4, []], [4, []]]);
   });
 });

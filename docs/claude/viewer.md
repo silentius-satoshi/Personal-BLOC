@@ -97,7 +97,8 @@ V4, roles scaffolding = V5 — all out of scope). **READ-ONLY by construction** 
   pages for any viewer, whatever the owner's layout — § BL48.)
 - **Store `viewerLastSyncAt: number | null`** (transient — NOT persisted, in the partialize
   exclusion alongside `viewerDataLoaded`; setter `setViewerLastSyncAt`) — set in `viewerSync.ts`
-  `applyViewerEvent` on a valid hydrate (the freshness clock for the home pill). No persisted field →
+  `applyViewerEvent` on a valid hydrate (the freshness clock for the home pill), and since BL96 by an ask that found
+  the copy on the screen to be the newest there. No persisted field →
   no store version bump.
 - **`SafetyDashboard.tsx` UNTOUCHED** (V1) — it kept its inline level math. ✅ **RESOLVED (dedup spec
   v2, `fb35eb5`+):** SafetyDashboard now consumes `deriveSafetyView(selectSafetyViewInputs(...))` — its
@@ -247,9 +248,11 @@ Three small viewer-side phases. Builds on Viewer V2.
   which supplies the header and its "←" — "← Home" for a viewer (BL47). One FLAT screen (no subpages): **YOU** (Your name — inline edit: tap →
   field + Save/Cancel; empty Save clears to null) · **DEVICE** (Live block height — a LOCAL `role="switch"`
   button, NOT the shared `ui/Toggle` which self-disables in viewerMode; sets `almanacLiveConsented`+`Enabled`)
-  · **CONNECTION** (Sync status: green/amber dot + `relativeAge(viewerLastSyncAt)`; **Refresh now** →
-  `await fetchViewerSnapshot()`, spins + disables, success/failure via a before/after `viewerLastSyncAt`
-  compare since fetch swallows its own errors → inline error line on no-change) · **ABOUT** (Version = build
+  · **CONNECTION** (Sync status: green/amber dot + `relativeAge(viewerLastSyncAt)` — since BL96 "Can't reach the relays", amber, while nobody
+  answers: a silence keeps the copy, and its time with it; **Refresh now** →
+  `await fetchViewerSnapshot()`, spins + disables; the inline error line shows when that ask ends 'unanswered', and
+  then alone, until the relays are heard again (BL96 — it compared `viewerLastSyncAt` before and after, so "nothing
+  newer" read "Couldn't reach the relays")) · **ABOUT** (Version = build
   string) · **[ Sign out ]** (red, full-width → `window.confirm` → `resetViewerSession()`). **Deliberate
   scope cut: NO theme toggle** (dark-only app). The old ungated Display/About viewer rows are gone.
   `relativeAge` was extracted from ViewerHomeView → `utils/format.ts` (shared by both).

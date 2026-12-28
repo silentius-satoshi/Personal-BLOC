@@ -8,7 +8,7 @@ import type { PlanField } from '../../lib/planEvents/types';
 
 type ViewerSlice = Pick<StoreState,
   | 'viewers' | 'nextViewerIndex' | 'removedViewers' | 'pendingViewerRevocations' | 'viewerMode' | 'viewerWriterPubkey' | 'viewerSecretKey' | 'viewerDisplayName'
-  | 'viewerKeyWrapped' | 'viewerKeyWrapMeta' | 'viewerUnlocked' | 'viewerDataLoaded' | 'viewerLastSyncAt'
+  | 'viewerKeyWrapped' | 'viewerKeyWrapMeta' | 'viewerUnlocked' | 'viewerDataLoaded' | 'viewerLastSyncAt' | 'viewerUnanswered' | 'setViewerUnanswered'
   | 'viewerSafeSnapshot' | 'viewerPreview' | 'storeUnlocked' | 'addViewerSlot' | 'updateViewerSlot' | 'removeViewerSlot' | 'setViewerSlots'
   | 'viewerStrikeDepositISO' | 'viewerColdMovedByMonth'
   | 'setViewerMode' | 'setViewerWriterPubkey' | 'setViewerSecretKey' | 'setViewerDisplayName' | 'setViewerKeyWrapped'
@@ -36,6 +36,7 @@ export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => 
   viewerUnlocked:      false,
   viewerDataLoaded:    false,
   viewerLastSyncAt:    null,
+  viewerUnanswered:    false,
   viewerSafeSnapshot:  null,
   viewerStrikeDepositISO: null,   // Run 2 (D9) — raw-set by the trusted apply; never on an owner device
   viewerColdMovedByMonth: null,   // BL48 (V2 A) — raw-set by the trusted apply; never on an owner device
@@ -93,6 +94,7 @@ export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => 
   setViewerUnlocked:     (v) => set({ viewerUnlocked: v }),      // transient (not persisted)
   setViewerDataLoaded:   (v) => set({ viewerDataLoaded: v }),    // transient (not persisted)
   setViewerLastSyncAt:   (v) => set({ viewerLastSyncAt: v }),    // transient (not persisted)
+  setViewerUnanswered:   (v) => set({ viewerUnanswered: v }),    // transient (not persisted) — BL96
   setViewerSafeSnapshot: (v) => set({ viewerSafeSnapshot: v }),  // transient (not persisted) — Viewer V2
   setViewerPreview: (v) => set({ viewerPreview: v }),  // transient (not persisted) — owner preview toggle
   setStoreUnlocked:      (v) => set({ storeUnlocked: v }),       // transient (not persisted)
@@ -123,6 +125,7 @@ export const createViewerSlice = (set: StoreSet, get: StoreGet): ViewerSlice => 
     viewers: [], nextViewerIndex: 0, removedViewers: [],   // Multi-viewer roster (M1) — reset the owner-config roster to seed
     viewerDataLoaded: false,
     viewerLastSyncAt: null,
+    viewerUnanswered: false,    // BL96 — whatever wipes is an answer, or a new start
     viewerSafeSnapshot: null,   // Viewer V2 — drop the C-safe snapshot too (data-remanence)
     viewerStrikeDepositISO: null,   // Run 2 (D9) — the owner's Strike deposit date leaves with the rest
     viewerColdMovedByMonth: null,   // BL48 (V2 A) — the owner's cold moves leave with the rest

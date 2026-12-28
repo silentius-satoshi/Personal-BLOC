@@ -334,7 +334,7 @@ location for existing plaintext users), write-through on set, and EXCLUDED from 
 mode, the owner it follows, and a v17-migrant plaintext-nsec holder), and `viewerKeyWrapped`/`viewerKeyWrapMeta`
 (Phase 3 — the viewer key wrapped at rest via keyVault; key material, MUST never leave the device). New per-device
 prefs follow this pattern, NOT the in-memory exclusion list (which is for transient fields like
-`nostrSyncing`/`sandboxCollateralBtc`/`viewerUnlocked`/`viewerDataLoaded`/`storeUnlocked`/`remotePlanFound`/
+`nostrSyncing`/`sandboxCollateralBtc`/`viewerUnlocked`/`viewerDataLoaded`/`viewerUnanswered`/`storeUnlocked`/`remotePlanFound`/
 `backupNagDismissed` (R2c-2 — the dashboard backup-nag's session dismissal; single-writer, NO module latch;
 resets each boot so the nag returns while the gate is unsatisfied — that's the escalation ladder)).
 **At-rest store encryption — ⚠ USER-FACING FLOW REVERTED (lockout-proof).** The Phase B/C user flow (Settings

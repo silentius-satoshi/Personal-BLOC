@@ -251,6 +251,39 @@ test.describe('Settings › Sharing — a change reads the relays first', () => 
       { message: 'THE OTHER PHONE removed: nothing of the plan left on it', timeout: 20_000 }).toEqual([true, false]);   // (the built app then says it waits for the owner; the dev server, which runs here, has no gates)
   });
 
+  test('⭐ NO SIGNAL — the other phone\'s relay goes out of reach, and the app is put away and taken up: its copy is still on the screen, and Refresh says why nothing newer came. In reach again it asks by itself: the copy is still there, and Refresh has nothing to say. Removed while out of reach, it holds nothing of the plan once it hears', async ({ browser }) => {
+    // Mutation: a relay that can't be reached taken for one that holds nothing → red: the copy is gone, with nothing wrong but the signal
+    test.setTimeout(90_000);   // the app asks again by itself: 5, 10, 20 s apart
+    const relay = new Relay(), reach: Reach = { on: true }, owner = await device(browser, relay, { on: true });
+    await add(owner, 'Ann'); await expect(token(owner), 'NO SIGNAL premise: added').toBeVisible({ timeout: 20_000 });
+    const sent = (await token(owner).textContent())!, said = await owner.locator('dd').last().innerText(); await button(owner, 'Done').click();
+    const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })).newPage();
+    let asked = 0; await phone.routeWebSocket(/relay\.test/, (ws) => { asked++; relay.serve(reach)(ws); });
+    await phone.addInitScript((version) => localStorage.setItem('personal-bloc-store', JSON.stringify({ version, state: { onboardingComplete: false, nostrRelays: ['wss://relay.test'] } })), STORE_VERSION);
+    await phone.goto('/app'); await phone.getByText('Connect to a shared plan').click();
+    await phone.getByPlaceholder(/^nsec1/).fill(sent); await phone.getByPlaceholder('Passphrase').fill(said);
+    await pin(phone).fill(PIN, { timeout: 20_000 }); await phone.getByPlaceholder('Confirm PIN').fill(PIN);
+    await phone.getByRole('button', { name: /^Start viewing/ }).click(); await button(phone, 'Skip').click();
+    const loaded = () => phone.evaluate(async () => { const { useStore } = await import('/src/store/useStore.ts' as string); return useStore.getState().viewerDataLoaded as boolean; });
+    const hers = async (when: string) => {   // her copy, without amounts: once it is gone the dev server, which has no gates, draws a new store's, with them
+      expect(await loaded(), when).toBe(true); await expect(phone.getByText('Plenty of room left'), when).toBeVisible(); await expect(phone.getByText(/\$[\d,]+ available/), when).toHaveCount(0);
+    };
+    const put = (where: 'hidden' | 'visible') => phone.evaluate((is) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => is }); Object.defineProperty(document, 'hidden', { configurable: true, get: () => is === 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange')); if (is === 'visible') window.dispatchEvent(new Event('focus'));
+    }, where);
+    const awayAndBack = async (meanwhile = async () => {}) => { await put('hidden'); await meanwhile(); const before = asked; await put('visible'); await expect.poll(() => asked, 'NO SIGNAL premise: taken up, it asked').toBeGreaterThan(before + 1); await phone.waitForTimeout(1000); };
+    const error = phone.getByText('Couldn\'t reach the relays'), refresh = async () => { await phone.getByText('Refresh now').click(); await expect(phone.getByText('Refreshing…')).toHaveCount(0, { timeout: 20_000 }); };
+    await expect(phone.getByText('Plenty of room left'), 'NO SIGNAL premise: her copy').toBeVisible({ timeout: 20_000 }); await hers('NO SIGNAL premise: her copy');
+    reach.on = false; await awayAndBack(); await hers('NO SIGNAL her copy is still there');
+    await phone.getByLabel('Settings').first().click(); await refresh(); await expect(error, 'NO SIGNAL Refresh says why').toBeVisible();
+    reach.on = true; await expect(error, 'NO SIGNAL in reach again, it asks by itself').toHaveCount(0, { timeout: 40_000 });
+    await refresh(); await expect(error, 'NO SIGNAL Refresh has nothing to say').toHaveCount(0);
+    await phone.getByRole('button', { name: /Home$/ }).first().click(); await hers('NO SIGNAL and her copy is still there');
+    reach.on = false; await awayAndBack(async () => { await remove(owner, 'Ann'); await expect(people(owner), 'NO SIGNAL premise: removed').toHaveCount(0, { timeout: 20_000 }); }); await hers('NO SIGNAL removed, and it can\'t have heard');
+    reach.on = true; await expect.poll(loaded, { message: 'NO SIGNAL removed: nothing of the plan once it hears', timeout: 40_000 }).toBe(false);
+  });
+
   test('⭐ BY ITSELF — a phone that has not heard of a removal, and whose relay is out of reach, then there and refusing the question: what is logged on it feeds no one, what is changed on it goes over nothing; once the relay answers the app sends each by itself, merged, and the one still in the list has his copy', async ({ browser }) => {
     // Mutations: the first pull is enough, whatever it read → red: Ann is sent the plan; a refusal taken for "I hold none" → red: the same; nothing left owed → red: Ben waits for the next change
     test.setTimeout(90_000);   // two rounds of the app asking again by itself

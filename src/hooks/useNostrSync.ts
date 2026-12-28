@@ -14,19 +14,10 @@ import { isBackupGateSatisfied } from '../lib/backupGate';
 // retry watched until 4e, had not been set by any edit since 4c, so an offline plan edit had no retry).
 export const RETRY_DELAYS_MS = [5000, 10000, 20000, 40000, 60000] as const; // cap 60s
 
-/**
- * Self-rescheduling retry chain. Returns a cleanup that cancels the pending tick.
- * No-op (cleanup is a no-op) unless dirty && live && !viewerMode && backupGateOk && authenticated. Phase 4e: a
- * locked local-key device (LocalUnlockGate up, isAuthenticated false) runs no chain — a tick would reach
- * restoreSigner → Face ID with no tap, and since 4e a plan or prefs edit arms the chain too.
- * Visible ticks call onTick() and advance the backoff; hidden ticks skip the call and
- * keep the chain alive at the current delay (iOS freezes timers when hidden anyway).
- */
-export function scheduleDirtyRetry(
-  args: { dirty: boolean; live: boolean; viewerMode: boolean; backupGateOk: boolean; authenticated: boolean },
-  deps: { isVisible: () => boolean; onTick: () => void },
-): () => void {
-  if (!args.dirty || !args.live || args.viewerMode || !args.backupGateOk || !args.authenticated) return () => {};
+/** The ladder itself (RETRY_DELAYS_MS, then every 60 s), shared with the viewer's hook (BL96). Visible ticks call onTick() and
+ *  advance the backoff; hidden ticks skip the call and keep the chain alive at the current delay (iOS freezes timers when hidden
+ *  anyway). Returns a cleanup that cancels the pending tick. */
+export function retryLadder(deps: { isVisible: () => boolean; onTick: () => void }): () => void {
   let idx = 0;
   let timer: ReturnType<typeof setTimeout>;
   const schedule = () => {
@@ -40,6 +31,20 @@ export function scheduleDirtyRetry(
   };
   schedule();
   return () => clearTimeout(timer);
+}
+
+/**
+ * The owner's retry chain (retryLadder). Returns a cleanup that cancels the pending tick.
+ * No-op (cleanup is a no-op) unless dirty && live && !viewerMode && backupGateOk && authenticated. Phase 4e: a
+ * locked local-key device (LocalUnlockGate up, isAuthenticated false) runs no chain — a tick would reach
+ * restoreSigner → Face ID with no tap, and since 4e a plan or prefs edit arms the chain too.
+ */
+export function scheduleDirtyRetry(
+  args: { dirty: boolean; live: boolean; viewerMode: boolean; backupGateOk: boolean; authenticated: boolean },
+  deps: { isVisible: () => boolean; onTick: () => void },
+): () => void {
+  if (!args.dirty || !args.live || args.viewerMode || !args.backupGateOk || !args.authenticated) return () => {};
+  return retryLadder(deps);
 }
 
 /** Phase 4e — what arms the retry: any unpublished channel (records, plan, prefs) or a pending revocation. Pure, so the

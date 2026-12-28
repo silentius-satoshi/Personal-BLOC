@@ -43,8 +43,9 @@ export function useNow(everyMs: number): number {
   return now;
 }
 
-/** The local day (`todayLocalISO()`): it changes a second after local midnight and is read again when the app is shown.
- *  Held by the app's frame, it re-draws the open screen when the day turns — and only then: the same day bails out. */
+/** The local day (`todayLocalISO()`): it changes a second after local midnight, and is read again when the app is shown and every 20 s
+ *  (as usePageVisibility reads the page): a phone asleep over midnight wakes with that second's timer still hours out, and need not say it
+ *  was shown (BL96). Held by the app's frame, it re-draws the open screen when the day turns — and only then: the same day bails out. */
 export function useLocalDay(): string {
   const [day, setDay] = useState(todayLocalISO);
   useEffect(() => {
@@ -52,8 +53,9 @@ export function useLocalDay(): string {
     let t: ReturnType<typeof setTimeout> | null = null;
     const arm = (): void => { t = setTimeout(() => { sync(); arm(); }, msToNextLocalDay(Date.now()) + 1_000); };
     arm();
+    const id = setInterval(sync, 20_000);
     const off = onShown(sync);
-    return () => { if (t !== null) clearTimeout(t); off(); };
+    return () => { if (t !== null) clearTimeout(t); clearInterval(id); off(); };
   }, []);
   return day;
 }

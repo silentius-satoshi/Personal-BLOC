@@ -42,7 +42,7 @@ is precisely how the platform fee is billed (*"Platform fees are added to your l
 basis"*), so folding it into the APR is the CORRECT model rather than an approximation — no separate
 accrual. **The store default moved 4.77 → 6.27** (4.77 was a raw Morpho reading, understating the loan by
 1.5 points). **NO MIGRATION on purpose:** a blind +1.5 would double-count for anyone who had already typed
-a net figure by hand, so persisted values stay put and the faces now state the live number all-in so the
+a net figure by hand, so persisted values stay put and the faces now state Morpho's number all-in so the
 owner can correct their own slider.
 
 🔴 **`CB_APR_SEED_PCT` — ONE seed, four sites.** The first cut of that default change was a NO-OP for new
@@ -60,12 +60,12 @@ them would move pinned values for no gain. The guard only covers the four SEED s
 
 ⚠ **Two opposite "net"s — do not confuse them.** Coinbase's **"Net APR"** = market rate **PLUS** Coinbase's
 fee (bigger). Morpho's **`netBorrowApy`** field = market rate **MINUS** reward incentives (smaller). Same
-word, opposite directions. `parseMorphoRate` returns both raw fields; the faces read `borrowApy` and put
-it through `cbNetApr`. A regression that subtracted instead of added is pinned by a test.
+word, opposite directions. `parseMorphoRate` reads the borrow rate alone (since W0: the REST address has no net one),
+and every screen puts it through `cbNetApr`. A regression that subtracted instead of added is pinned by a test.
 
 **Everywhere a Morpho reading becomes a `cbAprPct` must go through `cbNetApr`:**
-- the "Use live X%" seed button in both faces (was seeding the RAW rate — the original defect)
-- the live-rate hint line, which now prints market → all-in
+- the "Use X%" seed button in both faces (was seeding the RAW rate — the original defect)
+- the rate's hint line, which now prints market → all-in
 - **`SafetyDashboard` + `SettingsMain`** — the same seed defect, plus a WORSE one: both gated their
   "Your APR differs" warning on `|morphoRate.borrowApy − cbAprPct| > 1`. Against a correctly-set
   `cbAprPct` that gap is the 1.5pt fee *permanently*, so the warning would have fired forever and its
@@ -74,6 +74,14 @@ it through `cbNetApr`. A regression that subtracted instead of added is pinned b
 - **`CB_REALIZED_NET_APR`** — the realized band restated all-in (5.6–9.0%, max 11.4), DERIVED from
   `MORPHO_REALIZED_APY` so the two cannot drift. The faces quote this one; quoting the raw band told the
   owner their debt was 1.5 points cheaper than it has ever been.
+
+⚠ **W0 (BL96) — the rate is a 6-HOUR AVERAGE, never "live".** Morpho closes its GraphQL address, which gave this second's rate, on
+2027-01-31. `api/morpho-rate.js` asks the REST one instead (`/v0/blue/markets/8453:<market>/apy-averages`: six windows, no key), and
+`parseMorphoRate` reads `MORPHO_WINDOW`'s alone (`useMorphoRate.ts` — the "6h" key and its words in ONE constant, so another window
+can't keep these words): a finite number, 0 or more, else null, never 0. No screen says "live" or "right now" of it: the Safety card's
+editor, Settings' APR field, the Cycling and Ownership faces. A build from before asks the same proxy, finds nothing at `marketById`
+and says "unavailable" — never fill the old answer's place for it: it would print an average as "(live)". Pins: `useMorphoRate.test.ts`
+(REST SHAPE, UNAVAILABLE, OLD BUILD, WINDOW SAID).
 
 ⚠⚠ **This is not only a cost — it moves the LIQUIDATION DATE.** On the stress fixture (cap 85, flat price,
 monthly sweeps) the 1.5pt spread pulls the 86% breach from month **46 to month 39 — seven months earlier**,
@@ -290,15 +298,15 @@ Available on all three bands, though only support is a genuine stress — the ot
 peak CB LTV never exceeds today's.
 
 **Coinbase APR context (both faces).** The APR slider is the owner's MANUAL `cbAprPct`, not a live feed —
-the faces show what it has cost and let the owner pull the live number in by hand. 🔴 **`cbAprPct` is the
+the faces show what it has cost and let the owner pull Morpho's 6-hour average in by hand. 🔴 **`cbAprPct` is the
 NET, all-in rate — Morpho's market rate PLUS Coinbase's 1.5% platform fee** (see **CB Loan → Platform
-fee**); the live-rate seed and the quoted band both go through `cbNetApr`, and seeding the raw Morpho
-number was the original defect. `MORPHO_REALIZED_APY` (in `useMorphoRate.ts`) is this market's realized
+fee**); the "Use X%" seed goes through `cbNetApr`, the quoted band adds the same fee (`CB_REALIZED_NET_APR`), and
+seeding the raw Morpho number was the original defect. `MORPHO_REALIZED_APY` (in `useMorphoRate.ts`) is this market's realized
 band from Morpho's `historicalState`: **4.1–7.5% over 23 months since Oct 2024, max 9.9%**, median 5.3 —
 the MARKET rate, which is NOT what the loan cost. The faces quote the derived **`CB_REALIZED_NET_APR`**
 (5.6–9.0%, max 11.4) instead. Static by design: those move ~0.2pt/yr, so re-fetching 24 points behind a
 consent gate to recompute them would be a request for a rounding error; the refresh `curl` lives in the
-constant's docblock. ⚠ The band excludes the first two months (1.6–3.1% on a brand-new market's thin
+constant's docblock (it stops working on 2027-01-31, with the GraphQL address). ⚠ The band excludes the first two months (1.6–3.1% on a brand-new market's thin
 utilization — a property of a new market, not of this rate) and it is ONE CYCLE under one dollar-rate
 regime: it says what has happened, never what can. The IRM permits 200% at target.
 ⚠ **The rate is a COST, not a danger, in this model** — peak CB LTV moves under a point across a 3→16%
