@@ -778,6 +778,12 @@ src/
                                 # persist: the pre-hydration seed). Names only. A field held at a non-seed value the log
                                 # never carried would come back as its seed on a new device or after an escape hatch
                                 # (parity can't see it). Tested in __tests__/coverage.test.ts
+    budget/                     # The household budget's skeleton (budget.md) — pure, no store, nothing kept; only
+                                # components/Budget reads it (⭐ APART, budgetPage.test.tsx)
+      types.ts                  # The shapes, whole cents; emptyBudget
+      rules.ts                  # A month's lines and totals, spending, what a card owes, the year, and loanFigures (the three
+                                # figures for the loan plan: shown, never written)
+      readPlanner.ts            # readPlannerBackup(text): the private planner's backup → Budget, or why not. All or nothing
     backupGate.ts               # R2a-1 — the backup-gate predicate. PURE, ZERO imports (no cycle):
                                 # isBackupGateSatisfied({keyProvenance, backupVerifiedAt}) = keyProvenance !== 'generated'
                                 # || backupVerifiedAt != null. A key this device GENERATED is the only copy until the
@@ -2309,11 +2315,16 @@ src/
                                 # it replaced "Recommended min" (runBlocYearOne's peak × 1.10 at a typed 0.15 ceiling)
       InputsPanel.module.css
 
+    Budget/                     # The household budget's page, read-only, behind Developer mode (budget.md)
+      BudgetPage.tsx            # Month · Calendar · Spend · Debts · Year, from a planner backup opened here (+ .module.css).
+                                # ⚠ The budget is this component's state and nowhere else: leaving the page drops it
+      budgetView.ts             # Its words and row lines, pure
+
     Settings/
       SettingsMain.tsx          # PHASE 1 NAVIGATION SHELL — an iOS-style section MENU (rows) that drills into
                                 # dedicated SUBPAGES, driven by a LOCAL `settingsPage` state (NOT the store/activeTab):
                                 # 'menu' | 'identity' | 'sharing' | 'strike' | 'plan' | 'cbloan' | 'customize' |
-                                # 'network' | 'about' | 'backup'.
+                                # 'network' | 'about' | 'backup' | 'budget' (Developer mode).
                                 # Menu view = header (when !hideHeader → ← Back to app) + the section rows (SettingsRow
                                 # helper: glyph icon + title + subtitle + chevron). Subpage view = a .subHeader (← Settings
                                 # → menu + SUBPAGE_TITLES[page]) then that section's content. Split A (controls moved

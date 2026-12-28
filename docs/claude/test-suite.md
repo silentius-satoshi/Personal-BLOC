@@ -4121,6 +4121,16 @@ goes red.)
     app's own retry; X18, X23 how long a token stays; X19 other words shown; X20 the button; X21 dollar amounts from the start; X22, X35 a
     name, or the PIN, left on the form; X24, X38 a token shown for someone gone meanwhile, or in that moment, X39 someone given a newer one said to be removed; X40 a new one not in the list just then said to be, and not taken back; X41 the key made from the page's own list; X42–X45 a token, or a switch, made over what was done since the tap, by the phone's clock alone, or with no word of it; X25 a refusal taken for "none"; X26, X27 no look before the plan, or the copies; X28 one taken back by saving the list again; X29 the list saved as it was before the token was made; X31 the
     page left in the middle; X32–X34 a second tap, and "Remove …?" on the next card; X37 a long name). One of Claude Code's own can't be caught, being no change: the look's pool told not to reconnect, which is the pool's default.
+- **The household budget's skeleton (2026-12-27)** (spec `pbloc-spec-budget-skeleton-v1`; Standard; no store field, no sync, nothing kept;
+  +2 unit files, +18 unit tests; +1 e2e file, +3 e2e tests; every ⭐ red with its line planted out). Invented, round figures, from one
+  invented planner backup (`src/lib/budget/__tests__/plannerBackup.ts`):
+  - `src/lib/budget/__tests__/budgetRules.test.ts` (12, new): ⭐ WHOLE CENTS · ⭐ THE MONTH (a part payment's rest; someone else's bill and a
+    subscription in no bill total) · ⭐ NOT MADE YET (what the lists would put in it) · ⭐ SINCE ITS DAY (what moves a typed balance) · ⭐ SPENT ·
+    ⭐ THREE FIGURES (for the loan plan; another coin is not bitcoin) · the year · ⭐ NEVER BEFORE THE FIRST · the calendar · ⭐ ALL OR NOTHING (one unreadable entry
+    refuses the file) · a file that is something else · ⭐ ANY HOUSEHOLD (names from the file).
+  - `src/components/Budget/__tests__/budgetPage.test.tsx` (6, new; the walls, read off the source): ⭐ APART · ⭐ NOTHING KEPT · ⭐ ONLY YOURS · the words.
+  - `e2e/budget.spec.ts` (3, new): ⭐ OFF · ⭐ FIVE TABS, NOTHING KEPT (not after the page is left, not in the browser's storage, nothing sent) · ⭐ REFUSED.
+  - Planted bugs (25): B1–B25, `plants.py`.
 - **The sync fixes' leftovers (the queue's 5d; 2026-12-14)** (spec `pbloc-spec-sync-leftovers-v1` v1.5; Standard; no
   store change; +4 unit files, +26 unit tests; e2e unchanged; every ⭐ red with its line planted out):
   - `src/lib/nostr/__tests__/planPublishLane.test.ts` (15, new; the pull held at the relays' query, every publish

@@ -1,0 +1,33 @@
+/* The household budget's page (docs/claude/budget.md): the app's own black and tokens, one column. */
+.page { display: flex; flex-direction: column; gap: 16px; }
+
+.lead { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.lead p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-secondary); }
+.lead .problem { color: var(--amber); }
+.file { display: none; }
+.btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--border-focus); border-radius: 22px; background: none; color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+
+.tabs { display: flex; gap: 2px; padding: 3px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; }
+.tab { flex: 1 1 auto; min-height: 44px; padding: 0 4px; border: 0; border-radius: 9px; background: none; color: var(--text-muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.tab[aria-pressed='true'] { background: var(--surface-3); color: var(--text-primary); }
+
+.when { display: flex; align-items: center; justify-content: space-between; }
+.whenTitle { margin: 0; font-size: 17px; font-weight: 700; color: var(--text-primary); }
+.step { width: 44px; height: 44px; border: 1px solid var(--border); border-radius: 22px; background: none; color: var(--text-secondary); font-size: 20px; line-height: 1; cursor: pointer; }
+.step:disabled { opacity: 0.35; cursor: default; }
+
+.total { display: flex; flex-direction: column; gap: 4px; }
+.totalLabel { font-size: 13px; color: var(--text-muted); }
+.totalValue { font-size: 32px; line-height: 1.1; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.sub { font-size: 13px; line-height: 1.4; color: var(--text-muted); overflow-wrap: anywhere; }
+
+.group { display: flex; flex-direction: column; gap: 8px; }
+.groupTitle { margin: 0; display: flex; justify-content: space-between; gap: 12px; font-size: 13px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.card { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.line { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 52px; padding: 10px 14px; text-align: left; }
+.line + .line { border-top: 1px solid var(--border); }
+.lineBtn { background: none; border: 0; font: inherit; cursor: pointer; }
+.lineMain { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lineName { font-size: 15px; font-weight: 500; color: var(--text-primary); overflow-wrap: anywhere; }
+.amount { flex: none; font-size: 15px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.nothing { margin: 0; padding: 20px 0; text-align: center; font-size: 14px; color: var(--text-muted); }

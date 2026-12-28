@@ -20,6 +20,8 @@ import { DevPanel } from './DevPanel';
 import { UpdateCheck } from './UpdateCheck';
 import { SharingPage } from './SharingPage';
 import { ViewerSettings } from './ViewerSettings';
+import { BudgetPage } from '../Budget/BudgetPage';
+import { BUDGET_ROW, BUDGET_TITLE } from '../Budget/budgetView';
 import { NostrAuthGate } from '../Auth/NostrAuthGate';
 import { ViewerLoginFlow } from '../Auth/ViewerLoginFlow';
 import { RevealRecoveryKey } from './RevealRecoveryKey';
@@ -142,7 +144,7 @@ function SortableTabRow({ tab, isVisible, isLastVisible, isToolTab, isMoveable, 
 }
 
 // Phase 1 navigation shell: the long scroll becomes a section menu (rows) that drills into subpages.
-type SettingsPage = 'menu' | 'identity' | 'sharing' | 'strike' | 'plan' | 'cbloan' | 'customize' | 'network' | 'about' | 'backup';
+type SettingsPage = 'menu' | 'identity' | 'sharing' | 'strike' | 'plan' | 'cbloan' | 'customize' | 'network' | 'about' | 'backup' | 'budget';
 
 /** Strike Strategy's non-draw payment field (v1.1, Claude Code's m7): its name and its line. */
 export const NDP_FIELD = 'Last non-draw payment';
@@ -161,6 +163,7 @@ const SUBPAGE_TITLES: Record<Exclude<SettingsPage, 'menu'>, string> = {
   network:  'Network',
   about:    'About',
   backup:   'Backup',
+  budget:   BUDGET_TITLE,
 };
 
 interface SettingsRowProps {
@@ -530,6 +533,8 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
             <SettingsRow icon="🎨" title="Customization" subtitle="Display, venue colors, tabs" onClick={() => setSettingsPage('customize')} styles={styles} />
             {!viewerMode && <SettingsRow icon="🌐" title="Network" subtitle="Relays & connections" onClick={() => setSettingsPage('network')} styles={styles} />}
             <SettingsRow icon="ℹ️" title="About" subtitle="Build info" onClick={() => setSettingsPage('about')} styles={styles} />
+            {/* The household budget's skeleton (docs/claude/budget.md): the owner's, behind Developer mode until it can keep what is typed. */}
+            {!viewerMode && devMode && <SettingsRow icon="🧾" title={BUDGET_TITLE} subtitle={BUDGET_ROW} onClick={() => setSettingsPage('budget')} styles={styles} />}
           </div>
 
           {/* Sign out — LAST item, the conventional place people scroll to. Deliberately OUTSIDE .settingsMenu so
@@ -716,6 +721,8 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
 
       {/* The plan of record (Run 1, D2) — the one place the owner edits the saved plan; owner-only, like every plan edit here. */}
       {settingsPage === 'plan' && !viewerMode && <YourPlanSection styles={styles} />}
+
+      {settingsPage === 'budget' && !viewerMode && <BudgetPage />}
 
       {settingsPage === 'strike' && !viewerMode && (
       <div className={styles.section}>

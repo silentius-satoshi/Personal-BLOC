@@ -65,6 +65,7 @@ Each line points at the full rule: the doc named, under the words quoted.
 | Formatting (dollars, dates), `NumberInput`, design tokens, gestures and motion, chart zoom, the price chart's LIVE strip, mobile | `ui.md` | `ui.md`, `charts.md` |
 | Every test file — its tags, mutations and red-first | `test-suite.md` | `general.md` |
 | The gate, lint, the store-version bump discipline, e2e, CI and deploy | `build-deploy.md` | `store.md` |
+| The household budget's skeleton — read-only, behind Developer mode, nothing kept. ⚠ No real bill, name or figure in this repo | `budget.md` | — |
 | Recovery — no plan found, payload kinds, the backup gate and its ladder, remanence | `recovery.md` | `identity.md` |
 | Nostr — the sync channels, signers, relays and viewers | `nostr.md` | `sync.md`, `identity.md` |
 | The master roadmap; the event-sourced plan (Phase 4) | `phase-4.md` | `sync.md`, `store.md` |
