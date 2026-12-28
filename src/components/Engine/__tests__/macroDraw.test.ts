@@ -7,7 +7,8 @@ import type { Tones } from '../engineDraw';
 import { MACRO_PATHS, macroRunOf, type MacroPath } from '../macroRun';
 import { macroScene, monthX, rowCard, type MacroFacts, type MacroScene } from '../macroScene';
 import { macroLabels, type MacroLabels } from '../macroView';
-import { drawMacroFrame, nearAngle, newMacroMotion } from '../macroDraw';
+import { MAT } from '../enginePalette';
+import { drawMacroFrame, macroTravelling, nearAngle, newMacroMotion } from '../macroDraw';
 
 /**
  * ⚠ The Engine · Macro's drawing (BL61 step 2). It computes no figure and prints no word of its own (macroWiring LAYERS
@@ -37,7 +38,7 @@ const factsOf = (f: PlanMonthFacts, path: MacroPath = 'floor', years = 5): Macro
   const today = rowCard(safetyOf(f), {
     price: f.price, cbDebt: f.cbDebt, cbCollateralBtc: f.cbCollateralBtc, strikeBalance: f.strikeBalance, strikeCollateralBtc: f.strikeCollateralBtc,
   } as CyclingRow, macro.run.supportPath[0]);
-  return { safety: safetyOf(f), today, macro, feed: 'live', dayChangePct: 1.2 };
+  return { safety: safetyOf(f), today, halt: null, macro, feed: 'live', dayChangePct: 1.2 };
 };
 /** Every kind of position: the plain one, no Coinbase loan, nothing on Strike, a debt with no coins behind it, a sale on
  *  the path, unpaid bills, a goal, a cash reserve, nothing anywhere. */
@@ -266,6 +267,38 @@ describe('⭐ DRAWN — the picture, on a canvas that notes each call', () => {
     expect(faults).toEqual([]);
   });
 
+  it('⭐ NOT STRUCK OUT — a tank\'s level passes behind its words in half the months: no line in the tank\'s own colour crosses a word stronger than a trace', () => {
+    // mutation: the surface drawn at 0.6 (v1.2: "+₿0.038 this month" read as crossed out) → red
+    const faults: string[] = [];
+    offscreen(faults);
+    const F = factsOf(plan());
+    let crossed = 0;
+    for (let month = 1; month < F.macro.run.sim.rows.length; month += 2) {
+      const s = macroScene(F, 390, month);
+      const log = draw(s, macroLabels(s), faults, { reduce: true });
+      let ink = ''; let ys: number[] = []; let xs: number[] = [];
+      const lines: { alpha: number; y: number; x0: number; x1: number }[] = [];
+      for (const c of log) {
+        if (c.k === 'strokeStyle =') ink = String(c.args[0]);
+        else if (c.k === 'beginPath') { ys = []; xs = []; }
+        else if (c.k === 'moveTo' || c.k === 'lineTo') { xs.push(c.args[0] as number); ys.push(c.args[1] as number); }
+        else if (c.k === 'stroke' && ys.length > 4 && Math.max(...ys) - Math.min(...ys) < 0.01) {
+          lines.push({ alpha: Number(/,([\d.]+)\)$/.exec(ink)?.[1] ?? 1), y: ys[0], x0: Math.min(...xs), x1: Math.max(...xs) });
+        }
+      }
+      for (const box of s.tanks) {
+        const words = log.filter((c) => c.k === 'fillText' && (c.args[1] as number) >= box.x && (c.args[1] as number) <= box.x + box.w && (c.args[2] as number) > box.y && (c.args[2] as number) < box.y + box.h);
+        for (const line of lines.filter((q) => q.x0 >= box.x - 1 && q.x1 <= box.x + box.w + 7 && q.y > box.y && q.y < box.y + box.h)) {
+          if (!words.some((c) => line.y < (c.args[2] as number) && line.y > (c.args[2] as number) - 10)) continue;
+          crossed++;
+          expect(line.alpha, `NOT STRUCK OUT month ${month}`).toBeLessThanOrEqual(0.2);
+        }
+      }
+    }
+    expect(crossed, 'NOT STRUCK OUT premise: months whose level is behind a word').toBeGreaterThan(10);
+    expect(faults).toEqual([]);
+  });
+
   it('⭐ READABLE — month 1\'s cold line on a run that opens after this month\'s move reads on a phone: 10 px or more at 300 and 320', () => {
     // mutation (v1.4, Claude Code's M4): "+₿X since today, with this month's move" — 43 letters, drawn at the 6 px floor
     // on a 320 px canvas → red
@@ -369,6 +402,11 @@ describe('⭐ DRAWN — the picture, on a canvas that notes each call', () => {
           const sup = at(l.keySupport)!;
           const cliff = at(l.keyCliff);
           expect(sup, `KEY CLEAR ${path} ${years} yr, ${width} px: the key is drawn`).toBeDefined();
+          // on a plate of its own: a path that starts under support has its lines run behind the words, not through them.
+          // Mutation: no plate → red
+          const words = log.indexOf(sup);
+          const ground = log.map((c, n) => (n < words && c.k === 'fillStyle =' && c.args[0] === MAT.labelBack ? n : -1)).filter((n) => n >= 0).pop() ?? words;
+          expect(log.slice(ground, words).some((c) => c.k === 'fill'), `KEY CLEAR ${path} ${years} yr, ${width} px: its words stand on a plate`).toBe(true);
           // the key's words: from where they start to their end, a 10 px line each
           const keyRight = Math.max(...[sup, cliff].filter((c): c is Call => c !== undefined).map((c) => Number(c.args[1]) + String(c.args[0]).length * 10 * 0.55));
           const keyTop = Number(sup.args[2]) - 10;
@@ -451,6 +489,68 @@ describe('⭐ DRAWN — the picture, on a canvas that notes each call', () => {
     expect(faults).toEqual([]);
   });
 
+  it('⭐ BOTH FLOW — in a month the loans pay both tanks, each colour runs in the trunk they share, turn about: no steel is laid over either', () => {
+    const faults: string[] = [];
+    offscreen(faults);
+    const F = factsOf(plan(), 'floor', 20);
+    const month = F.macro.run.sim.rows.findIndex((_, m) => {
+      if (m === 0) return false;
+      const s = macroScene(F, 390, m);
+      return s.bills.state !== 'closed' && s.cold.state === 'open';
+    });
+    expect(month, 'BOTH FLOW premise: a month that pays both').toBeGreaterThan(0);
+    const s = macroScene(F, 390, month);
+    const log = draw(s, macroLabels(s), faults, { frames: 3 });
+    // each run of drops as drawn: its dash's period, how far along it is, and its colour
+    const runs = log.flatMap((c, i) => {
+      const dash = c.k === 'setLineDash' ? (c.args[0] as number[]) : [];
+      if (dash.length !== 2 || dash[0] !== 3.6) return [];
+      const next = log.slice(i, i + 24);
+      const off = next.find((q) => q.k === 'lineDashOffset =')!.args[0] as number;
+      const cols = next.filter((q) => q.k === 'strokeStyle =').map((q) => q.args[0]);
+      return [{ i, period: dash[0] + dash[1], off, colour: cols[1] }];
+    });
+    expect(runs.map((r) => r.colour), 'BOTH FLOW the stem, then each tank\'s own colour').toEqual([TONES.text2, TONES.accent, TONES.btc]);
+    // Mutation: both at one place along it (the second hides the first) → red
+    expect(Math.abs(runs[2].off - runs[1].off), 'BOTH FLOW half a period apart').toBeCloseTo(runs[1].period / 2, 9);
+    // Mutation: each tank's pipe drawn whole, the far one's over the near one's drops (as it was) → red
+    const steel = log.findIndex((c, i) => i > runs[0].i && c.k === 'strokeStyle =' && MAT.pipe.some((p) => p === c.args[0]));
+    expect(steel, 'BOTH FLOW no steel over what flows').toBe(-1);
+    expect(faults).toEqual([]);
+  });
+
+  it('⭐ DRAWN ONCE — the pipes, the valves\' bodies and the tanks\' frames are painted once and kept, the flywheel once it rests; on the move it is drawn straight on the picture', () => {
+    const faults: string[] = [];
+    const paints: Call[] = [];   // every call made off the screen, where the parts are painted
+    vi.stubGlobal('document', { createElement: () => ({ width: 0, height: 0, getContext: () => recorder(faults, paints) }) });
+    const F = factsOf(plan(), 'floor', 20);
+    const s = macroScene(F, 390, 30);
+    const m = newMacroMotion();
+    const run = (sc: MacroScene, frames: number, from: number): number => {
+      const before = paints.length;
+      draw(sc, macroLabels(sc), faults, { motion: m, frames, from });
+      return paints.length - before;
+    };
+    const first = run(s, 1, 1_000);
+    expect(first, 'DRAWN ONCE premise: the first frame paints the parts').toBeGreaterThan(1_500);
+    // Mutation: a part keyed on what moves (the clock, a tank's level), or none kept at all → red
+    expect(run(s, 120, 1_017), 'DRAWN ONCE at rest: nothing').toBe(0);
+    // on the way to another month every frame's wheel is a new one: a picture painted aside and laid on would cost it twice.
+    // Mutation: the wheel painted aside on the move too (as it shipped) → red
+    const far = macroScene(F, 390, 48);
+    const from = m.angle;
+    expect(run(far, 8, 4_000), 'DRAWN ONCE on the move: nothing aside').toBe(0);
+    expect(Math.abs(m.angle - from), 'DRAWN ONCE premise: it turned').toBeGreaterThan(0.3);
+    const wheel = run(far, 400, 4_136);
+    expect(wheel, 'DRAWN ONCE there: the flywheel').toBeGreaterThan(0);
+    // a pipe bends and a tank's frame has round corners; a wheel has neither
+    const cornered = (log: Call[]): number => log.filter((c) => c.k === 'arcTo').length;
+    expect(cornered(paints.slice(0, first)), 'DRAWN ONCE premise: the pipes and the frames are among the first').toBeGreaterThan(20);
+    expect(cornered(paints.slice(-wheel)), 'DRAWN ONCE …and nothing else').toBe(0);
+    expect(run(far, 60, 11_000), 'DRAWN ONCE and kept again').toBe(0);
+    expect(faults).toEqual([]);
+  });
+
   it('⭐ PLAYHEAD — with motion the playhead and the flywheel come to the scene\'s month, never past it; held by a hand, at once', () => {
     // mutation: the ease overshooting, or never arriving (the picture a month behind the status) → red
     const faults: string[] = [];
@@ -476,6 +576,38 @@ describe('⭐ DRAWN — the picture, on a canvas that notes each call', () => {
     m.held = true;
     drawMacroFrame(recorder(faults), s200, macroLabels(s200), m, TONES, { ts: 9_000, dpr: 2, reduce: false });
     expect(m.t, 'PLAYHEAD held: at once').toBe(200);
+    expect(faults).toEqual([]);
+  });
+
+  it('⭐ TRAVELLING — every frame counts while the light sweeps in, the playhead is on its way or a hand holds the plan; at rest thirty a second do', () => {
+    const faults: string[] = [];
+    offscreen(faults);
+    const F = factsOf(plan(), 'fourYear', 20);
+    const m = newMacroMotion();
+    const s0 = macroScene(F, 390, 0);
+    expect(macroTravelling(s0, m), 'TRAVELLING the first frame').toBe(true);
+    draw(s0, macroLabels(s0), faults, { motion: m, frames: 10 });
+    expect(macroTravelling(s0, m), 'TRAVELLING the opening light').toBe(true);
+    draw(s0, macroLabels(s0), faults, { motion: m, frames: 240, from: 2_000 });
+    // Mutation: always (the battery) → red
+    expect(macroTravelling(s0, m), 'TRAVELLING at rest').toBe(false);
+    // a month on in which no tank moves, so the playhead alone is on its way. Mutation: Play drawn at thirty a second → red
+    const level = (t: number): [number, number] => { const s = macroScene(F, 390, t); return [s.bills.level, s.cold.level]; };
+    const t0 = Array.from({ length: 238 }, (_, i) => i + 1).find((t) => level(t).every((v, k) => Math.abs(v - level(t + 1)[k]) < 0.003))!;
+    expect(t0, 'TRAVELLING premise: such a month').toBeGreaterThan(0);
+    const [here, next] = [macroScene(F, 390, t0), macroScene(F, 390, t0 + 1)];
+    draw(here, macroLabels(here), faults, { motion: m, frames: 600, from: 9_000 });
+    expect([m.t, macroTravelling(here, m)], 'TRAVELLING there, at rest').toEqual([t0, false]);
+    expect(macroTravelling(next, m), 'TRAVELLING a month on').toBe(true);
+    draw(next, macroLabels(next), faults, { motion: m, frames: 400, from: 30_000 });
+    expect([m.t, macroTravelling(next, m)], 'TRAVELLING …and there').toEqual([t0 + 1, false]);
+    // …and a tank that fills, with the playhead already there. Mutation: the tanks forgotten → red
+    m.tank[1] = Math.max(0, next.cold.level - 0.2);
+    expect(macroTravelling(next, m), 'TRAVELLING a tank on its way').toBe(true);
+    draw(next, macroLabels(next), faults, { motion: m, frames: 400, from: 50_000 });
+    expect(macroTravelling(next, m), 'TRAVELLING …full').toBe(false);
+    m.held = true;
+    expect(macroTravelling(next, m), 'TRAVELLING a hand on the plan').toBe(true);
     expect(faults).toEqual([]);
   });
 

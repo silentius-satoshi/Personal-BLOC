@@ -132,11 +132,14 @@ test.describe('the Engine · Micro (BL61)', () => {
     await openEngine(page);
     await expect(page.locator('[data-owner-header]').getByLabel('Engine', { exact: true }), 'OPENS the header marks it').toHaveAttribute('aria-current', 'page');
     const machine = page.getByRole('region', { name: 'Engine', exact: true });
-    await expect(machine.getByText('Engine', { exact: true }), 'OPENS the card\'s name').toBeVisible();
+    await expect(machine, 'OPENS the card, by its name').toBeVisible();
+    await expect(machine.getByText('Engine', { exact: true }), 'OPENS on a phone the header\'s tab says it, and the picture has the room').toBeHidden();
     await expect(status(page), 'OPENS the status').toBeVisible();
     // the Dashboard's level in the pill, in v2's words for the rest (BL68 call 1)
-    await expect(page.locator('[data-engine-status]'), 'OPENS the pill, then the line under it (and the Dashboard\'s at-support line)').toHaveText(
-      /^Safe41\.86% buffer to the liquidation priceCoinbase sells coins to repay the loan only if bitcoin falls below \$58,140\. The loan is 50\.0% of the coins' value; its limit is 86\.0%\.(If BTC were at support .*)?$/);
+    await expect(page.locator('[data-engine-status]'), 'OPENS the pill and the buffer (and the Dashboard\'s at-support line)').toHaveText(
+      /^Safe41\.86% buffer to the liquidation price(If BTC were at support .*)?$/);
+    await expect(page.locator('[data-engine-under]'), 'OPENS its two sentences, under the picture on a phone').toHaveText(
+      "Coinbase sells coins to repay the loan only if bitcoin falls below $58,140. The loan is 50.0% of the coins' value; its limit is 86.0%.");
     // the price bar where the framing sentence was (BL67): the seed's typed price, said to be his
     const bar = page.getByRole('group', { name: "Bitcoin's price" });
     await expect(bar, 'OPENS the bar, all of it on the screen').toBeInViewport({ ratio: 1 });
@@ -162,7 +165,7 @@ test.describe('the Engine · Micro (BL61)', () => {
     await tryBtn(page, '−10%');
     await expect(tryRow(page), 'TRIED the price tried').toContainText('Test price $81,000');
     await expect(status(page, '28.22% buffer to the liquidation price'), 'TRIED the status follows').toBeVisible();
-    await expect(page.locator('[data-engine-status]'), 'TRIED said to be tried').toContainText("This is a price you're trying, not the live one.");
+    await expect(page.locator('[data-engine-under]'), 'TRIED said to be tried').toContainText("This is a price you're trying, not the live one.");
     await expect(page.getByText(TRIED_NOTE, { exact: true }), 'TRIED nothing saved, said').toBeVisible();
     expect(await stored(page), 'TRIED nothing saved').toEqual(before);
     await page.reload();   // the tried price is the face's alone: gone with it
@@ -198,6 +201,55 @@ test.describe('the Engine · Micro (BL61)', () => {
     await page.mouse.up();
     await expect(page.getByRole('dialog', { name: 'Bitcoin $100,000' }), 'DRAG a tap opens the price\'s card').toBeInViewport({ ratio: 1 });
     await expect(tryRow(page), 'DRAG a tap tries nothing').toContainText('Price $100,000');
+  });
+
+  test('⭐ STILL — a drag stays where the finger leaves it, and the picture stays put under it: past the liquidation price the words over it change and it doesn\'t move a pixel', async ({ page }) => {
+    // mutations: the headline free to grow (the picture dropped 22 px under the finger as Coinbase "would sell") → red; the
+    // tube's scale fitted to the tried price on letting go (the piston sprang back) → red
+    await start(page);
+    await openEngine(page);
+    await expect(status(page)).toBeVisible();
+    await page.waitForTimeout(700);
+    const handle = page.locator('[data-engine-piston]');
+    const b = (await handle.boundingBox())!;
+    const top0 = (await canvas(page).boundingBox())!.y;
+    const x = b.x + b.width / 2;
+    const y = b.y + b.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    const tops = new Set<number>();
+    for (let i = 1; i <= 32; i++) {   // 128 px down, across the red line
+      await page.mouse.move(x, y + i * 4);
+      tops.add((await canvas(page).boundingBox())!.y);
+    }
+    await expect(page.getByRole('heading', { name: /^At \$\d{2},\d{3} Coinbase would sell coins to repay the loan\.$/ }), 'STILL premise: past the liquidation price').toBeVisible();
+    await page.mouse.up();
+    await page.waitForTimeout(700);   // the picture settles
+    tops.add((await canvas(page).boundingBox())!.y);
+    expect([...tops], 'STILL the picture never moved').toEqual([top0]);
+    const b2 = (await handle.boundingBox())!;
+    expect(Math.abs(b2.y - b.y - 128), 'STILL the piston is where the finger left it').toBeLessThan(3);
+  });
+
+  test('⭐ FIRST SCREEN — on a phone the whole tube, the piston, the red line and its rail, is on the first screen; Macro\'s Play and slider too, wherever the page is', async ({ page }) => {
+    // mutations: the two sentences and the bar's own name back over the picture → red; Macro's Play row back in its place → red
+    await start(page);
+    await openEngine(page);
+    await expect(status(page)).toBeVisible();
+    expect((await canvas(page).boundingBox())!.y + 404, 'FIRST SCREEN the tube and what stands under it').toBeLessThanOrEqual(page.viewportSize()!.height);
+    await page.getByRole('group', { name: 'Engine view' }).getByRole('button', { name: /^Macro/ }).click();
+    const row = page.locator('[data-engine-player-main]');
+    await expect(row.getByRole('button', { name: /^Play/ }), 'FIRST SCREEN Play').toBeInViewport({ ratio: 1 });
+    await expect(row.getByRole('slider'), 'FIRST SCREEN the slider').toBeInViewport({ ratio: 1 });
+    const h = page.viewportSize()!.height;
+    expect((await row.boundingBox())!.y + (await row.boundingBox())!.height, 'FIRST SCREEN resting 8 px over the screen\'s bottom').toBeCloseTo(h - 8, 0);
+    // at the page's end it is in its own place, under the picture and over "Back to today"
+    await page.evaluate(() => { document.body.scrollTop = 1e6; document.documentElement.scrollTop = 1e6; });
+    await page.waitForTimeout(200);
+    const r = (await row.boundingBox())!;
+    const back = (await page.getByRole('button', { name: 'Back to today' }).boundingBox())!;
+    const pic = (await page.locator('canvas[data-engine-macro]').boundingBox())!;
+    expect(r.y >= pic.y + pic.height && r.y + r.height <= back.y, 'FIRST SCREEN at the end, in its place').toBe(true);
   });
 
   test('⭐ PARTS — a tap on the picture opens its card, in the face\'s words; on a phone the parts\' buttons are out of sight, kept for VoiceOver and a keyboard (BL67)', async ({ page }) => {
@@ -403,8 +455,8 @@ test.describe('the Engine · Micro (BL61)', () => {
     const parts: [name: string, x: number, y: number, title: string | RegExp][] = [
       ['the gauge', 54, 49, 'Loan level 50.0%'], ['the flywheel', 224, 58, /~\d+%$/], ['the motor', 308, 58, 'Live price'],
       ['the tape', 83, 248, 'Live price'], ['Coinbase\'s tube', 221, 244, 'Coinbase'], ['Strike\'s tube', 274, 244, 'Strike'],
-      ['the red line', 219, 312, 'Liquidation $58,140'], ['the price', 333, 141, 'Bitcoin $100,000'],
-      ['the liquidation price', 333, 328, 'Liquidation $58,140'], ['the piston', 240, 146, 'Bitcoin $100,000'],
+      ['the red line', 219, 332, 'Liquidation $58,140'], ['the price', 333, 211, 'Bitcoin $100,000'],
+      ['the liquidation price', 333, 352, 'Liquidation $58,140'], ['the piston', 240, 216, 'Bitcoin $100,000'],
       ['the pipes', 186, 483, 'This month'],
     ];
     for (const [name, x, y, title] of parts) {
@@ -477,12 +529,15 @@ test.describe('the Engine · Micro (BL61)', () => {
       await expect(status(page)).toBeVisible();
       // BL61 step 2 — the Micro · Macro switch sits over the status, so on an 800 px screen the picture's foot is under
       // the fold: bring the picture on screen first, as a hand would
+      await expect(page.getByRole('region', { name: 'Engine', exact: true }).getByText('Engine', { exact: true }), 'POP COMPUTER on a computer the card says its name').toBeVisible();
+      await expect(page.locator('[data-engine-status]'), 'POP COMPUTER …and its two sentences over the picture').toContainText('Coinbase sells coins to repay the loan only if bitcoin falls below $58,140.');
+      await expect(page.locator('[data-engine-under]')).toHaveCount(0);
       await canvas(page).scrollIntoViewIfNeeded();
       const c = (await canvas(page).boundingBox())!;
       expect(c.width, 'POP COMPUTER premise: the canvas at its widest').toBe(700);
       expect(c.y + 510, 'POP COMPUTER premise: the pipes are on the screen').toBeLessThanOrEqual(800);
       for (const [name, x, y, w, h, title] of [
-        ['the gauge', 14, 9, 80, 80, 'Loan level 50.0%'], ['the price', 630, 126, 62, 30, 'Bitcoin $100,000'],
+        ['the gauge', 14, 9, 80, 80, 'Loan level 50.0%'], ['the price', 630, 196, 62, 30, 'Bitcoin $100,000'],
         ['Coinbase\'s tube', 487, 110, 83, 268, 'Coinbase'], ['the pipes', 0, 456, 700, 54, 'This month'],
       ] as const) {
         await page.mouse.click(c.x + x + w / 2, c.y + y + h / 2);

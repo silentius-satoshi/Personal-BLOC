@@ -5,10 +5,10 @@ import type { PlanMonthFacts } from '../../Almanac/planRun';
 import { DISPLAY_DUST_BTC, ZONE_LABEL, ZONE_ORDER, strikeCallSentence, strikeCallSummary, strikeOwedAfterSale } from '../../Almanac/supportPolicyView';
 import { fmtUSD, shownUsd } from '../../../utils/format';
 import { btcText, engineStatus, statusText, usdK } from '../engineView';
-import { MACRO_PATHS, macroRunOf, type MacroPath } from '../macroRun';
+import { MACRO_BACKS, MACRO_PATHS, macroRunOf, type MacroBack, type MacroPath } from '../macroRun';
 import { macroPlanFig, macroScene, type MacroFacts, type MacroScene, type MonthCard } from '../macroScene';
 import {
-  AGAIN_LABEL, BACK_LABEL, BILLS_AFTER_SALE, BILLS_AT_GOAL, BOARD_NAME, LAMP_MARK, LAMP_NAME, LAMP_ORDER, MACRO_NOTE, MACRO_OPENS_SPEED, PAUSE_LABEL, SPEEDS, VERDICT_WORD,
+  AGAIN_LABEL, BACK_LABEL, BILLS_AFTER_SALE, BILLS_AT_GOAL, BOARD_NAME, BACK_ON_TEXT, LAMP_MARK, LAMP_NAME, LAMP_ORDER, MACRO_NOTE, MACRO_OPENS_SPEED, macroNote, PAUSE_LABEL, SPEEDS, VERDICT_WORD,
   ZONE_SHORT, billsWhy, billsWord, boardCell, boardSub, boardVerdict, engineViews, lampLabel, engineWords, lampWords, macroAria, macroAtSupport, macroLabels, macroStatus, macroStatusText,
   macroWhen, outsideWords, planWords, playLabel, playWordOf, whenText, yearsText, ENGINE_OPENS_ON, macroSteady, monthMsOf, monthWords, soldBtcText, steadyTextOf,
 } from '../macroView';
@@ -37,7 +37,7 @@ const TODAY_CARD: MonthCard = {
   sells: false, tried: false, price: 100_000, sellBtc: null, skCoins: 1, skDebt: 20_000, skLtv: 0.2, skLevel: 'safe', cbAtSupport: null,
 };
 const factsOf = (f: PlanMonthFacts, path: MacroPath = 'floor', years = 5, over: Partial<MacroFacts> = {}): MacroFacts => ({
-  safety: safetyOf(f), today: TODAY_CARD, macro: macroRunOf(f, path, years), feed: 'live', dayChangePct: 1.23, ...over,
+  safety: safetyOf(f), today: TODAY_CARD, halt: null, macro: macroRunOf(f, path, years), feed: 'live', dayChangePct: 1.23, ...over,
 });
 const scene = (t: number, g: Partial<PlanMonthFacts> = {}, over: Partial<MacroFacts> = {}, path: MacroPath = 'floor') => {
   const F = factsOf(plan(g), path, 5, over);
@@ -94,11 +94,11 @@ describe('⭐ STATUS — the month\'s name, then Micro\'s own sentence', () => {
     const within = { ...over, ltv: 0.4, over: false, level: 'safe' as const };
     const withCard = (c: Partial<MonthCard>, t: number) => scene(t, {}, { today: { ...TODAY_CARD, ...c } }).s;
     const now = withCard({ cbAtSupport: over }, 0);
-    expect(macroAtSupport(now, false)).toEqual({ text: "If BTC were at support ($60,000): 50.0% LTV — over the plan's 45% limit", over: true });
+    expect(macroAtSupport(now, false)).toEqual({ text: "If BTC were at support ($60,000): 50.0% LTV — over the plan's 45% limit", over: true, halt: null });
     expect(macroAtSupport(now, true), 'AT SUPPORT today, the move\'s clause')
-      .toEqual({ text: "If BTC were at support ($60,000): 50.0% LTV — over the plan's 45% limit; this month's move brings it within", over: true });
+      .toEqual({ text: "If BTC were at support ($60,000): 50.0% LTV — over the plan's 45% limit; this month's move brings it within", over: true, halt: null });
     expect(macroAtSupport(withCard({ cbAtSupport: within }, 0), true), 'AT SUPPORT within: said, and no move to speak of')
-      .toEqual({ text: "If BTC were at support ($60,000): 40.0% LTV — within the plan's 45% limit", over: false });
+      .toEqual({ text: "If BTC were at support ($60,000): 40.0% LTV — within the plan's 45% limit", over: false, halt: null });
     expect(macroAtSupport(withCard({ cbAtSupport: null }, 0), true), 'AT SUPPORT no reading, no line').toBeNull();
     // a travelled month: the row's own reading, never this month's move — and a line every month there is a Coinbase loan
     let sides = 0;
@@ -115,6 +115,14 @@ describe('⭐ STATUS — the month\'s name, then Micro\'s own sentence', () => {
     expect(sides, 'AT SUPPORT non-vacuous: a month over the limit and a month within it').toBe(3);
     // after a sale there is nothing to read
     expect(macroAtSupport({ ...now, soldMonth: 4 }, true)).toBeNull();
+    // at a halt the plan's state is the line; "within … if BTC were at support" gives way to it, "over" never does
+    // mutation: the comforting half kept beside a price under support; the warning dropped with it → red
+    const halt = { state: 'paused' as const, rearm: 6, backSoFar: null, decides: null };
+    const said = 'Today the plan is paused below support: no new debt.';
+    expect(macroAtSupport({ ...withCard({ cbAtSupport: within }, 0), halt }, false)).toEqual({ text: said, over: false, halt: 'paused' });
+    expect(macroAtSupport({ ...withCard({ cbAtSupport: null }, 0), halt }, false)).toEqual({ text: said, over: false, halt: 'paused' });
+    expect(macroAtSupport({ ...now, halt }, false)).toEqual({ text: `If BTC were at support ($60,000): 50.0% LTV — over the plan's 45% limit. ${said}`, over: true, halt: 'paused' });
+    expect(macroAtSupport({ ...now, halt: { ...halt, state: 'broken' }, soldMonth: 4 }, true), 'AT SUPPORT after a sale, neither').toBeNull();
   });
 });
 
@@ -133,6 +141,12 @@ describe('⭐ BOARD — the lamps\' words', () => {
     expect(outsideWords(fair).read, 'OUTSIDE WORDS on the Fair path').toBe(`${fair.outsideFig.multiple!.toFixed(1)}× support`);
     const under = { ...onLine, outsideFig: { ...onLine.outsideFig, multiple: 0.8, zone: 'paused' as const } };
     expect(outsideWords(under)).toEqual({ read: '20% under support', full: 'the price is 20% under support (Paused — below support)' });
+    // today at a halt: the same words, off today's own price — the day's move only when that is the worse of the two
+    const halt = { state: 'paused' as const, rearm: 6, backSoFar: null, decides: null };
+    const low = { price: 45_000, cbDebt: 12_000 };
+    const pct = Math.round((1 - 45_000 / scene(0, low).F.macro.run.supportPath[0]) * 100);
+    expect(outsideWords(scene(0, low, { halt, dayChangePct: 0.5 }).s)).toEqual({ read: `${pct}% under support`, full: `the price is ${pct}% under support (Paused — below support)` });
+    expect(outsideWords(scene(0, low, { halt, dayChangePct: -14 }).s).read).toBe('−14.0% today');
   });
 
   it('⭐ ENGINE WORDS — the loan level and the Dashboard\'s word for it; Strike named beside it', () => {
@@ -405,6 +419,13 @@ describe('⭐ PLAYER — the player\'s words', () => {
     expect(MACRO_OPENS_SPEED).toBe(8);
     expect([5, 10, 20].map(yearsText)).toEqual(['5 yr', '10 yr', '20 yr']);
     expect(MACRO_NOTE).toMatch(/a model, not a forecast/);
+    expect(MACRO_BACKS.map((b) => BACK_ON_TEXT[b])).toEqual(['1 month', '2 years', 'Never']);
+    // a step next month the run rests on is said, either way; a small one isn't. Mutation: the note silent on +51% → red
+    const F = (price: number, back: MacroBack) => macroNote(macroRunOf(plan({ price }), 'floor', 5, back).run);
+    const S1 = macroRunOf(plan(), 'floor', 5, 'month').run.pricePath[1];
+    expect(F(S1 / 1.51, 'month')).toBe(`This path has bitcoin 51% higher next month. ${MACRO_NOTE}`);
+    expect(F(S1 / 0.6, 'month')).toBe(`This path has bitcoin 40% lower next month. ${MACRO_NOTE}`);
+    expect([F(S1 / 1.51, 'two'), F(S1 / 1.04, 'month'), F(S1 / 1.51, 'never')], 'PLAYER no step to speak of').toEqual([MACRO_NOTE, MACRO_NOTE, MACRO_NOTE]);
     expect(MACRO_NOTE, 'PLAYER never a promise').not.toMatch(/\b(safe|guaranteed|will|should|recommend|best)\b/i);
   });
 });

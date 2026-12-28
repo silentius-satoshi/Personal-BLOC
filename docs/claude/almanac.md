@@ -2458,6 +2458,51 @@ it, "Month 3 of 12" (`monthOf`, v1.1 D9 — not the calendar's, which a plan sta
 piston's drag tries a price). What follows is step 1's record as built.
 
 
+**Under support (2026-12-23; spec `pbloc-spec-engine-truth-v1`, part 1)** — found with BTC a third under support (it has
+closed under it every day since 2026-11-16). Three things the Engine said were wrong there, on Micro and Macro alike:
+- **The plan's halt is said** (`planHaltOf` in `engineScene.ts`, `planHaltText` in `engineView.ts`; a line under the
+  status, `data-engine-halt`, amber while paused, red once broken). It is the breaker's state, else the
+  zone at today's price, from THIS MONTH's run, so it stays put while a price is tried (a broken model is said broken past
+  Coinbase's liquidation price and at the goal too, where THE MOVE's own state is another — v1.3): "Today the plan is paused below
+  support: no new debt." One month-end short of the break it names the one that decides, and the close it counts under
+  (`breakerNext` in `supportPolicyInputs.ts`: this month's last day, `HARD_BREAKER_DEPTH` under that day's support; null —
+  nothing said — when the fold doesn't reach last month's end): "If December closes under $62,533 too, that lasts until 6
+  month-ends in a row back at support." Broken, it counts them: "…(2 so far)". ⚠ Being paused already borrows nothing new;
+  what a break adds is that it lasts, and that spare income repays the loans instead of buying coins.
+- **The red line's sentence is the red line's** (`redLineMove`, `redLineText`). The month panel read its direction off the
+  two loans' total (v2's words), which is false whenever the payments go to Strike, coins are pledged or a refinance moves
+  debt: the line is Coinbase's alone. It is read off the plan's own next month now — `cbSeizurePrice` on that row against
+  today's debt and coins, the same expression both times — with what moves it (debt moved in, only when it did more than
+  the month's interest — v1.3): "More flows out than drips in, so the loans
+  shrink this month. The payments go to Strike, so interest still lifts the red line $134 by next month."
+- **Macro starts where BTC is** — § Engine · Macro, "How soon the price gets there".
+
+**The look, the live feed and the speed (2026-12-23; the same spec, part 2)** — every moving part carries one true fact:
+- **One tube, one scale** (`tubeFrame`, `frameWith` in `engineScene.ts`). The tube hangs on the LOAN — a fifth under the
+  liquidation price, up to the price that leaves the first of 65, 80, 90, 95 or 98% of buffer with room for the price — and
+  is held, the very object, from scene to scene and visit to visit (`EngineFace`'s `heldFrame`, `lastFrame`: in memory)
+  until the price or the red line runs out of room. So a price moves the piston alone, the loan the red line alone, and
+  one height is one buffer. It replaced the prototypes' rule (`priceScale`: re-fitted to the price at every tick), in
+  which a 35% fall dropped the piston 26 px and lifted the red line 52, though its dollars had not moved. A dragged price
+  stays where the finger leaves it; only a price past the tube's ends (the +10%) stretches it, until it is let go.
+- **The rail** beside the tube (`rail`, drawn in `drawTags`): green, amber and red down to the red line, turning at the
+  prices where the Dashboard's own bar would turn (`cbBarLevel`'s two lines, as prices).
+- **A live price** lifts the piston when it rose and drops it when it fell, further the bigger the move (`pushOf`: 0.8 to
+  7 px, a third of a second; the first one heard, no move yet, neither) — the prototypes dipped 2.4 px whichever way it
+  went. **The motor** turns as fast as the tape's half hour was rough (`roughOf`: high over low; `motorSpeed`: 0.9 to 7
+  radians a second, full at 1.5%), nudged by each price; its speed used to be how often prices came. Its card says so
+  (`roughText`).
+- **After the phone sleeps** the tape runs through the minutes it missed: a tape that heard nothing for 90 s starts over
+  from the minute closes (`TAPE_GAP_MS` in `hearTick`, one rule for both tapes — it was the LIVE strip's alone, BL65).
+- **On a phone the picture comes first** (≤ 720 px, `.micro`): the bar's own "₿ Engine" goes (the header's tab says it),
+  the buffer is the one big number with its level beside it, and the status's two sentences are read under the picture
+  (`data-engine-under`; on a computer they stay over it). The headline keeps one height whatever it says, so the picture
+  never moves under a finger that drags past the liquidation price (it dropped 22 px).
+- **Pace and sharpness** (`canvasPace.ts`, both canvases): three pixels a point, as the phone's own words (2.5 until now);
+  every frame the screen gives while something travels (`travelling`, `macroTravelling`), thirty a second otherwise; and a
+  device that can't hold that — fifteen more frames late, over 42 ms, than on time — is drawn at two pixels a point until
+  the picture is opened again.
+
 The owner's two loans as an engine, right now (`src/components/Engine/`; spec `pbloc-spec-engine-micro-v1`). The first
 of the Engine's steps that draw (BL61: 0 the Clocks' leg, 1 Micro, 2 Macro, 3 the family's streams, 4 the desk's
 machine). The picture is the owner's prototypes' engine — `personal-bloc-engine-prototype-v2.html`'s Micro view, which
@@ -2474,7 +2519,8 @@ they carry the family's figures. Every figure in it is the app's own — none of
   (`selectSafetyViewInputs` and today's support, keyed on the day); THIS MONTH's run (`usePlanMonth`) and its month 1,
   `rows[1] ?? last` — Daily's `pr1`; the Cycle Clock's leg (`cycleLegAt`, `cycleLegView`), re-read once a minute; the
   market's last hour (`useBtcHistory('1H')`) and the live price each second (`useLivePrice({ perSecond: true })`:
-  while the Engine is open, the app's one feed carries Coinbase's per-second channel — BL64).
+  while the Engine is open, the app's one feed carries Coinbase's per-second channel — BL64); and the plan's halt
+  (`planHaltOf` on that run's move, its breaker seed and `breakerNext`).
 - **The price bar** (BL67, `EnginePlate.tsx` — the owner's ask of 2026-11-25: the prototypes' nameplate in place of the
   framing sentence, "Your two loans as an engine…", which is gone). Under the face's title: "Bitcoin" and the feed's
   state in a pill — Live (green, its dot beating), Last seen (stale, past 5 minutes), Your price (manual), Not live (no
@@ -2501,9 +2547,8 @@ they carry the family's figures. Every figure in it is the app's own — none of
   `cbBarLevel`'s (your trigger, the liquidation level × `CB_ACT_LTV_FACTOR`, the liquidation level). The flywheel is the
   Cycle Clock's leg (a peak at the top, a floor at the bottom, each leg half a turn). It also gives the prototypes'
   geometry as pure functions the drawing calls each frame — `engineLayout`, `bayOf` (each tube as wide as its coins, the
-  two filling the bay), `wheelOf`, `motorOf`, `priceScale` (their live rule: 12% over the price; under it, a fifth below a
-  liquidation line within reach, else 16% below the price; never under 0.5 in logs), `tagHeights`, `regionAt` (the last
-  drawn region wins; a fingertip finds a small one within 44 px).
+  two filling the bay), `wheelOf`, `motorOf`, `tagHeights`, `regionAt` (the last
+  drawn region wins; a fingertip finds a small one within 44 px) — and the tube's own scale, which is not theirs (above).
 - **The month's two pipes** (`engineFlows`): in — Coinbase's interest a month at today's balance (`cbMetrics`'s
   `cbMonthlyInterest`, the CB Loan tab's "Monthly interest", ONE expression since BL61), Strike's interest this month,
   the bills' draw and Coinbase's fee on a refinance (`refinancedFeeUsd`, THIS MONTH's "fee $…"); out — what spare income
@@ -2544,12 +2589,13 @@ they carry the family's figures. Every figure in it is the app's own — none of
   finger reading the tape or a new width closes it. It is the face's last child: a sticky sheet, never `position:
   fixed` (ui.md: EdgeBackGesture's page moves with a transform, which traps a fixed child); the page's scroller is
   `<body>` (`utils/pageTop`), so the move goes through the nearest box that scrolls.
-- **The drawing** (`engineDraw.ts`) is the prototypes', ported function by function, with their motion and rates: the
+- **The drawing** (`engineDraw.ts`) began as the prototypes', ported function by function, and keeps their motion and rates (how
+  each part looks is `machineArt.ts`'s since 2026-12-23: the next bullet): the
   glass tubes and their charge of particles (one for each slice of debt worth today's price × 3 ÷ 260), embers and
-  sparks, the red plate, the pistons and beam, the flywheel (kept as a cached layer), the worm gear and the price motor
-  (it turns while the price is live and kicks with each new one), the gauge and its pipe, the live tape (the last half
+  sparks, the red plate, the pistons, the flywheel, the worm gear and the price motor
+  (it turns while the price is live, as fast as the last half hour was rough, and kicks with each new one), the gauge and its pipe, the live tape (the last half
   hour: the minute closes, then the live prices the canvas has heard) and its wire (a spark runs down it with each new
-  price), the pipes with flanges, the tags and rings. It computes no figure of the loans or the month — only the tape's
+  price), the month's two pipes, the tags and rings. It computes no figure of the loans or the month — only the tape's
   own readouts (its levels, the readout, a tick's move, the clock), the liquidation price's shift in its tag when the
   loans move, and motion — and every dollar it prints goes through `engineView` (v1.4). Since BL65 the tape itself — its
   line, pen, levels, times, readout and sparks — is drawn by `tapeDraw.ts`, the ONE drawing the Dashboard chart's LIVE
@@ -2567,15 +2613,35 @@ they carry the family's figures. Every figure in it is the app's own — none of
   red-line probe; the bay on
   the owner's own coins, not the family's floor. Two prototype flaws are not ported: under reduced motion the charge is
   placed at once, spread out; "↺ back to live" keeps inside a phone's edge.
+- **How the machine looks** (`machineArt.ts`, 2026-12-23 — the owner's ask that "the engine itself look better"; the prototypes'
+  paint until then). One room, one light, from the upper left: each metal is a whole material in the paint file (`LIT`), laid
+  across a straight part or round a turned face, so every part is lit alike. And a machine that could stand: a head and a bed
+  with tie rods between them hold the tubes; each piston slides inside its glass on a rod of three tubes that draws out as far
+  as the piston has gone; the flywheel's connecting rod and the motor's pump stand on the head. The prototypes' beam across the
+  two tubes, their long rods over the glass and their lid-like pistons, 4 px wider than the tubes, are gone. The gauge's pipe
+  runs to the head behind the flywheel; the month's two pipes leave the bed by its ends and pass outside the names under the
+  tubes at every width (NAMES CLEAR), so the names need no backing; what flows shows through a slot in the steel.
+  A part is told its place, its size and the colours that mean something — a venue's, a level's — and nothing else: it knows no
+  loan, no price and no word (LAYERS), so a change of look can't change what the Engine says. What stands still is painted once
+  into a layer of its own, in a box no bigger than itself, and kept until the width, the sharpness or the coins change
+  (`cachedLayer`; `movedLayer` for a piston or a rod's eye, one picture moved): at rest a frame paints no part again (DRAWN
+  ONCE), so what a part costs to draw is paid once — and let go with the canvas as it closes (`letGo`, LET GO: WebKit caps what
+  all of a page's canvases hold together). The charge's soft light, the dearest thing in a frame, is painted beside the tubes
+  alone, never behind them (`drawRoomLight`). A browser
+  without a gradient that goes round gets the turned faces lit straight across (OLD BROWSER). The heights are the scene's, as
+  before: the piston's foot at the price, the red line at the liquidation price (ONE HEIGHT). No figure, word or tap area
+  changed with it, and the tubes, the flywheel, the motor, the gauge and the tags stand where they stood; the rail is 3.5 px
+  further right, clear of a tie rod.
 - **Colour** — the theme and venue tokens, read from CSS (`EngineCanvas`'s `readTones`: Coinbase and Strike through
-  `--venue-coinbase`, `--venue-strike`); the machine's own paint (steel, glass, plates, sparks, two grey label tones) in
+  `--venue-coinbase`, `--venue-strike`); the machine's own paint (its metals, glass, sparks, two grey label tones) in
   `enginePalette.ts`, the one Engine file that writes a colour, repeating no token. The type is the prototypes' system
   sans (SF Pro on an iPhone).
 - **The canvas** (`EngineCanvas.tsx`): its frame loop runs only while the page is visible, the canvas is on screen (its
   IntersectionObserver stops the loop itself — v1.4 — by its newest entry, `lib/onScreen.ts`: "on, then off" in one
   callback is off, BL65 v1.1) and motion is allowed; under reduced motion, one still frame a
-  scene. The drag lives on a handle over the piston
-  (`touch-action: none`) — it holds where it was taken and the scale holds still under it; the rest of the picture
+  scene. How often and how sharply it draws is `canvasPace.ts`'s (above). The drag lives on a handle over the piston
+  (`touch-action: none`) — it holds where it was taken, the scale holds still under it, and the piston stays where it is
+  let go; the rest of the picture
   scrolls the page (`pan-y`). A tap opens a part's card, a tap on an open part closes it and a tap on no part closes any
   (BL66); a press that moved is no tap; a cancelled touch opens nothing (v1.4). It stands on `--bg-card`,
   the prototypes' card colour, 9 px from a phone's edge as theirs. The app's first canvas (every chart before it is
@@ -2600,12 +2666,15 @@ they carry the family's figures. Every figure in it is the app's own — none of
   `usePlanMonth` writes THIS MONTH's breaker cache (device-local, public prices — as on THIS MONTH and Daily); since BL67
   the Engine is no face, so the hub's closure no longer reaches that write (`viewerAlmanacWiring.test.ts` WRITES: three
   writes no viewer reaches), and no viewer reaches the Engine page.
-- **Pins:** `engineScene.test.ts` (DASHBOARD, LIVE, TRIED, SELLS, NO LOAN, MONTH, MOVES BETWEEN, SHARES, PROTOTYPE, SCALE,
-  BAY, WIDTH, CYCLE, TAPE, CHARGE, TAGS, REGIONS, PLACE), `engineView.test.ts` (WORDS, STATUS, MONTH, FIT, FIT LOOP,
+- **Pins:** `engineScene.test.ts` (DASHBOARD, LIVE, TRIED, SELLS, NO LOAN, MONTH, MOVES BETWEEN, SHARES, PROTOTYPE, FRAME,
+  STAYS, RAIL, ROUGH, BAY, WIDTH, CYCLE, TAPE, CHARGE, TAGS, REGIONS, PLACE, RED LINE ×2, HALT), `canvasPace.test.ts` (DUE,
+  SHARP, BEHIND), `engineView.test.ts` (WORDS, STATUS, MONTH, RED LINE WORDS, HALT WORDS, LIVE WORDS, FIT, FIT LOOP,
   FORMATS, CANVAS WORDS, TAPE WORDS, READOUT WORDS, PLATE WORDS, PLATE LINE, CARDS, PRICE, MONTH CARD, CYCLE CARD),
-  `engineDraw.test.ts` (GAUGE, FINITE, READOUT), `engineWiring.test.ts` (ONE SOURCE, WRITES NOTHING, FRAMES, HAND, READ,
-  POP, STAGE, PLATE, WHOLE, PHONE PARTS, TOKENS, THEME, LAYERS, PAGE), `src/lib/__tests__/priceMove.test.ts` (MOVE, RANGE,
-  ONE MOVE), `e2e/engine.spec.ts` (LIVE FEED, OPENS, TRIED, DRAG, PARTS, MOTION, PLATE, POP PHONE, POP COMPUTER, READ),
+  `engineDraw.test.ts` (GAUGE, FINITE, FOOT, READOUT, PUSH, TURN, SLEPT, RAIL DRAWN, TRAVELLING, DRAWN ONCE, LET GO, ONE HEIGHT,
+  NAMES CLEAR, OLD BROWSER), `engineWiring.test.ts` (ONE
+  SOURCE, WRITES NOTHING, FRAMES, PACE, LET GO, HELD, FIRST SCREEN, HAND, READ, POP, STAGE, PLATE, WHOLE, PHONE PARTS, TOKENS, THEME, LAYERS, PAGE), `src/lib/__tests__/priceMove.test.ts` (MOVE, RANGE,
+  ONE MOVE), `e2e/engine.spec.ts` (LIVE FEED, OPENS, TRIED, DRAG, STILL, FIRST SCREEN, PARTS, MOTION, PLATE, POP PHONE, POP
+  COMPUTER, READ),
   `e2e/v2Look.spec.ts` (ENGINE PAGE, FIT at noon and at 10:58:58 PM, THEME, MONTH, STATUS WHOLE).
 
 ### Engine · Macro (BL61 step 2, BL69 — the whole machine, today to the plan's end; the owner's only; NO store change)
@@ -2620,8 +2689,8 @@ cards) are later steps: not here.
 - **The switch** (`EngineFace.tsx`, `macroView.ts`'s `engineViews`). Under the price bar, v2's two buttons: "Micro — Up
   close · right now" and "Macro — Zoomed out · to 2031" (the run's last year). The Engine opens on Micro
   (`ENGINE_OPENS_ON`). The view, and Macro's horizon, are module variables in `EngineFace.tsx` (`lastView`, `lastYears`);
-  Macro's path and speed are `EngineMacro.tsx`'s (`lastPath`, `lastSpeed`): kept for the session, never stored — a reload
-  opens on Micro, Support, five years, 2×. Going to Macro lets go of Micro's tried price and open card (`setView`):
+  Macro's path, return and speed are `EngineMacro.tsx`'s (`lastPath`, `lastBack`, `lastSpeed`): kept for the session, never
+  stored — a reload opens on Micro, Support, the return today's price asks for, five years, 2×. Going to Macro lets go of Micro's tried price and open card (`setView`):
   Macro is the plan from today's real price. Micro's try row and parts' buttons are Micro's (`view === 'micro'`). The
   canvas's box is measured again in each view (the width effect's `[view]`). The switch's row sits over the status on
   every screen, so on an 800 px-high computer Micro's pipes are under the fold (`e2e/engine.spec.ts` POP COMPUTER brings
@@ -2630,14 +2699,26 @@ cards) are later steps: not here.
   `planPathRun(facts, pricePath)` in `Almanac/planRun.ts`: the support path (built to the path's length), the policy,
   Strike's hold, THE MOVE, the seed rule, the engine's inputs, the engine — `planMonthRun` is it on its flat year, one
   body (the run now carries its `facts`). Macro hands it THIS MONTH's own facts, the very object
-  (`usePlanMonth().run.facts`), and a path built here from the Decision face's own builders at its opening state:
-  Support or Fair (`plConvergencePath`, "on the line" — `PL_ON_THE_LINE`) or the 4-yr cycle (`cycleConvergencePath`,
-  unshifted), five, ten or twenty years (`MACRO_YEARS`; capped at the faces' 240 months). `macroCalendar` turns the
+  (`usePlanMonth().run.facts`), and a path built here from the Decision face's own builders:
+  Support or Fair (`plConvergencePath`) or the 4-yr cycle (`cycleConvergencePath`,
+  unshifted), reached in the dial's window (below; at 1 month, "on the line" — `PL_ON_THE_LINE` — it is that face's opening
+  state), five, ten or twenty years (`MACRO_YEARS`; capped at the faces' 240 months). `macroCalendar` turns the
   beliefs the scene needs into plain values: each month's instant (m calendar months from today), the Cycle Clock's leg
-  at it, and the cadence's turns inside the run. So Macro's month N is the Decision face's month N on the same path
-  (`macroRun.test.ts` SAME RUN builds the face's sequence a second time and compares every row; DEFAULTS reads the face's
-  own defaults off its source; `e2e/engineMacro.spec.ts` SAME PLAN compares the two screens). No file in
+  at it, and the cadence's turns inside the run. So Macro's month N is the Decision face's month N on the same path at the
+  same window (`macroRun.test.ts` SAME RUN builds the face's sequence a second time and compares every row; DEFAULTS reads the
+  face's own defaults off its source; `e2e/engineMacro.spec.ts` SAME PLAN compares the two screens, BTC over support). No file in
   `src/components/Engine/` calls the engine or the placement.
+- **How soon the price gets there** (`MacroBack`, `macroBackOpensOn`; the dial "Gets there in — 1 month · 2 years ·
+  Never", under "Price path"; 2026-12-23). Every path starts at today's price and joins its line at the end of a window
+  — the faces' `convergeMonths`. Macro ran it at one month always — the faces' own default, from September, when BTC
+  stood over support and it was a careful step down. With BTC a third under it, it was a 51% rise next month, never
+  said, and 60 months of "buy" while Micro's own month borrowed nothing. So a step UP is never assumed: under the path's
+  line Macro opens on two years; on it or over it, on one month, as before. "Never" keeps today's distance from the
+  line, in proportion — the same formula with no end to its window (`Infinity`), no path of its own. The dial follows
+  the price until the owner presses it (`picked`, null until then); a press holds for the session. Two years is a
+  setting, not a measurement: there is no spell under this line since 2010 to measure a return from. Whenever the run's
+  first month is a step of 5% or more, the note under the dials says so — "This path has bitcoin 51% higher next month."
+  (`macroNote`), whichever way.
 - **Month 0 is today, as it stands.** Its status is Micro's own card (`facts.today`, `scene.card` at the price Micro
   draws) under "Today: ", with the Dashboard's at-support line and — when THIS MONTH's move brings Coinbase within —
   Micro's clause. Every month-0 figure on the picture is that position's: the liquidation price in the chart's key
@@ -2688,9 +2769,10 @@ cards) are later steps: not here.
   and the verdict; `macroScene` is that plus the picture, and with the run's figures handed in (`macroPlanFig`) a
   month costs the same whatever the run's length). The hook lays out only what it has not measured in this layout
   (`seen`): while the feed is live the Engine's facts are new every second (`useLivePrice({ perSecond: true })`), but a
-  second's price changes today's words alone — one text, not the run's (a twenty-year run is some 360 layouts: about 30
-  ms in the reviewer's workspace, and five to fifteen times that on a processor slowed four to six times — every second,
-  had nothing been remembered). The layout is the twin's width AND the headline's size: the headline follows the window
+  second's price changes today's words alone. And it remembers a text by its SHAPE, its digits all one (`shapeOf`,
+  2026-12-23: the page's digits are one width, `tabular-nums`, so "41.86%" and "41.91%" wrap alike): a second's price lays
+  out nothing at all, and a twenty-year run is laid out once for each of its few dozen shapes, not for each of its 241
+  months (a tap on "20 yr": 114 ms of layout to 24 on a processor slowed four times). The layout is the twin's width AND the headline's size: the headline follows the window
   (`clamp(19px, 2.3vw, 26px)`) where, on a computer, the column's width does not — so the hook listens for the window's
   resize as well as the twin's (`layoutOf`, `check`), and a new layout forgets what was measured (the first v1.1 kept
   the heights of a 19 px headline in a window widened to 26 px: the picture moved 6 px; e2e COMPUTER). So the whole run
@@ -2700,8 +2782,9 @@ cards) are later steps: not here.
   loan level") take two lines in the bar's first cell — v1.0's bar grew 11 px on the press (its BOARD test looked at
   390 px). It is that tall from the start now, on a run that has such a reading, and 52 px elsewhere.
 - **The alignment board** — the prototype's one bar (52 px; `EngineFace.module.css` `.lamps`): the verdict's cell with
-  the gyro, then three lamp buttons, each a mark as well as a colour. Outside (`outsideWords`): today, the day's move —
-  the price bar's own expression (`useDayChangePct`: the Dashboard chart's 1D line, the live price its last point,
+  the gyro, then three lamp buttons, each a mark as well as a colour. Outside (`outsideWords`): today, the
+  worse of the plan's halt (paused a little out, broken out, in the zone's words — 2026-12-23; until then today graded the
+  day's move alone, green with BTC a third under support) and the day's move — the price bar's own expression (`useDayChangePct`: the Dashboard chart's 1D line, the live price its last point,
   `lineChangePct`) — calm under 5%, rough from 10% (`OUTSIDE_CALM_PCT`, `OUTSIDE_ROUGH_PCT`), nothing to read for a typed
   or absent price; a travelled month, the plan's own zone (below support a little out, the breaker out) and the price
   against support. Engine (`engineWords`): the Dashboard's levels for the two loans that month, the worse of them; coins
@@ -2745,8 +2828,13 @@ cards) are later steps: not here.
   (`limitText`, exported from `safetyView.ts` for this), "Both limits 45%" where the plan sets them alike. The cycle in
   the Clocks' words (rising · descending, peak · floor). Dollars whole, or the prototypes' short form on the canvas
   (`usdK`); loan levels by `fmtLtvPct`.
-- **The drawing** (`macroDraw.ts`) — the prototype's Macro, part by part, on the machine's own flywheel (`rotorBody`),
-  pipes (`pipe3d`) and paint (`enginePalette.ts`, which gains the valves', the tanks', the steam's and the grip's): the
+- **The drawing** (`macroDraw.ts`) — the prototype's Macro, part by part, on the machine's own parts (`machineArt.ts`: the
+  flywheel `rotorBody`, the pipes `pipe3d`, the valves, the tanks' cast rims, the steam) and paint (`enginePalette.ts`). Its pipes
+  are one trunk from the loans to the far tank with a branch to the near one (2026-12-23; each tank's pipe was drawn whole until
+  then, and the second's steel hid what flowed in the first), each tank's colour turn about where the two share it (BOTH FLOW);
+  the steel, the valves' bodies and the tanks' rims are painted once (DRAWN ONCE), and the flywheel once it rests — while it turns,
+  a new picture every frame, it is drawn straight on the canvas: painted aside and laid on, a frame of Play took more than twice
+  as long. The
   path faint to the run's end and bright to the playhead, as the loans are; the playhead with its grip; a light along
   the plan once when the view opens; valves that turn, pipes that glow while they flow, tanks that fill, bubbles, a
   shut valve's steam. It computes no figure and prints no dollar. The tanks' words fit their tank — their type shrinks
@@ -2757,7 +2845,7 @@ cards) are later steps: not here.
   parts at one size. A turn's year is not printed over the chart's corner key — the turn keeps its mark (v1.1: at 320
   px on the cycle "2037" lay on "Coinbase sells below …").
 - **The canvas and the hand** (`MacroCanvas.tsx`). The frame loop runs only while the page is visible, the canvas is on
-  screen and motion is allowed; under reduced motion each month is one still frame. A drag along the chart travels —
+  screen and motion is allowed, at `canvasPace.ts`'s pace as Micro's; under reduced motion each month is one still frame. A drag along the chart travels —
   for a finger only once it goes clearly sideways (more than 8 px, and more than 1.2 times as far across as down), so
   an up-and-down stroke still scrolls the page (`touch-action: pan-y`); a tap on the chart goes to that month; a mouse
   drags it. A finger's tap that wobbles a few pixels is still a tap, and the chart's press keeps its pointer to the end, so
@@ -2767,7 +2855,9 @@ cards) are later steps: not here.
   right-button drag travelled; a lost capture left the press behind; v1.5: `onCancel` marks the press `cancelled` and
   `onClick` returns on it for any pointer — a finger's lost capture still tapped, its click coming after the loss). A turn of the flywheel carries the plan with it — the wheel has a handle of its own (`touch-action: none`,
   as the piston's on Micro), so the page never scrolls under it. Off the chart and the wheel a tap does nothing.
-- **The player** (`EngineMacro.tsx`): Play ("Play the plan to 2031"), the month slider, the date ("Jan 2028 · $97.0K"),
+- **The player** (`EngineMacro.tsx`; on a phone its first row — Play, the slider, the date: `.playerMain` — rests on the
+  screen's bottom while its place is below it, sticky, never fixed: it was one and a half screens down; Back to today and the speeds
+  keep theirs, `.playerMore`): Play ("Play the plan to 2031"), the month slider, the date ("Jan 2028 · $97.0K"),
   Back to today, three speeds — 4, 8 and 16 months a second as 1×, 2×, 4×, opening on the prototype's 2×. Play stops
   where the plan does — at its last month, or at the first month that says Coinbase sold coins (`macroPlayEnd` in
   `macroScene.ts`: the sale's own month — but month 1 for a run that sells in its opening month, a loan already past
@@ -2779,21 +2869,24 @@ cards) are later steps: not here.
   month's, so a new price's run keeps "again" (v1.4: keyed on the run object, a tick dropped it); and Play ends AT the stop — a
   new price can pull the stop behind the playhead (Coinbase's sale moved earlier), and the month goes back to it (v1.5:
   v1.4 stopped where it stood, months past the stop, under "again"); it pauses when the page is hidden; a hand on the slider, the chart or the wheel takes the plan from it. Until
-  it has played or travelled once, Play beckons (never under reduced motion). Under the player, the dials: the path and
-  the horizon; and the note, "Your saved plan, run on this path: a model, not a forecast. Nothing here is saved."
+  it has played or travelled once, Play beckons (never under reduced motion). Under the player, the dials: the path, how
+  soon the price gets there and the horizon; and the note, "Your saved plan, run on this path: a model, not a forecast.
+  Nothing here is saved." — and the path's first step, when it is one of 5% or more (`macroNote`).
 - **Writes nothing, stores nothing.** No store function and no storage in Macro's files (`macroWiring.test.ts` READS
   ONLY; `engineWiring.test.ts` WRITES NOTHING covers the folder). It reads the price bar's 1D history through a second
   reader of the shared cache (`useBtcHistory('1D')`), as the Dashboard's chart and strip each read their own.
-- **Pins:** `macroRun.test.ts` (ONE SEQUENCE, SAME RUN, MONTH 0, PATHS, HORIZON, DEFAULTS, CALENDAR), `macroScene.test.ts`
+- **Pins:** `macroRun.test.ts` (ONE SEQUENCE, SAME RUN, MONTH 0, PATHS, BACK, OPENS, ONE STORY, HORIZON, DEFAULTS,
+  CALENDAR), `macroScene.test.ts`
   (LAYOUT, GEOMETRY, SERIES, ROW VIEW, TODAY, LOANS, TANKS, GYRO, OUTSIDE, ENGINE, PLAN, VERDICT, PLAY END, MONTH PART,
-  MONTH, WHEEL, REGIONS, STRIKE SOLD, EVERY COIN, STRIKE LAMP, STRIKE SWEEP), `macroView.test.ts` (SWITCH, ONE MONTH, SOLD,
+  MONTH, WHEEL, REGIONS, STRIKE SOLD, EVERY COIN, STRIKE LAMP, STRIKE SWEEP, HALT), `macroView.test.ts` (SWITCH, ONE MONTH, SOLD,
   AT SUPPORT, OUTSIDE WORDS, ENGINE WORDS, PLAN WORDS, BOARD WORDS, BOARD CELL, STEADY LIST, STEADY TEXT, LABELS, TANK
   WORDS, COLD MOVE, ARIA, PLAYER, STRIKE WORDS ×2, STRIKE MONTH, STRIKE SAYS), `macroDraw.test.ts` (FINITE,
-  WORDS, NARROW, FIT ×2, READABLE, KEY CLEAR, STILL, PLAYHEAD, NEAR — the frame drawn on a canvas that notes each call),
+  WORDS, NARROW, FIT ×2, READABLE, KEY CLEAR, STILL, BOTH FLOW, DRAWN ONCE, PLAYHEAD, TRAVELLING, NEAR — the frame drawn on a
+  canvas that notes each call),
   `macroWiring.test.ts` (ONE RUN, CROSSING, LAYERS, READS ONLY, SWITCH, DAY, BAR, FIT, STILL, HAND, STEADY),
   `engineWiring.test.ts` (WRITES NOTHING, WHOLE, TOKENS — the folder's), `e2e/engineMacro.spec.ts` (SWITCH, TODAY ×2,
   BOARD, TRAVEL with STEADY, PLAY, HAND, PATHS, SAME PLAN, STILL, MOVING, OFF SCREEN, NARROW, EVERY MONTH, COMPUTER,
-  SELLING TODAY, STRIKE SELLS, EVERY COIN, NO COINBASE LOAN, LIVE TICK); `supportPolicyView.test.ts`'s v1.4 case (the
+  SELLING TODAY, STRIKE SELLS, EVERY COIN, NO COINBASE LOAN, LIVE TICK, UNDER SUPPORT); `supportPolicyView.test.ts`'s v1.4 case (the
   faces' every-coin sentence).
 
 ### FIRE face (THIRTEENTH Almanac face, batch 1 build 4; one device-local key, NO bump)

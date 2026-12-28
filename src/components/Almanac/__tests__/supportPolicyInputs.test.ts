@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  buildSupportPath, supportPolicyFor, supportAtDates, breakerFromHistory, holdMonthsFrom,
+  buildSupportPath, supportPolicyFor, supportAtDates, breakerFromHistory, breakerNext, holdMonthsFrom,
 } from '../supportPolicyInputs';
 import {
   effectivePolicySettings, DEFAULT_SUPPORT_POLICY_SETTINGS, DEFAULT_BREAKER_REARM_MONTHS,
@@ -270,5 +270,43 @@ describe('⭐ I26 — holdMonthsFrom', () => {
   it('a hold ending exactly ON a month start pushes to the NEXT month (strictly past)', () => {
     const iso = addMonths(SP_START, 3).toISOString().slice(0, 10);
     expect(holdMonthsFrom(iso, SP_START)).toBe(4);
+  });
+});
+
+describe('breakerNext — the month-end the fold reads next', () => {
+  const DAY_MS = 86_400_000;
+  /** Month-end closes at a share of support, the last day of each month from `from`, then the fold as of a day after. */
+  const closes = (from: [number, number], shares: number[]) => shares.map((k, i) => {
+    const t = Date.UTC(from[0], from[1] + i + 1, 1) - DAY_MS;
+    return { timestamp: t, price: supportAtDates([new Date(t)])[0] * k };
+  });
+
+  it('⭐ NEXT — its line is the fold\'s own: a close a dollar under it breaks the model, a dollar over it does not; any month, any year\'s end', () => {
+    // mutation: the support of another day; the depth taken twice; the next month's end for this one's → red
+    let seen = 0;
+    for (const [y, m] of [[2026, 10], [2026, 11], [2027, 0], [2027, 1], [2028, 1]] as const) {   // one short at the end of month m
+      const hist = closes([y, m - 2], [1.2, 1.1, 0.85]);
+      const today = new Date(Date.UTC(y, m + 1, 9));
+      const seed = breakerFromHistory(hist, today, 6)!;
+      expect([seed.state.monthsBelow, seed.state.broken], 'NEXT premise: one short').toEqual([1, false]);
+      const next = breakerNext(seed, today)!;
+      const end = Date.UTC(y, m + 2, 1) - DAY_MS;
+      expect(next.monthEndISO, 'NEXT this month\'s last day').toBe(new Date(end).toISOString().slice(0, 10));
+      const after = new Date(end + 2 * DAY_MS);
+      const broken = (usd: number): boolean => breakerFromHistory([...hist, { timestamp: end, price: usd }], after, 6)!.state.broken;
+      expect([broken(next.tripUsd - 1), broken(next.tripUsd + 1)], `NEXT ${next.monthEndISO} the line`).toEqual([true, false]);
+      seen++;
+    }
+    expect(seen).toBe(5);
+  });
+
+  it('⭐ NEXT — says nothing from a fold that stops short of last month\'s end, or with none', () => {
+    // mutation: the check dropped — a cache from months ago would count this month as the one that decides → red
+    const hist = closes([2026, 8], [1.2, 1.1, 0.85]);                     // through November 2026
+    const seed = breakerFromHistory(hist, new Date(Date.UTC(2026, 11, 9)), 6)!;
+    expect(breakerNext(seed, new Date(Date.UTC(2026, 11, 9))), 'NEXT premise: it reaches last month').not.toBeNull();
+    expect(breakerNext(seed, new Date(Date.UTC(2027, 0, 9))), 'NEXT a cache from before December\'s end').toBeNull();
+    expect(breakerNext(null, new Date(Date.UTC(2026, 11, 9)))).toBeNull();
+    expect(breakerNext(seed, new Date(NaN))).toBeNull();
   });
 });

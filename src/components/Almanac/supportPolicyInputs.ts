@@ -1,7 +1,7 @@
 import { addMonths, plBandAt, plFloor } from '../../simulation/powerLaw';
 import type { CyclingMode, SupportPolicyInputs } from '../../simulation/cyclingSim';
 import {
-  nextRearmableBreakerState, REARMABLE_BREAKER_START, type RearmableBreakerState,
+  HARD_BREAKER_DEPTH, nextRearmableBreakerState, REARMABLE_BREAKER_START, type RearmableBreakerState,
 } from '../../simulation/supportPolicy';
 import { STRIKE_CURE_LTV, STRIKE_RETRIEVE_MAX_LTV } from '../../simulation/strikeCredit';
 import { strikeLiqLtvOf } from './cyclingFaceView';
@@ -144,6 +144,28 @@ export function breakerFromHistory(
     lastMonthEndISO = isoOf(end - DAY_MS);
   }
   return lastMonthEndISO === null ? null : { state, lastMonthEndISO };
+}
+
+/** The month-end the breaker reads next: this month's, and the close it counts as under the line. */
+export interface BreakerNext {
+  /** This month's last day, `yyyy-mm-dd`. */
+  monthEndISO: string;
+  /** A close under this counts (`HARD_BREAKER_DEPTH` under that day's support). */
+  tripUsd: number;
+}
+
+/**
+ * What the fold reads next (`breakerFromHistory`'s own grid: the calendar month, UTC, at the support of its last day), or
+ * null when the seed doesn't reach last month's end — a cache from before it can't say how many have counted since.
+ */
+export function breakerNext(seed: BreakerSeed | null, today: Date): BreakerNext | null {
+  const todayMs = today.getTime();
+  if (seed === null || !Number.isFinite(todayMs)) return null;
+  if (seed.lastMonthEndISO !== isoOf(monthStartUTC(todayMs) - DAY_MS)) return null;
+  const lastDay = nextMonthStartUTC(todayMs) - DAY_MS;
+  const support = supportAtDates([new Date(lastDay)])[0];
+  if (!(Number.isFinite(support) && support > 0)) return null;
+  return { monthEndISO: isoOf(lastDay), tripUsd: support * (1 - HARD_BREAKER_DEPTH) };
 }
 
 /**

@@ -1,12 +1,12 @@
 import { memo, useEffect, useMemo, useState, type RefObject } from 'react';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import type { EngineFacts } from './engineScene';
-import { MACRO_PATHS, MACRO_PATH_LABEL, MACRO_OPENS_ON, MACRO_YEARS, type MacroPath } from './macroRun';
+import { MACRO_BACKS, MACRO_PATHS, MACRO_PATH_LABEL, MACRO_OPENS_ON, MACRO_YEARS, type MacroBack, type MacroPath } from './macroRun';
 import { AGAIN_ICON, GYRO_BOX, GYRO_RINGS, gyroTurn, macroPlayEnd, macroScene, type LampLevel, type MacroFacts, type MonthCard } from './macroScene';
 import {
-  BACK_LABEL, BOARD_LABEL, LAMP_MARK, LAMP_NAME, LAMP_ORDER, MACRO_NOTE, MACRO_OPENS_SPEED, PATH_LABEL,
+  BACK_LABEL, BACK_ON_LABEL, BACK_ON_NAME, BACK_ON_TEXT, BOARD_LABEL, LAMP_MARK, LAMP_NAME, LAMP_ORDER, MACRO_OPENS_SPEED, PATH_LABEL,
   PLAYER_LABEL, SCRUB_LABEL, SPEEDS, SPEED_LABEL, YEARS_LABEL, boardCell, boardVerdict, lampLabel, macroAria,
-  macroLabels, macroSteady, macroWhen, monthMsOf, monthWords, playWordOf, whenText, yearsText, type LampKey,
+  macroLabels, macroNote, macroSteady, macroWhen, monthMsOf, monthWords, playWordOf, whenText, yearsText, type LampKey,
 } from './macroView';
 import { SIZE, useDayChangePct, useEngineMacro, useSteadyHeights } from './useEngineMacro';
 import MacroCanvas from './MacroCanvas';
@@ -18,9 +18,9 @@ import styles from './EngineFace.module.css';
  * tanks), and a player to travel by. The run is THIS MONTH's own facts on a modelled path (`useEngineMacro`); the
  * picture and every word are the scene's and the view's (`macroScene`, `macroView`); the canvas draws it (`MacroCanvas`).
  *
- * The month, the path, the speed and whether it is playing are this view's state and nothing else: never written, and
- * the month goes back to today when the view is left. The path and the speed are kept for the session, in memory. It
- * writes nothing.
+ * The month, the path, how soon the price gets there, the speed and whether it is playing are this view's state and nothing
+ * else: never written, and the month goes back to today when the view is left. The path, the window once picked and the
+ * speed are kept for the session, in memory. It writes nothing.
  */
 
 interface Props {
@@ -37,6 +37,8 @@ interface Props {
 
 /** Kept for the session, never stored. */
 let lastPath: MacroPath = MACRO_OPENS_ON;
+/** Null until the owner picks one: until then the window follows the price (`macroBackOpensOn`). */
+let lastBack: MacroBack | null = null;
 let lastSpeed = MACRO_OPENS_SPEED;
 
 const LAMP_CLASS: Record<LampLevel, string> = {
@@ -48,6 +50,7 @@ const RING_CLASS: Record<LampLevel, string> = {
 
 export default function EngineMacro({ facts, today, width, wrapRef, reducedMotion, years, onYears }: Props) {
   const [path, setPathState] = useState<MacroPath>(lastPath);
+  const [picked, setPickedState] = useState<MacroBack | null>(lastBack);
   const [speed, setSpeedState] = useState(lastSpeed);
   const [month, setMonth] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -58,13 +61,14 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
   const [peek, setPeek] = useState<LampKey | null>(null);
   const visible = usePageVisibility();
   const setPath = (p: MacroPath): void => { lastPath = p; setPathState(p); };
+  const setPicked = (b: MacroBack): void => { lastBack = b; setPickedState(b); };
   const setSpeed = (v: number): void => { lastSpeed = v; setSpeedState(v); };
 
-  const macro = useEngineMacro(path, years);
+  const macro = useEngineMacro(path, years, picked);
   const dayChangePct = useDayChangePct(facts.livePrice, facts.liveAt);
   const macroFacts = useMemo<MacroFacts>(
-    () => ({ safety: facts.safety, today, macro, feed: facts.feed, dayChangePct }),
-    [facts.safety, facts.feed, today, macro, dayChangePct],
+    () => ({ safety: facts.safety, today, halt: facts.halt, macro, feed: facts.feed, dayChangePct }),
+    [facts.safety, facts.halt, facts.feed, today, macro, dayChangePct],
   );
   const scene = useMemo(() => macroScene(macroFacts, width, month), [macroFacts, width, month]);
   const labels = useMemo(() => macroLabels(scene), [scene]);
@@ -79,7 +83,7 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
   // Play stops where the plan does: at the first month that says Coinbase sold coins on this path, or at the run's end.
   const end = macroPlayEnd(scene.planFig, scene.months);
   const atEnd = scene.t >= end;
-  const stopKey = `${path} ${years} ${end}`;
+  const stopKey = `${path} ${macro.back} ${years} ${end}`;
   useEffect(() => {
     if (!playing) return;
     if (!visible) { setPlaying(false); return; }
@@ -118,7 +122,10 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
             {status.head.pre}{status.head.strong !== '' && <b className={tone}>{status.head.strong}</b>}{status.head.post}
           </h1>
           <p className={styles.verdictSub}>{status.sub}</p>
-          {atSupport !== null && <p className={`${styles.atSupport} ${atSupport.over ? styles.lvWatch : styles.within}`} data-over={atSupport.over}>{atSupport.text}</p>}
+          {atSupport !== null && (
+            <p className={`${styles.atSupport} ${atSupport.halt === 'broken' ? styles.lvAct : atSupport.over || atSupport.halt !== null ? styles.lvWatch : styles.within}`}
+              data-over={atSupport.over} data-engine-halt={atSupport.halt ?? undefined}>{atSupport.text}</p>
+          )}
         </div>
         <div className={styles.lamps} style={barMin !== null ? { minHeight: barMin } : undefined} role="group" aria-label={BOARD_LABEL} data-engine-board="" data-verdict={scene.verdict}>
           <span className={styles.srOnly}>{boardVerdict(scene)}</span>
@@ -169,6 +176,7 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
         />
       </div>
       <div className={styles.player} role="group" aria-label={PLAYER_LABEL} data-engine-player="">
+        <div className={styles.playerMain} data-engine-player-main="">
         <button type="button" className={`${styles.playBtn} ${!played ? styles.beckon : ''}`} aria-label={playWord} data-playing={playing} onClick={press}>
           {!playing && again ? (
             <svg className={styles.icoAgain} viewBox={AGAIN_ICON.box} aria-hidden="true"><path d={AGAIN_ICON.arc} /><path d={AGAIN_ICON.head} /></svg>
@@ -190,6 +198,8 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
           />
           <output className={styles.mmWhen} data-engine-when="">{whenText(scene)}</output>
         </div>
+        </div>
+        <div className={styles.playerMore}>
         <button type="button" className={styles.ghostBtn} disabled={scene.now} onClick={() => travel(0)}>{BACK_LABEL}</button>
         <div className={styles.seg} role="group" aria-label={SPEED_LABEL}>
           {SPEEDS.map((v) => (
@@ -197,6 +207,7 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
               {v.label}
             </button>
           ))}
+        </div>
         </div>
       </div>
       <div className={styles.dials}>
@@ -206,6 +217,16 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
             {MACRO_PATHS.map((p) => (
               <button key={p} type="button" className={path === p ? styles.segOn : ''} aria-pressed={path === p} onClick={() => setPath(p)}>
                 {MACRO_PATH_LABEL[p]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className={styles.dial}>
+          <span className={styles.dialLabel}>{BACK_ON_LABEL}</span>
+          <div className={styles.seg} role="group" aria-label={BACK_ON_NAME}>
+            {MACRO_BACKS.map((b) => (
+              <button key={b} type="button" className={macro.back === b ? styles.segOn : ''} aria-pressed={macro.back === b} onClick={() => setPicked(b)}>
+                {BACK_ON_TEXT[b]}
               </button>
             ))}
           </div>
@@ -221,7 +242,7 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
           </div>
         </div>
       </div>
-      <p className={styles.note}>{MACRO_NOTE}</p>
+      <p className={styles.note}>{macroNote(macro.run)}</p>
     </>
   );
 }

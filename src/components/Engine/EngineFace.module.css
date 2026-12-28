@@ -730,6 +730,7 @@ button.lamp:focus-visible { outline: 2px solid var(--btc); outline-offset: -2px;
 .player .ghostBtn { min-height: 44px; background: none; box-shadow: inset 0 0 0 1px var(--line-3); }
 .player .ghostBtn:disabled { opacity: 0.4; cursor: default; }
 .player .seg { margin-left: auto; }
+.playerMain, .playerMore { display: contents; }   /* one card on a computer; on a phone, the two rows part (below) */
 /* Until the plan has been played or travelled once, Play beckons. */
 @keyframes mmBeckon {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--orange) 55%, transparent); }
@@ -773,4 +774,51 @@ button.lamp:focus-visible { outline: 2px solid var(--btc); outline-offset: -2px;
 }
 @media (max-width: 350px) {
   .mmWhen { min-width: 96px; font-size: 12px; }
+}
+
+/* On a phone the machine comes first: it used to start over half-way down the first screen. The bar's own "₿ Engine" goes —
+   the header's tab says it; the buffer is the one big number, its level beside it and not over it; and the two sentences
+   under it are read under the picture (EngineFace). The headline keeps one height whatever it says, so the picture never
+   moves under a finger that drags the price past the liquidation price. */
+@media (max-width: 720px) {
+  .brand { display: none; }
+  .plate { padding: 10px 14px; }
+  .mmBar { padding: 10px 14px 0; }
+  .micro { grid-template-columns: 1fr auto; padding: 12px 14px 2px; }
+  .micro > .zoneChip { grid-column: 2; grid-row: 1; align-self: start; margin-top: 4px; }
+  .micro > .verdict { grid-column: 1; grid-row: 1; align-self: start; min-height: 57px; }
+  .micro > .verdict:first-child, .micro > .atSupport { grid-column: 1 / -1; }
+  .buffer { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; color: var(--text-secondary); }
+  .buffer b { display: block; font-size: 33px; line-height: 1.12; letter-spacing: -0.03em; }
+  .subUnder { margin: 8px 14px 0; font-size: 13.5px; color: var(--text-muted); }
+  .micro > .atSupport { margin-top: 2px; }
+  /* Macro's Play row stays in reach: it rests on the screen's bottom while its place is below it, so Play and the slider are
+     under the thumb with the status, the wheel and the chart in view. Back to today and the speeds stay in their place. */
+  .player { display: contents; }
+  .playerMain {
+    position: sticky;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 6px 14px 0;
+    padding: 8px 12px;
+  }
+  /* under the row, the card's own ground, fading in from above: the picture ends there instead of running round the row */
+  .playerMain::before, .playerMain::after { content: ''; position: absolute; z-index: -1; pointer-events: none; }
+  .playerMain::before {
+    inset: -16px -14px calc(-8px - env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(transparent, var(--surface) 16px);
+  }
+  .playerMain::after {
+    inset: 0;
+    border-radius: 18px;
+    background: color-mix(in srgb, var(--text-primary) 6%, var(--surface));
+    box-shadow: inset 0 0 0 1px var(--line-3);
+  }
+  .playerMore { position: relative; z-index: 3; display: flex; align-items: center; margin: 10px 14px 0; }
+}
+@media (max-width: 374px) {
+  .micro > .verdict { min-height: 65px; }
 }

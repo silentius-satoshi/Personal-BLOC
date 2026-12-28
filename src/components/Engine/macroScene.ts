@@ -7,7 +7,7 @@ import { shownUsd } from '../../utils/format';
 import { DISPLAY_DUST_BTC, strikeOwedAfterSale } from '../Almanac/supportPolicyView';
 import { cbOverLimitAtMonthEnd } from '../Almanac/planRun';
 import { ENGINE_MAX_W, ENGINE_MIN_W, cycleAngleOf, rotorDims, type Rect } from './engineScene';
-import type { FeedState, LabelFigures } from './engineView';
+import type { FeedState, LabelFigures, PlanHalt } from './engineView';
 import type { MacroPath, MacroRun, MacroTurn } from './macroRun';
 
 /**
@@ -52,6 +52,8 @@ export interface MacroFacts {
   safety: SafetyViewInputs;
   /** Today's status figures, as Micro's scene has them at the price it draws (its `card`): month 0 reads these. */
   today: MonthCard;
+  /** The plan at a halt today, as Micro says it (`useEngineFacts`), or null: month 0 reads this. */
+  halt: PlanHalt | null;
   macro: MacroRun;
   /** The live feed's state, and the day's move in percent — the price bar's own (`lineChangePct` on the Dashboard chart's
    *  1D line) — while that line is fresh; else null. */
@@ -123,6 +125,9 @@ export interface MacroScene extends MacroLayout {
   /** This month's sale by Strike's modelled margin call, the row's own (`strikeSale`); null at today and in any month it
    *  sold nothing. The plan goes on after it, so it is said in its month alone (the Plan lamp keeps it). */
   strikeSale: StrikeSale | null;
+  /** The plan at a halt this month: today, the plan's own state; travelled, the run's zone. Null while it runs, and from the
+   *  month Coinbase sells coins (other words say that). */
+  halt: PlanHalt | null;
   /** The flywheel: 0 at a projected peak, π at a floor; null outside the projection. */
   cycle: { angle: number; rising: boolean; nextKind: 'high' | 'low'; nextYear: number } | null;
   /** The flywheel's angle at every month of the run, never turning back (each turn adds 2π): what a hand on the wheel
@@ -356,7 +361,7 @@ export function macroPlayEnd(planFig: MacroScene['planFig'], months: number): nu
  *  whether coins were sold by then, the three lamps and their verdict. `macroScene` is this plus the picture, so the two
  *  cannot say different things; with the run's figures handed in (`macroPlanFig`) it costs the same for any run's
  *  length, which is what lets every month's words be listed at once (`macroSteady`). */
-export type MacroMonth = Pick<MacroScene, 'months' | 't' | 'now' | 'ms' | 'card' | 'soldMonth' | 'strikeSale' | 'lamps' | 'verdict' | 'out' | 'planFig' | 'outsideFig'>;
+export type MacroMonth = Pick<MacroScene, 'months' | 't' | 'now' | 'ms' | 'card' | 'soldMonth' | 'strikeSale' | 'halt' | 'lamps' | 'verdict' | 'out' | 'planFig' | 'outsideFig'>;
 export function macroMonth(facts: MacroFacts, month: number, planFig: MacroScene['planFig'] = macroPlanFig(facts.macro)): MacroMonth {
   const { run, calendar, months } = facts.macro;
   const rows = run.sim.rows;
@@ -373,27 +378,40 @@ export function macroMonth(facts: MacroFacts, month: number, planFig: MacroScene
   const today = facts.today;
   const card = now ? today : rowCard(facts.safety, row, support);
 
+  const halt: PlanHalt | null = now ? facts.halt : soldMonth === null && (row.policyZone === 'paused' || row.policyZone === 'broken')
+    ? { state: row.policyZone, rearm: run.supportPolicy?.breakerRearmMonths ?? null, backSoFar: null, decides: null } : null;
+
   // ── the alignment board ──
   const market = facts.feed === 'live' || facts.feed === 'stale';
   let outside: LampLevel;
+  let zoneSpeaks = !now;                                               // a travelled month reads the plan's zone alone
   if (now) {
     const d = market && facts.dayChangePct !== null && Number.isFinite(facts.dayChangePct) ? Math.abs(facts.dayChangePct) : null;
-    outside = d === null ? 'idle' : d < OUTSIDE_CALM_PCT ? 'ok' : d < OUTSIDE_ROUGH_PCT ? 'watch' : 'off';
+    const day: LampLevel = d === null ? 'idle' : d < OUTSIDE_CALM_PCT ? 'ok' : d < OUTSIDE_ROUGH_PCT ? 'watch' : 'off';
+    // today has two readings, the day's move and the plan's halt: the worse one is the lamp's, and the one it says
+    const zone: LampLevel | null = halt !== null ? ZONE_LAMP[halt.state] : null;
+    zoneSpeaks = zone !== null && LAMP_RANK[zone] >= LAMP_RANK[day];
+    outside = zoneSpeaks && zone !== null ? zone : day;
   } else {
     outside = row.policyZone !== null ? ZONE_LAMP[row.policyZone] : 'idle';
   }
+  const zoneNow: PolicyState | null = now ? halt?.state ?? null : row.policyZone;
+  const multipleNow: number | null = now ? (support > 0 ? run.facts.price / support : null) : row.multiple;
   const loansLevel = card.hasCbLoan ? worseLevel(card.cbLevel, card.skLevel) : card.skLevel;
   const engine: LampLevel = soldMonth !== null || card.sells ? 'liq' : LEVEL_LAMP[loansLevel];
   // coins sold — Coinbase's, or Strike's modelled margin call — is the lamp's worst; unpaid bills are out
   const plan: LampLevel = planFig.soldMonth !== null || planFig.strikeSold !== null ? 'liq' : planFig.unpaidMonths > 0 ? 'off' : 'ok';
   const lampList: ['outside' | 'engine' | 'plan', LampLevel][] = [['outside', outside], ['engine', engine], ['plan', plan]];
   return {
-    months: M, t, now, ms: calendar.ms[t], card, soldMonth, strikeSale: sale,
+    months: M, t, now, ms: calendar.ms[t], card, soldMonth, strikeSale: sale, halt,
     lamps: { outside: { level: outside }, engine: { level: engine }, plan: { level: plan } },
     verdict: verdictOf([outside, engine, plan]),
     out: lampList.filter(([, l]) => LAMP_RANK[l] > 0).map(([k]) => k),
     planFig,
-    outsideFig: { dayChangePct: now && market ? facts.dayChangePct : null, zone: now ? null : row.policyZone, multiple: now ? null : row.multiple, feed: facts.feed },
+    outsideFig: {
+      dayChangePct: now && market && !zoneSpeaks ? facts.dayChangePct : null,
+      zone: zoneSpeaks ? zoneNow : null, multiple: zoneSpeaks ? multipleNow : null, feed: facts.feed,
+    },
   };
 }
 
@@ -518,7 +536,7 @@ export function macroScene(facts: MacroFacts, width: number, month: number): Mac
   return {
     ...L,
     path, months: M, t, now, ms, year: new Date(ms).getUTCFullYear(), lastYear: new Date(calendar.ms[M]).getUTCFullYear(),
-    price: now ? card.price : row.price, support, zone: row.policyZone, card, soldMonth, strikeSale: sale, cycle, wheelAngles,
+    price: now ? card.price : row.price, support, zone: row.policyZone, card, soldMonth, strikeSale: sale, halt: mo.halt, cycle, wheelAngles,
     chart: { lo: lnLo, hi: lnHi, price, support: supportPath, cliff, zones, zonesSeen, turns: calendar.turns, years, sold },
     loans: {
       cb: cbAt, sk: skAt, cbStop, skStop, top,

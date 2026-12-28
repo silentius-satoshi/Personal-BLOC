@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { shapeOf } from '../useEngineMacro';
 
 /**
  * ⚠ The Engine · Macro's wiring (BL61 step 2), read off the source — the canvas needs a browser (`e2e/engineMacro.spec.ts`
@@ -35,9 +36,9 @@ describe('⭐ ONE RUN — Macro runs the plan of record, from THIS MONTH\'s own 
     // mutation: a second gathering of the facts from the store; the Engine calling the engine or the placement itself → red
     expect(HOOK, 'ONE RUN THIS MONTH\'s run').toContain('const pm = usePlanMonth();');
     expect(HOOK, 'ONE RUN its facts, the very object').toContain('const facts = pm.run.facts;');
-    expect(HOOK, 'ONE RUN on the path, to the horizon').toContain('useMemo(() => macroRunOf(facts, path, years), [facts, path, years])');
+    expect(HOOK, 'ONE RUN on the path, to the horizon').toContain('useMemo(() => macroRunOf(facts, path, years, picked), [facts, path, years, picked])');
     expect(HOOK, 'ONE RUN no store of its own').not.toMatch(/useStore|\/store\//);
-    expect(strip(RUN), 'ONE RUN through the plan\'s builder').toContain('planPathRun(facts, macroPricePath(path, facts.price, startDate, months))');
+    expect(strip(RUN), 'ONE RUN through the plan\'s builder').toContain('planPathRun(facts, macroPricePath(path, facts.price, startDate, months, back))');
     for (const f of FILES) {
       const src = strip(read(f));
       expect(src, `ONE RUN ${f}: no engine call`).not.toMatch(/\brunCyclingSim\(/);
@@ -66,7 +67,7 @@ describe('⭐ ONE RUN — Macro runs the plan of record, from THIS MONTH\'s own 
 
   it('⭐ LAYERS — the drawing computes no figure and prints no dollar; every word is the view\'s', () => {
     expect(importsOf(DRAW).sort(), 'LAYERS the drawing reads the scene, the paint, the machine\'s shared parts, the type\'s fit and the words\' type')
-      .toEqual(['../../simulation/supportPolicy', './engineDraw', './enginePalette', './engineView', './macroScene', './macroView', './tapeDraw'].sort());
+      .toEqual(['../../simulation/supportPolicy', './engineDraw', './enginePalette', './engineView', './machineArt', './macroScene', './macroView', './tapeDraw'].sort());
     expect(DRAW, 'LAYERS from the Micro words it takes the fit alone').toMatch(/^import \{ fitFontLoop \} from '\.\/engineView';$/m);
     expect(DRAW, 'LAYERS the words, a type').toMatch(/^import type \{ MacroLabels \} from '\.\/macroView';$/m);
     expect(DRAW, 'LAYERS no figure of its own').not.toMatch(/deriveSafetyView|cbSeizurePrice|ltvOf\(|fmtUSD|fmtLtvPct|usdK|toLocaleString\(|\$\$\{|'\$'/);
@@ -87,6 +88,7 @@ describe('⭐ READS ONLY — nothing written, nothing stored', () => {
       expect(src, `READS ONLY ${name}: no storage`).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie/);
     }
     expect(MACRO, 'READS ONLY the path, kept in memory').toMatch(/let lastPath: MacroPath = MACRO_OPENS_ON;[\s\S]*const setPath = \(p: MacroPath\): void => \{ lastPath = p; setPathState\(p\); \};/);
+    expect(MACRO, 'READS ONLY the window, kept in memory once picked: until then it follows the price').toMatch(/let lastBack: MacroBack \| null = null;[\s\S]*const setPicked = \(b: MacroBack\): void => \{ lastBack = b; setPickedState\(b\); \};/);
     expect(MACRO, 'READS ONLY the month starts at today each time the view opens').toContain('const [month, setMonth] = useState(0);');
     expect(FACE, 'READS ONLY the view and the horizon, kept in memory').toMatch(/let lastView: EngineViewKey = ENGINE_OPENS_ON;\s*let lastYears = MACRO_OPENS_YEARS;/);
     expect(FACE, 'READS ONLY no storage on the face').not.toMatch(/localStorage|sessionStorage/);
@@ -130,7 +132,7 @@ describe('⭐ BAR — the alignment board is the prototype\'s one bar', () => {
     expect(MACRO, 'BAR each ring turns and colours by its own lamp').toMatch(
       /className=\{RING_CLASS\[scene\.lamps\[g\.key\]\.level\]\}\s*style=\{\{ transform: `rotate\(\$\{gyroTurn\(scene\.lamps\[g\.key\]\.level\)\}deg\)` \}\}/);
     expect(MACRO, 'BAR the rings\' geometry is the scene\'s').toContain('{GYRO_RINGS.map((g) => (');
-    expect(MACRO, 'BAR the at-support line on either side of the limit').toContain('data-over={atSupport.over}>{atSupport.text}</p>');
+    expect(MACRO, 'BAR the at-support line on either side of the limit').toContain('data-over={atSupport.over} data-engine-halt={atSupport.halt ?? undefined}>{atSupport.text}</p>');
     // one bar: the prototype's columns and height; it would grow before it cut a word
     expect(CSS, 'BAR one row: the cell, then three lamps').toMatch(/\.lamps \{[^}]*grid-template-columns: minmax\(0, 1fr\) repeat\(3, 52px\);[^}]*min-height: 52px;/);
     expect(CSS, 'BAR never a fixed height').not.toMatch(/\.lamps \{[^}]*[^-]height: 52px/);
@@ -165,7 +167,7 @@ describe('⭐ STILL — motion only while it can be seen, and never under reduce
     // it to (mutations: the run's last year; "again" at any stop → red). v1.4 (Claude Code's m5): the stop it reached is
     // the path's, the horizon's and the month's — a new price's run keeps it (mutation: keyed on the run object → red
     // here and in the LIVE TICK e2e)
-    expect(MACRO, 'STILL the stop Play reaches').toContain('const stopKey = `${path} ${years} ${end}`;');
+    expect(MACRO, 'STILL the stop Play reaches').toContain('const stopKey = `${path} ${macro.back} ${years} ${end}`;');
     expect(MACRO, 'STILL Play\'s word').toContain('const playWord = playWordOf({ playing, atEnd, reached: reachedStop === stopKey, endMs: monthMsOf(macro)(end) });');
     // v1.5 (Claude Code's m2): Play ends AT the stop — a new price can pull the stop behind the playhead, and the interval's
     // clamp never runs once Play has stopped (mutation: the month left where it stood, past the stop, under "again" → red)
@@ -249,12 +251,18 @@ describe('⭐ STEADY — the status keeps its height for the whole run', () => {
     expect(HOOK, 'STEADY a new window, seen').toContain("window.addEventListener('resize', check);");
     expect(HOOK, 'STEADY both let go').toContain("return () => { window.removeEventListener('resize', check); ro?.disconnect(); };");
     // only what has not been measured at this width is laid out: live, the facts are new every second
-    expect(HOOK, 'STEADY a text already measured is not laid out again').toMatch(/let h = old\.text\.get\(key\);\s*if \(h === undefined\) \{\s*wroteText = true;/);
-    expect(HOOK, 'STEADY nor a pair of the bar\'s words, nor a reading').toMatch(/let h = old\.cell\.get\(key\);\s*if \(h === undefined\) \{ wroteCell = true;/);
-    expect(HOOK).toMatch(/let h = old\.read\.get\(r\);\s*if \(h === undefined\) \{ wroteRead = true;/);
+    expect(HOOK, 'STEADY a text already measured is not laid out again').toMatch(/let h = now\.text\.get\(key\) \?\? old\.text\.get\(key\);\s*if \(h === undefined\) \{\s*wroteText = true;/);
+    expect(HOOK, 'STEADY nor a pair of the bar\'s words, nor a reading').toMatch(/let h = now\.cell\.get\(key\) \?\? old\.cell\.get\(key\);\s*if \(h === undefined\) \{ wroteCell = true;/);
+    expect(HOOK).toMatch(/let h = now\.read\.get\(key\) \?\? old\.read\.get\(key\);\s*if \(h === undefined\) \{ wroteRead = true;/);
+    // …and texts that differ in their digits alone are one shape, laid out once: every digit is as wide as the next (the
+    // page's tabular figures). Mutation: the shape by the text itself (20 years: some 360 layouts at a tap) → red; a letter
+    // or a mark folded in too (a "Dec" laid out as a "May") → red
+    expect(HOOK, 'STEADY a text\'s key is its shape').toContain("const key = shapeOf([t.chip ?? NO_PART, t.head, t.sub, t.at ?? NO_PART].join('\\n'));");
+    expect([shapeOf('Dec 2031: 45.49% buffer, $9,999'), shapeOf('$10,000')], 'STEADY the digits alone').toEqual(['Dec 0000: 00.00% buffer, $0,000', '$00,000']);
+    expect(CSS, 'STEADY premise: the page\'s digits are one width').toMatch(/\.page \{[^}]*font-variant-numeric: tabular-nums;/);
     expect(HOOK, 'STEADY a new layout forgets them all').toContain('const old = seen.current.layout === layout ? seen.current : unseen(layout);');
     expect(HOOK, 'STEADY what this list measured is kept for the next, and nothing else').toContain('seen.current = now;');
-    expect(HOOK, 'STEADY a chip that is not there is not an empty chip').toContain("const key = [t.chip ?? NO_PART, t.head, t.sub, t.at ?? NO_PART].join('\\n');");
+    expect(HOOK, 'STEADY a chip that is not there is not an empty chip').toContain('t.chip ?? NO_PART, t.head, t.sub, t.at ?? NO_PART');
     expect(HOOK, 'STEADY the twin is left empty').toContain("for (const n of [chip, head, sub, at, read]) n.textContent = '';");
     expect(HOOK, 'STEADY it stores nothing').not.toMatch(/localStorage|sessionStorage|useStore/);
     // the styles: the twin out of sight and out of the flow; the words' grid is the readout's, one level down

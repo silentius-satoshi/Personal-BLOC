@@ -5,7 +5,7 @@ import {
   clamp, drawPen, drawSparks, drawTape, hearTick, sparkBurst, type PenMotion, type Spark, type TapeMotion, type TickMotion,
 } from '../Engine/tapeDraw';
 import {
-  PEN_GUTTER, STRIP_GAP_MS, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING, stripEmpty, stripFeed, stripReadPrice, stripTitle,
+  PEN_GUTTER, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING, stripEmpty, stripFeed, stripReadPrice, stripTitle,
   type LiveWindow, type StripFeed, type StripTone,
 } from './liveStripView';
 
@@ -71,12 +71,10 @@ export interface StripDrawn { feed: StripFeed; read: string; empty: string }
 /**
  * A live price, heard — in a frame, or between frames (`drawing` false: the strip scrolled away, where no frame is
  * drawn and the feed is back on its 5-second batch). It joins the tape either way, so coming back shows what the price
- * did; between frames nothing answers it — no move floated, no sparks. A tape that heard nothing for `STRIP_GAP_MS`
- * (the app hidden: the feed sleeps) starts over, so the minute closes fill the gap instead of a straight line.
+ * did; between frames nothing answers it — no move floated, no sparks. A tape that heard nothing for `TAPE_GAP_MS`
+ * (the app hidden: the feed sleeps) starts over (`hearTick`), so the minute closes fill the gap instead of a straight line.
  */
 export function hearStrip(m: StripMotion, live: TapePoint | null, drawing: boolean): void {
-  const last = m.ticks.length > 0 ? m.ticks[m.ticks.length - 1].t : null;
-  if (live !== null && last !== null && live.t - last > STRIP_GAP_MS) m.ticks.length = 0;
   hearTick(m, live);
   if (!drawing) m.newTick = null;
 }

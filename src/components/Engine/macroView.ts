@@ -5,8 +5,9 @@ import { STRIKE_CURE_LTV } from '../../simulation/strikeCredit';
 import { DISPLAY_DUST_BTC, ZONE_LABEL, owedAfterWords, owedLeftWords } from '../Almanac/supportPolicyView';
 import { fmtStepBtc } from '../Tools/crashPlaybookView';
 import {
-  LEVEL_WORD, atSupportText, btcText, engineStatus, monYear, statusText, usdK, type EngineStatus,
+  LEVEL_WORD, atSupportText, btcText, engineStatus, monYear, planHaltText, statusText, usdK, type EngineStatus, type PlanHalt,
 } from './engineView';
+import type { MacroBack, MacroRun } from './macroRun';
 import { macroMonth, macroPlanFig, type LampLevel, type MacroFacts, type MacroMonth, type MacroScene, type MacroVerdict, type StrikeSale, type ValveState } from './macroScene';
 
 /**
@@ -118,14 +119,19 @@ export function macroStatusText(st: MacroStatus): string {
   return `${st.lead}${statusText(st)}`;
 }
 
-/** The at-support line under the headline — the Dashboard's own sentence, on either side of the plan's limit ("over" or
- *  "within"): Macro is the loans against the plan's stops, so every month with a reading says which side it is on, and the
- *  line keeps its place while the plan plays (Micro shows it only while over). Today's also says when this month's move
- *  brings Coinbase within (Micro's own clause). Null with no reading, or after a sale. */
-export function macroAtSupport(s: Pick<MacroScene, 'now' | 'card' | 'soldMonth'>, moveBringsCbWithin: boolean): { text: string; over: boolean } | null {
+/** The line under the headline: the at-support reading — the Dashboard's own sentence, on either side of the plan's limit
+ *  ("over" or "within"): Macro is the loans against the plan's stops, so a month with a reading says which side it is on
+ *  (Micro shows it only while over). Today's also says when this month's move brings Coinbase within (Micro's own clause).
+ *  A month the plan is at a halt says that (`planHaltText`): "within the limit if BTC were at support" is no comfort while
+ *  BTC is under it, so that half gives way — "over" never does. Null with neither, or after a sale. */
+export interface MacroLine { text: string; over: boolean; halt: PlanHalt['state'] | null }
+export function macroAtSupport(s: Pick<MacroScene, 'now' | 'card' | 'soldMonth' | 'halt'>, moveBringsCbWithin: boolean): MacroLine | null {
+  if (s.soldMonth !== null) return null;
   const r = s.card.cbAtSupport;
-  if (s.soldMonth !== null || r === null) return null;
-  return { text: atSupportText(r, s.now && moveBringsCbWithin), over: r.over };
+  const at = r !== null && (r.over || s.halt === null) ? atSupportText(r, s.now && moveBringsCbWithin) : null;
+  const halt = s.halt !== null ? planHaltText(s.halt, s.now) : null;
+  if (at === null && halt === null) return null;
+  return { text: at !== null && halt !== null ? `${at}. ${halt}` : at ?? halt!, over: r?.over ?? false, halt: s.halt?.state ?? null };
 }
 
 // ── the alignment board ─────────────────────────────────────────────────────────────────────────────────────────
@@ -152,10 +158,11 @@ const plural = (n: number, one: string): string => (n === 1 ? `1 ${one}` : `${n}
 
 export interface LampWords { read: string; full: string }
 
-/** Outside — what bitcoin is doing: today, the day's move; on a travelled month, the price against support. */
+/** Outside — what bitcoin is doing: today, the day's move — or, while the plan is at a halt and that is the worse of the
+ *  two, the price against support, as on a travelled month. */
 export function outsideWords(s: Pick<MacroScene, 'now' | 'outsideFig'>): LampWords {
   const f = s.outsideFig;
-  if (s.now) {
+  if (s.now && f.zone === null) {
     if (f.feed === 'manual') return { read: 'your price', full: 'the price is one you typed: no live price to check' };
     if (f.feed === 'off') return { read: 'not live', full: 'no live price to check' };
     if (f.dayChangePct === null || !Number.isFinite(f.dayChangePct)) return { read: 'live', full: 'the price is live' };
@@ -259,7 +266,7 @@ export function monthMsOf(macro: MacroFacts['macro']): (m: number) => number {
 }
 /** The month's words, built the one way: the page's and the list's (`macroSteady`). */
 export function monthWords(mo: MacroMonth, monthMs: (m: number) => number, moveBringsCbWithin: boolean): {
-  status: MacroStatus; atSupport: { text: string; over: boolean } | null; lamps: Record<LampKey, LampWords>;
+  status: MacroStatus; atSupport: MacroLine | null; lamps: Record<LampKey, LampWords>;
 } {
   return {
     status: macroStatus(mo, mo.soldMonth !== null ? monthMs(mo.soldMonth) : null),
@@ -473,6 +480,17 @@ export function whenText(s: Pick<MacroScene, 'now' | 'ms' | 'price'>): string {
   return `${macroWhen(s)} · ${usdK(s.price)}`;
 }
 export const PATH_LABEL = 'Price path';
+/** The window's dial (`MacroBack`), beside the path's: how soon the price gets there. */
+export const BACK_ON_LABEL = 'Gets there in';
+export const BACK_ON_NAME = 'How soon the price gets to its path';
+export const BACK_ON_TEXT: Record<MacroBack, string> = { month: '1 month', two: '2 years', never: 'Never' };
 export const YEARS_LABEL = 'How far';
 export function yearsText(years: number): string { return `${years} yr`; }
 export const MACRO_NOTE = 'Your saved plan, run on this path: a model, not a forecast. Nothing here is saved.';
+/** A step next month this large, either way, is said over the note: the run rests on it. */
+export const STEP_SAID = 0.05;
+export function macroNote(run: Pick<MacroRun['run'], 'pricePath'>): string {
+  const step = run.pricePath.length > 1 && run.pricePath[0] > 0 ? run.pricePath[1] / run.pricePath[0] - 1 : 0;
+  if (!Number.isFinite(step) || Math.abs(step) < STEP_SAID) return MACRO_NOTE;
+  return `This path has bitcoin ${Math.round(Math.abs(step) * 100)}% ${step > 0 ? 'higher' : 'lower'} next month. ${MACRO_NOTE}`;
+}

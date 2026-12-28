@@ -1,5 +1,7 @@
 import { computeViewerSafety, deriveSafetyView, type SafetyLevel, type SafetyViewInputs } from '../../simulation/safetyView';
-import { CB_ACT_LTV_FACTOR, cbMonthlyInterest } from '../../simulation/cbMetrics';
+import { CB_ACT_LTV_FACTOR, cbMonthlyInterest, cbSeizurePrice } from '../../simulation/cbMetrics';
+import type { PlacementPlan } from '../../simulation/placement';
+import { HARD_BREAKER_MONTHS } from '../../simulation/supportPolicy';
 import { computeLiquidationAnalysis } from '../../simulation/runCoinbaseLoan';
 import type { CyclingRow } from '../../simulation/cyclingSim';
 import type { CycleLeg } from '../../simulation/cycleModel';
@@ -7,8 +9,11 @@ import type { CycleLegView } from '../Almanac/cycleClockView';
 import { shownUsd } from '../../utils/format';
 import {
   engineLabels, type CardFigures, type EngineLabels, type EnginePart, type FeedState, type FlowFigures, type LabelFigures,
+  type PlanHalt, type RedLineMove,
 } from './engineView';
 import { shownPriceOf } from '../../lib/shownPrice';
+import { lineRange } from '../../lib/priceMove';
+import type { BreakerNext, BreakerSeed } from '../Almanac/supportPolicyInputs';
 
 /**
  * The Engine · Micro (BL61, step 1) — THE pure scene. Facts, the canvas's width and a tried price in; every figure, word,
@@ -33,7 +38,8 @@ import { shownPriceOf } from '../../lib/shownPrice';
 
 /** THIS MONTH's month — the fields of the plan of record's month 1 the Engine reads (Daily's `pr1`). */
 export type EngineMonthRow = Pick<CyclingRow,
-  'strikeInterestUsd' | 'strikeDrawn' | 'strikeRepaidUsd' | 'cbRepaidUsd' | 'strikeMinPaidUsd' | 'cashToCureUsd' | 'refinancedFeeUsd'>;
+  'strikeInterestUsd' | 'strikeDrawn' | 'strikeRepaidUsd' | 'cbRepaidUsd' | 'strikeMinPaidUsd' | 'cashToCureUsd' | 'refinancedFeeUsd'
+  | 'refinancedUsd' | 'cbDebt' | 'cbCollateralBtc' | 'postLiquidation'>;
 
 export interface EngineFacts {
   /** The Dashboard's inputs, exactly: `selectSafetyViewInputs(state)` with today's support (`SafetyDashboard.tsx`). */
@@ -43,6 +49,8 @@ export interface EngineFacts {
   /** This month's move brings Coinbase within its limit at support (`planMoveBringsCbWithin` on THIS MONTH's run, as the
    *  owner's Dashboard is told it): the at-support line says so (v1.4). */
   moveBringsCbWithin: boolean;
+  /** The plan at a halt — paused below support, or broken (`planHaltOf`) — or null while it runs. */
+  halt: PlanHalt | null;
   /** The Cycle Clock's leg now (`cycleLegAt`, and `cycleLegView` for its words) — null outside the projection. */
   cycle: { leg: CycleLeg; view: CycleLegView } | null;
   /** The market's last hour: one-minute candles (each `t` is its minute's start), oldest first (`useBtcHistory('1H')`). */
@@ -75,7 +83,8 @@ export interface EngineLayout {
   motor: { y: number; r: number };
 }
 
-/** The cylinder bay: Coinbase's tube, Strike's beside it (when it has room), the rods and the beam's ends. */
+/** The cylinder bay: Coinbase's tube, Strike's beside it (when it has room); `rodX` and `attX`, where the flywheel's rod and the
+ *  motor's pump stand on the head. */
 export interface Bay { cX: number; cW: number; sX: number; sW: number; showS: boolean; right: number; rodX: number; attX: number }
 
 /** The tap areas, in the order the prototypes register them: the last that holds a point wins. */
@@ -98,8 +107,12 @@ export interface EngineScene extends EngineLayout {
   realPrice: number;
   price: number;
   tried: boolean;
-  /** The log-price scale the cylinders stand on, and the piston's height, at rest. */
+  /** The tube's frame, to hold for the next scene (`tubeFrame`); the log-price scale the cylinders stand on — that frame, or
+   *  it stretched to a tried price — and the piston's height, at rest. */
+  frame: TubeFrame;
   scale: PriceScale;
+  /** Where the loan's level turns, as prices — the rail beside the tube; null without a red line. */
+  rail: BufferRail | null;
   yP: number;
   bay: Bay;
   cb: { coins: number; debt: number; owes: boolean; ltv: number; level: SafetyLevel; liq: number; liqFrac: number; yF: number | null };
@@ -116,9 +129,14 @@ export interface EngineScene extends EngineLayout {
   wheelAt: WheelAt;
   motorAt: MotorAt;
   flows: FlowFigures | null;
+  /** What the plan's next month does to the red line (`redLineMove`); null without a line, or without the month. */
+  redLine: RedLineMove | null;
   /** Each pipe's share of the larger flow (0–1), for its pace. */
   flowShares: { in: number; out: number };
   feed: FeedState;
+  /** How far bitcoin ranged over the tape's half hour, in percent of its low: the motor's speed (`motorSpeed`). Null with
+   *  too few prices to say. */
+  roughPct: number | null;
   /** The motor runs on live prices, and rests while a price is tried. */
   motorOn: boolean;
   lamp: MotorLamp;
@@ -203,8 +221,8 @@ export function wheelOf(L: Pick<EngineLayout, 'cylX' | 'wheel'>, b: Pick<Bay, 'r
 }
 
 export interface MotorAt { x: number; y: number; r: number; tr: number; big: boolean; wormX: number; wormW: number; wormH: number; boxW: number }
-/** The price motor stands to the flywheel's right, its worm gear against the flywheel's teeth, its crank over the beam's
- *  far end (the prototypes' `drawMotor`). */
+/** The price motor stands to the flywheel's right, its worm gear against the flywheel's teeth, its crank over its pump (the
+ *  prototypes' `drawMotor`). */
 export function motorOf(L: Pick<EngineLayout, 'W' | 'motor'>, w: WheelAt, b: Pick<Bay, 'attX'>): MotorAt {
   const mr = L.motor.r;
   const big = mr >= 24;
@@ -226,22 +244,47 @@ export function priceOfY(y: number, s: PriceScale, top: number, bot: number): nu
   return Math.exp(Math.log(s.lo) + (bot - y) / (bot - top) * (Math.log(s.hi) - Math.log(s.lo)));
 }
 
-/** THE scale, by the prototypes' live rule ("the cylinder frames just the price and the liquidation price"): 12% of
- *  room over the price; under it, a fifth below the liquidation line when that line is within reach (over 30% of the
- *  price), else 16% below the price; never flatter than 0.5 in log units. `P` is the piston's price (moving, in the
- *  canvas) and `target` the price it is going to. */
-export function priceScale(P: number, liq: number, target: number = P): PriceScale {
-  const p = P > 0 ? P : 1;
-  const cut = liq > 0 ? liq * 0.8 : 0;
-  let lo = p;
-  let hi = p;
-  if (target > hi) hi = target;
-  if (target >= cut && target > 0 && target < lo) lo = target;
-  let tl = liq > lo * 0.3 ? Math.log(Math.min(cut, p * 0.9)) : Math.log(lo * 0.84);
-  let th = Math.log(hi * 1.12);
-  if (th - tl < 0.5) { const mid = (th + tl) / 2; tl = mid - 0.25; th = mid + 0.25; }
-  return { lo: Math.exp(tl), hi: Math.exp(th) };
+/** The tube's frame: the prices at its bottom and its top. It hangs on the LOAN — a fifth under the liquidation price, up to
+ *  the price that leaves the first of these buffers — and it is held (`tubeFrame`). So a price moves the piston and the
+ *  loan moves the red line, each alone, and one height always means one buffer. The prototypes' rule fitted the frame to the
+ *  price at every tick: in a 35% fall the red line climbed 52 px while the piston fell 26, though its dollars never moved. */
+const FRAME_TOPS: readonly number[] = [0.65, 0.8, 0.9, 0.95, 0.98];
+/** The room the price and the red line keep from the frame's ends while it is held. */
+const FRAME_ROOM = { low: 1.02, high: 0.97, lineLow: 1.08, lineHigh: 0.6 };
+
+export interface TubeFrame extends PriceScale {
+  /** Whether it hangs on a liquidation price; with none it frames the price alone. */
+  onLine: boolean;
 }
+
+function newFrame(price: number, liq: number): TubeFrame {
+  if (!(liq > 0)) return { lo: price * 0.7, hi: price * 1.35, onLine: false };
+  const top = FRAME_TOPS.find((b) => price <= (liq / (1 - b)) * 0.94);
+  return { lo: Math.min(liq * 0.8, price * 0.9), hi: top !== undefined ? liq / (1 - top) : price * 1.15, onLine: true };
+}
+
+/** The frame for this price and this liquidation price (0: none): the one held, while both still have room in it — the very
+ *  object — else a new one. */
+export function tubeFrame(held: TubeFrame | null, price: number, liq: number): TubeFrame {
+  const p = price > 0 && Number.isFinite(price) ? price : 1;
+  const line = liq > 0 && Number.isFinite(liq) ? liq : 0;
+  if (held === null || held.onLine !== line > 0) return newFrame(p, line);
+  const priceIn = p > held.lo * FRAME_ROOM.low && p < held.hi * FRAME_ROOM.high;
+  const lineIn = line === 0 || (line > held.lo * FRAME_ROOM.lineLow && line < held.lo * (held.hi / held.lo) ** FRAME_ROOM.lineHigh);
+  return priceIn && lineIn ? held : newFrame(p, line);
+}
+
+/** The frame with a tried price in it: as it is for any price a drag can reach (`EngineCanvas` keeps the hand between 1.01 of
+ *  its foot and 0.985 of its top), so the piston stays where the finger leaves it; stretched for one past them (the +10%). */
+export function frameWith(f: TubeFrame, tried: number): PriceScale {
+  const lo = Math.min(f.lo, tried * 0.9902);
+  const hi = Math.max(f.hi, tried * 1.015);
+  return lo === f.lo && hi === f.hi ? f : { lo, hi };
+}
+
+/** The room from the liquidation price up, by the level the loan would be at — the Dashboard's own two lines for Coinbase
+ *  (`cbBarLevel`), as prices: red up to `act`, amber up to `watch`, green over it. */
+export interface BufferRail { act: number; watch: number }
 
 /** The tags' heights: the price rides the piston; the liquidation price sits under its line; the drop between them,
  *  given room — both kept above the bed plate, where Micro's pipes run. ONE rule: the scene at rest, the canvas moving. */
@@ -279,6 +322,36 @@ export function engineFlows(row: EngineMonthRow, cbDebt: number, cbAprPct: numbe
   };
 }
 
+/** What the plan's next month does to Coinbase's liquidation price — the red line — and what moves it most that way. Both
+ *  prices are the one worked out from the debt and the coins (`cbSeizurePrice`), so an entered price never meets a worked-out
+ *  one. Null without a line today, or when Coinbase sells coins on the way (other words say that). */
+export function redLineMove(row: EngineMonthRow, cbDebt: number, cbCoins: number): RedLineMove | null {
+  const now = cbSeizurePrice({ cbDebt, cbCollateralBtc: cbCoins, postLiquidation: false });
+  if (now === null || row.postLiquidation) return null;
+  const next = cbSeizurePrice(row);
+  if (next === null) return { byUsd: -now, why: 'gone' };
+  const byUsd = next - now;
+  const debt = (cbSeizurePrice({ cbDebt: row.cbDebt, cbCollateralBtc: cbCoins, postLiquidation: false }) ?? 0) - now;   // the debt's change alone
+  const coins = byUsd - debt;                                                                                          // the rest is the coins'
+  if (byUsd > 0) {
+    if (coins > debt) return { byUsd, why: 'coinsOut' };
+    const movedIn = row.refinancedUsd + row.refinancedFeeUsd;
+    if (movedIn > 0.5 && movedIn > row.cbDebt - cbDebt - movedIn + row.cbRepaidUsd) return { byUsd, why: 'moved' };
+    return { byUsd, why: row.strikeRepaidUsd > 0.5 && row.cbRepaidUsd <= 0.5 ? 'interestStrike' : 'interest' };
+  }
+  return { byUsd, why: coins <= debt ? 'coinsIn' : 'repaid' };
+}
+
+/** The plan at a halt today: broken by the breaker's fold, whatever THE MOVE calls the day (it puts a sale first), else paused by the zone at today's price:
+ *  null while it runs, or when the plan can't say. `next` is null when the fold doesn't reach last month's end. */
+export function planHaltOf(plan: Pick<PlacementPlan, 'state' | 'zone'>, seed: BreakerSeed | null, next: BreakerNext | null, rearm: number | null): PlanHalt | null {
+  if (plan.state === 'unavailable') return null;
+  if (plan.state === 'broken' || seed?.state.broken === true) return { state: 'broken', rearm, backSoFar: seed?.state.monthsAtOrAbove ?? null, decides: null };
+  if (plan.zone !== 'paused') return null;
+  const oneShort = seed !== null && next !== null && seed.state.monthsBelow === HARD_BREAKER_MONTHS - 1;
+  return { state: 'paused', rearm, backSoFar: null, decides: oneShort ? { monthEndISO: next.monthEndISO, usd: next.tripUsd } : null };
+}
+
 /** Where the gauge's needle rests: the loan level on the dial, which reads 0–100%. A level past it — or an infinite one, a
  *  debt with no coins behind it — rests at the dial's end, so the needle's spring never runs to infinity (v1.4). */
 export function needleOf(ltv: number): number {
@@ -300,8 +373,25 @@ export function tapeOf(facts: Pick<EngineFacts, 'candles' | 'feed' | 'livePrice'
   return { closes, live };
 }
 
-/** THE scene: the facts, the canvas's width and a tried price (null: today's) in; the picture out. */
-export function engineScene(facts: EngineFacts, width: number, tried: number | null): EngineScene {
+/** The range of the tape's own half hour (its closes in that window, and the live price), in percent of its low. */
+export function roughOf(t: EngineScene['tapePrices']): number | null {
+  const last = t.live ?? t.closes[t.closes.length - 1];
+  if (last === undefined) return null;
+  const seen = t.closes.filter((q) => q.t >= last.t - TAPE_MS);
+  const r = lineRange((t.live !== null ? [...seen, t.live] : seen).map((q) => ({ price: q.p })));
+  return r !== null && r.lo > 0 ? ((r.hi - r.lo) / r.lo) * 100 : null;
+}
+
+/** The motor's steady speed, in radians a second: from a calm half hour to a rough one (1.5% and more). It says how rough the
+ *  market is — before, it said only how often prices arrived. */
+export const MOTOR = { calm: 0.9, rough: 7, fullAtPct: 1.5 };
+export function motorSpeed(roughPct: number | null): number {
+  return MOTOR.calm + (MOTOR.rough - MOTOR.calm) * clamp((roughPct ?? 0) / MOTOR.fullAtPct, 0, 1);
+}
+
+/** THE scene: the facts, the canvas's width, a tried price (null: today's) and the tube's frame as last held in; the picture
+ *  out — with the frame it used, to hold for the next. */
+export function engineScene(facts: EngineFacts, width: number, tried: number | null, held: TubeFrame | null = null): EngineScene {
   const L = engineLayout(width);
   const { top, bot, tagX, tagW } = L;
 
@@ -332,7 +422,8 @@ export function engineScene(facts: EngineFacts, width: number, tried: number | n
 
   // ── the picture: two tubes as wide as their coins, on one log scale ──
   const bay = bayOf(L, cbCoins, skCoins);
-  const scale = priceScale(price, owesCb ? cbLiq : 0);
+  const frame = tubeFrame(held, realPrice, owesCb ? cbLiq : 0);
+  const scale: PriceScale = isTried ? frameWith(frame, price) : frame;
   const Y = (p: number): number => yOfPrice(p, scale, top, bot);
   const yP = clamp(Y(price), top + 2, bot - 2);
   const floorAt = (liq: number, owes: boolean): number | null => (owes && liq > 0 && Y(liq) < bot - 1 ? Math.max(top, Y(liq)) : null);
@@ -343,6 +434,7 @@ export function engineScene(facts: EngineFacts, width: number, tried: number | n
   const { py, ry, my } = tagHeights(yP, cbYF, top, bot);
 
   const flows = facts.month !== null ? engineFlows(facts.month, cbDebt, inputs.cbAprPct) : null;
+  const redLine = owesCb && facts.month !== null ? redLineMove(facts.month, cbDebt, cbCoins) : null;
   const big = flows !== null ? Math.max(flows.inUsd, flows.outUsd, 1) : 1;
   const flowShares = {
     in: flows !== null && shownUsd(flows.inUsd) ? flows.inUsd / big : 0,
@@ -355,8 +447,10 @@ export function engineScene(facts: EngineFacts, width: number, tried: number | n
     price, tried: isTried, hasCbLoan, cbCoins, cbDebt, cbLiq, cbLtv: view.cbLtv, cbLevel: view.cbLevel, cbLiqFrac: view.cbLiqFrac,
     skCoins, skDebt, drop, sells, atSupportOver, flows, feed: facts.feed, sellBtc,
   };
+  const tapePrices = tapeOf(facts);
+  const roughPct = roughOf(tapePrices);
   const card: CardFigures = {
-    ...labelFigures, realPrice, cbAprPct: inputs.cbAprPct, skLtv: view.strikeLtv, skLevel: view.strikeLevel, skLiq,
+    ...labelFigures, realPrice, roughPct, cbAprPct: inputs.cbAprPct, skLtv: view.strikeLtv, skLevel: view.strikeLevel, skLiq,
     strikeLiqLtvPct: inputs.strikeLiquidationLtvPct, cbLtvTriggerPct: inputs.cbLtvTriggerPct,
     cbActAt: view.cbLiqFrac * CB_ACT_LTV_FACTOR, cbAtSupport: view.cbAtSupport, moveBringsCbWithin: facts.moveBringsCbWithin,
     leg: facts.cycle?.view ?? null,
@@ -386,7 +480,8 @@ export function engineScene(facts: EngineFacts, width: number, tried: number | n
 
   return {
     ...L,
-    realPrice, price, tried: isTried, scale, yP, bay,
+    realPrice, price, tried: isTried, frame, scale, yP, bay,
+    rail: owesCb && cbCoins > 0 ? { act: cbLiq / CB_ACT_LTV_FACTOR, watch: Math.max(cbLiq / CB_ACT_LTV_FACTOR, cbDebt / (cbCoins * (inputs.cbLtvTriggerPct / 100))) } : null,
     cb: { coins: cbCoins, debt: cbDebt, owes: owesCb, ltv: view.cbLtv, level: view.cbLevel, liq: cbLiq, liqFrac: view.cbLiqFrac, yF: cbYF },
     sk: { coins: skCoins, debt: skDebt, owes: owesSk, ltv: view.strikeLtv, level: view.strikeLevel, liq: skLiq, liqFrac: inputs.strikeLiquidationLtvPct / 100, yF: skYF },
     drop, sells, atSupportOver,
@@ -396,8 +491,8 @@ export function engineScene(facts: EngineFacts, width: number, tried: number | n
       needle: needleOf(view.cbLtv),
     },
     cycle: facts.cycle !== null ? { angle: cycleAngleOf(facts.cycle.leg), rising: facts.cycle.leg.rising } : null,
-    wheelAt, motorAt, flows, flowShares, feed: facts.feed, motorOn, lamp,
-    tapePrices: tapeOf(facts),
+    wheelAt, motorAt, flows, redLine, flowShares, feed: facts.feed, motorOn, lamp,
+    tapePrices, roughPct,
     chargeUsd: realPrice > 0 ? realPrice * 3 / 260 : 0,
     tags: { py, ry, my },
     labels: engineLabels(labelFigures),

@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouse
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { onScreenNow } from '../../lib/onScreen';
 import { macroRegionAt, monthAtAngle, monthAtX, type MacroScene } from './macroScene';
-import { drawMacroFrame, newMacroMotion } from './macroDraw';
-import type { Tones } from './engineDraw';
+import { drawMacroFrame, macroTravelling, newMacroMotion } from './macroDraw';
+import { canvasDpr, frameDue, newPace } from './canvasPace';
+import { letGo, type Tones } from './engineDraw';
 import { MAT } from './enginePalette';
 import type { MacroLabels } from './macroView';
 import styles from './EngineFace.module.css';
@@ -61,6 +62,7 @@ export default function MacroCanvas({ scene, labels, reducedMotion, label, onTra
   const visible = usePageVisibility();
   const [onScreen, setOnScreen] = useState(true);
   const frame = useRef(0);
+  const pace = useRef(newPace());
   sceneRef.current = scene;
   labelsRef.current = labels;
 
@@ -71,7 +73,7 @@ export default function MacroCanvas({ scene, labels, reducedMotion, label, onTra
     if (ctx === null) return;
     if (tones.current === null) tones.current = readTones(cv);
     const s = sceneRef.current;
-    const dpr = Math.min(2.5, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const dpr = canvasDpr(pace.current, typeof window !== 'undefined' ? window.devicePixelRatio : 1);
     if (cv.width !== Math.round(s.W * dpr) || cv.height !== Math.round(s.H * dpr)) {
       cv.width = Math.round(s.W * dpr);
       cv.height = Math.round(s.H * dpr);
@@ -91,6 +93,13 @@ export default function MacroCanvas({ scene, labels, reducedMotion, label, onTra
     return () => io?.disconnect();
   }, []);
 
+  // What it drew goes with it (2026-12-23).
+  useEffect(() => {
+    const m = motion.current;
+    const cv = canvasRef.current;
+    return () => letGo(m, cv);
+  }, []);
+
   // The frame loop: only while visible, on screen and in motion; otherwise one still frame a scene.
   useEffect(() => {
     const running = visible && !reducedMotion && onScreen;
@@ -100,7 +109,7 @@ export default function MacroCanvas({ scene, labels, reducedMotion, label, onTra
       return;
     }
     const tick = (ts: number): void => {
-      draw(ts);
+      if (frameDue(pace.current, ts, macroTravelling(sceneRef.current, motion.current))) draw(ts);
       frame.current = requestAnimationFrame(tick);
     };
     frame.current = requestAnimationFrame(tick);

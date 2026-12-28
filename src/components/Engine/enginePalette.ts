@@ -4,8 +4,10 @@
  * The owner's prototypes (`personal-bloc-engine-prototype-v2.html`, built on `family-fire-engine-v3.html`) draw the engine
  * in two kinds of colour. Theme colours — green, amber, red, the bitcoin orange, the two text tones, the accent, the venue
  * marks — the canvas reads from the app's tokens (`EngineCanvas`'s `readTones`), as the prototypes read theirs. Everything
- * else is the machine's own: steel, glass, the dark plates and wells, the sparks, two grey tones of its labels. Those
- * are written here once, as the prototypes write them, so the drawing (`engineDraw.ts`) names a material, never a colour.
+ * else is the machine's own: steel, brass, glass, the dark wells, the sparks, two grey tones of its labels. Those are
+ * written here once, so the drawing (`engineDraw.ts`, `machineArt.ts`) names a material, never a colour. The metals are
+ * `LIT`'s since 2026-12-23 (the owner's ask that the engine itself look better); what is left of the prototypes' own paint
+ * is `MAT`'s.
  *
  * Kept off this list on purpose: any colour the app has a token for (`engineWiring.test.ts` TOKENS pins it). The two
  * grey label tones are the prototypes' own (#8d919b, #7F8794): the app's `--text-faint` (#555555) is too dark for the
@@ -33,7 +35,7 @@ export function al(c: string, a: number): string {
   return `rgba(${r},${g},${b},${a})`;
 }
 
-/** The materials, by part. */
+/** The machine's single paints, by part (its metals are `LIT`, below). */
 export const MAT = {
   // label tones the app has no token for (see above)
   muted: '#8d919b',
@@ -41,67 +43,66 @@ export const MAT = {
   // the liquidation price's figure, and its shift upward (a move made it worse)
   liqPink: '#ff8f8a',
   liqRose: '#F26B3A',
-  // the glass tubes
-  tubeDark: 'rgba(6,8,11,0.62)',
-  // the piston: a steel disc seen a little from above, its top, its rod and the rod's cap
-  piston: ['#4b535f', '#f3f5f9', '#aab2be', '#6d7582', '#3f4651'],
-  pistonTop: ['#aeb6c2', '#ffffff', '#8f97a4'],
-  rod: ['#606874', '#f6f8fb', '#565d69'],
-  rodCap: '#c6ccd6',
-  // the beam that ties the pistons, its bosses, and the bed plate
-  beam: ['#f1f4f8', '#a7afbb', '#565d69'],
-  boss: ['#ffffff', '#8a929e'],
-  bed: ['#465060', '#232a35'],
-  // brushed steel (the crank rods)
-  metal: ['#eef1f6', '#a9b0bc', '#666d79'],
-  pin: ['#ffffff', '#9aa2ae'],
-  // the flywheel: its edge seen in depth, its teeth, its rim, spokes, web and hub
-  wheelEdge: '#0f1318',
+  // the seal a tube stands in; the plate at the liquidation price: the metal under its glow, and the ring round its white-hot
+  // middle
+  rubber: '#0b0d10',
+  plateDark: '#4a0f16',
+  hot: [255, 168, 140] as const,
+  // the flywheel: its thickness stepping back into the dark, its hub's bolts, and the bead where the cycle stands
   wheelDepth: ['#0d1116', '#141920'],
-  wheelTeeth: ['#aab3c0', '#5b6472', '#2a313b'],
-  wheelRim: ['#7d8795', '#333a45', '#161b22'],
-  spoke: ['#59616e', '#a3acb9'],
-  web: '#4a525f',
-  hub: ['#f4f6f9', '#9aa3b0', '#414956'],
   hubBolt: 'rgba(20,24,30,0.75)',
-  hubCap: '#e9edf2',
   bead: '#ffffff',
-  // the price motor: cooling fins, housing, the well its rotor turns in, the rotor's blades and hub
-  fin: ['#5d6775', '#2a313b'],
-  housing: ['#6a7482', '#2b323c', '#12161c'],
+  // the price motor: the well its rotor turns in, the blades, their blur, and the hub's middle while no price is live
   well: ['#1c212a', '#06080b'],
   blade: [[238, 241, 246], [104, 113, 127]] as const,
   bladeBlur: [214, 221, 232] as const,
-  motorHub: ['#ffffff', '#f0a04a', '#7d8693'],
-  // the worm gear: its drive shaft, gearbox, bearings, screw and thread
-  shaft: ['#dfe4ea', '#8f98a5', '#4a525e'],
-  gearbox: ['#59626f', '#1b2028'],
-  bearing: '#20262f',
-  screw: ['#3b434f', '#e4e8ee', '#8d96a3', '#2a313b'],
+  hubRest: '#7d8693',
+  // the worm gear's thread
   thread: 'rgba(8,10,14,0.62)',
-  // the gauge: bezel, face, the little disc its liquidation mark sits on, and the hub
-  bezel: ['#6a7482', '#262c35', '#0f1318'],
+  // the gauge: its face, the little disc its liquidation mark sits on, and the mark
   dial: ['#1d222b', '#0b0e12'],
   markDisc: '#0e1116',
-  gaugeHub: ['#ffffff', '#8a929e'],
   gaugeMark: '#ffffff',
-  // pipes and their flanges
-  pipe: ['#262d37', '#3c4553'],
-  flange: ['#6a7689', '#3d4755', '#1c222b'],
+  // a pipe, from its dark underside to its light
+  pipe: ['#0f1318', '#3a434f', '#6b7583', '#b9c2ce'],
   // what a tick or a move throws: sparks up, down and all through; the glow under the piston; an ember's core
   sparkUp: '#bff5d6',
   sparkDown: '#ffb38a',
   sparkKick: '#ffe2b0',
   flash: [255, 236, 200] as const,
   emberCore: 'rgba(255,240,210,0.9)',
-  // the backing under the names
+  // the backing under Macro's words on its chart
   labelBack: 'rgba(17,19,23,0.88)',
-  // Macro (BL61 step 2): a valve's body, a tank's wall, the steam a shut valve gives off, the ink on the playhead's grip
-  valve: ['#39424f', '#141920'],
+  // Macro (BL61 step 2): a tank's wall, the steam a shut valve gives off, the ink on the playhead's grip
   tank: ['#20242c', '#15181e'],
   steam: [232, 232, 232] as const,
   grip: '#0A0B0D',
 } as const;
+
+/** The machine's metals and glass, each as ONE light falls across it — stops from the lit side to the far one. A turned part
+ *  (a rod, a pipe, a piston) takes one across its width, a round face (`disc`) round its middle: the light comes from the
+ *  upper left everywhere, so every part of the machine stands in the same room. */
+export type Stops = readonly (readonly [at: number, colour: string])[];
+export const LIT = {
+  // turned steel, and the darker cast metal the machine stands on
+  steel: [[0, '#12161c'], [0.07, '#4a5462'], [0.2, '#c3cbd7'], [0.29, '#f5f7fa'], [0.4, '#a5aebc'], [0.62, '#4c5563'], [0.86, '#1a1f26'], [0.95, '#333c47'], [1, '#59636f']],
+  cast: [[0, '#8792a1'], [0.1, '#5d6775'], [0.45, '#3a434f'], [0.85, '#1f252d'], [1, '#12161c']],
+  // polished chrome: the horizon runs dark along it
+  chrome: [[0, '#39424e'], [0.12, '#a9b2bf'], [0.27, '#ffffff'], [0.42, '#d3dae4'], [0.5, '#4d5663'], [0.57, '#20262e'], [0.72, '#717b89'], [0.9, '#cbd2dc'], [1, '#48515d']],
+  // brass, for what is turned to fit: glands, nuts, the gauge's ring, the hub's cap
+  brass: [[0, '#4a3114'], [0.09, '#94682f'], [0.27, '#f3d59c'], [0.35, '#fff3d6'], [0.48, '#cf9d52'], [0.78, '#6e4a1f'], [1, '#a1763b']],
+  copper: [[0, '#4b2310'], [0.3, '#e59a66'], [0.42, '#ffd0a8'], [0.6, '#a85a2c'], [1, '#54280f']],
+  // a round face, turned: bright where it meets the light, its echo opposite, dark between
+  disc: [[0, '#f0f3f7'], [0.07, '#b3bcc8'], [0.17, '#47505d'], [0.27, '#20262e'], [0.38, '#58626f'], [0.5, '#a0a9b6'], [0.6, '#4f5865'], [0.72, '#1c2129'], [0.84, '#4d5663'], [0.94, '#c1c9d4'], [1, '#f0f3f7']],
+  brassDisc: [[0, '#fff0cd'], [0.1, '#d9aa62'], [0.24, '#6b471d'], [0.38, '#a97a3b'], [0.5, '#ecc684'], [0.62, '#96682e'], [0.77, '#573a17'], [0.9, '#cf9d52'], [1, '#fff0cd']],
+  darkDisc: [[0, '#8f99a7'], [0.12, '#4b5562'], [0.27, '#171b21'], [0.42, '#2f3741'], [0.5, '#5b6572'], [0.6, '#2c333d'], [0.76, '#12161b'], [0.9, '#464f5c'], [1, '#8f99a7']],
+  // the top of a casting, seen from a little above
+  top: [[0, '#5d6775'], [0.16, '#c8d0db'], [0.34, '#8f99a7'], [0.7, '#4f5966'], [1, '#343d48']],
+  // the room inside a tube of glass, wall to wall
+  room: [[0, '#05070a'], [0.2, '#0d1116'], [0.5, '#12171d'], [0.8, '#0a0d11'], [1, '#040507']],
+} as const satisfies Record<string, Stops>;
+/** Flat steel, by how squarely it meets the light: the dark end and the lit one. */
+export const FACE: readonly [readonly [number, number, number], readonly [number, number, number]] = [[34, 40, 49], [206, 213, 223]];
 
 /** One of the material triples at an alpha. */
 export const tri = (c: readonly [number, number, number], a: number): string => `rgba(${c[0]},${c[1]},${c[2]},${a})`;

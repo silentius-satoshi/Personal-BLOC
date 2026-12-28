@@ -3295,6 +3295,79 @@ goes red.)
     unmoved; the Dashboard's "Strike BLOC credit 50%", and 40% back with the next price; manual mode: the card and the
     gauge stand at 40% while the chart hears $80,000).
 
+- **The Engine under support (2026-12-23)** (spec `pbloc-spec-engine-truth-v1`, part 1; Standard; no store change, no engine
+  change; +12 unit tests, +1 e2e; synthetic round figures — the browser's seed is Micro's). Found with BTC a third under
+  support: Macro assumed a 51% rise next month and never said it, neither view named the breaker one month-end short of
+  tripping, and the month panel said the red line sinks in a month it rises.
+  - `Almanac/__tests__/supportPolicyInputs.test.ts`: ⭐ NEXT ×2 (`breakerNext`: a close a dollar under its line, handed to the
+    real fold, breaks the model and a dollar over it doesn't, in any month and over a year's end; nothing from a fold that
+    stops short of last month's end, or with none).
+  - `Engine/__tests__/engineScene.test.ts`: ⭐ RED LINE ×2 (over a sweep of positions, zones and settings run through the
+    real plan, the way the line moves is that month's `cbSeizurePrice` against today's, and the reason true of the month —
+    every reason reached; on the scene, none with no line, no month or a sale on the way) · ⭐ HALT (THE MOVE's own state;
+    the deciding month-end only one short, and known).
+  - `engineView.test.ts`: ⭐ RED LINE WORDS (each reason; the case v2's words had backwards) · ⭐ HALT WORDS (paused, one
+    short, broken, a travelled month, a break nothing re-arms; every month named; no advice). Moved on purpose: MONTH (the
+    red line's half of its sentence is `redLineText`'s; "a little each month" is "this month").
+  - `macroRun.test.ts`: ⭐ BACK (on the line from the window's end on; "Never" keeps today's distance, month after month) ·
+    ⭐ OPENS (never a step up; the owner's pick stands whatever the price) · ⭐ ONE STORY (at eight prices from 0.35
+    to 0.995 of support, the breaker fresh or one short: on Support neither THIS MONTH nor Macro's next month borrows; on
+    the other paths only a month back over support does; on the old start the same sixteen months borrow). Moved on purpose: SAME RUN sweeps the
+    three windows; PATHS and DEFAULTS name the window.
+  - `macroScene.test.ts`: ⭐ HALT (each month's from the run's own zone; today's the plan's; none after a sale); OUTSIDE today
+    at a halt. `macroView.test.ts`: OUTSIDE WORDS and AT SUPPORT at a halt, PLAYER (`macroNote`: a first step of 5% or more,
+    either way). `macroWiring.test.ts`: SWITCH (`lastBack`, in memory alone). `engineWiring.test.ts` ONE SOURCE:
+    a name. `macroDraw.test.ts` KEY CLEAR: the key's words stand on a plate, the lines behind them.
+  - v1.3, from Claude Code's run (2026-12-27): HALT says a break whatever THE MOVE's state; ⭐ RED LINE, a third (debt moved in named only when
+    it did more than the interest); `engineDraw.test.ts` GAUGE (the number over the needle); `macroDraw.test.ts` ⭐ NOT STRUCK OUT (a tank's level
+    never a line through its words). SAME RUN has a minute.
+  - `e2e/engineMacro.spec.ts`: ⭐ UNDER SUPPORT (an invented history — September closed over support, October 25% under it —
+    and BTC a third under it in November: both views say the plan is paused and what November decides, the lamp isn't green, neither borrows next
+    month; 1 month, picked, borrows and says the rise; Never doesn't).
+  - Mutations: named in each ⭐; planted by the package's `plants.py`.
+
+- **The Engine's look, live feed and speed (2026-12-23)** (spec `pbloc-spec-engine-truth-v1`, part 2; Standard; no store
+  change; +1 unit file, +16 unit tests, +2 e2e; synthetic round figures).
+  - `Engine/__tests__/canvasPace.test.ts` (3, new): ⭐ DUE (every frame while something travels, on 60 and 120 Hz; thirty a
+    second at rest on 60, 90 and 120; a jittery screen loses none; a hand is answered on the next frame) · ⭐ SHARP (three
+    pixels a point, never more than the screen has) · ⭐ BEHIND (fifteen more late frames than timely ones,
+    travelling or at rest, and it is two until the picture is opened again; a hiccup, a screen at rest, Low Power Mode's 33 ms or
+    a page that was away says nothing).
+  - `engineScene.test.ts`: ⭐ SCALE (the prototypes' rule) is gone for ⭐ FRAME (hung on the loan; one height one buffer; the
+    very object held through a 45% fall, the red line unmoved; the loan moves the red line alone; a new one when either runs
+    out of room; no number breaks it) and ⭐ STAYS (a dragged price stays, over every price the hand can reach; a stretch is
+    never kept) · ⭐ RAIL (at 241 prices for five positions it says what `cbBarLevel` says) · ⭐ ROUGH (the half hour's range,
+    the live price counted, nothing older; the motor's speed).
+  - `engineDraw.test.ts`: ⭐ PUSH (two engines alike but for the way the price went stand apart; the first price, the idle
+    stroke alone) · ⭐ TURN (settles at the half hour's roughness, no price arriving) · ⭐ SLEPT (after ten minutes' sleep the
+    line runs through each minute's close; a minute without a price is no gap) · ⭐ RAIL DRAWN (each stretch in its colour, at
+    its price; only what is left) · ⭐ TRAVELLING. `macroDraw.test.ts`: ⭐ TRAVELLING.
+  - `engineView.test.ts`: ⭐ LIVE WORDS. `engineWiring.test.ts`: ⭐ PACE · ⭐ HELD · ⭐ FIRST SCREEN. `macroWiring.test.ts` STEADY:
+    the shape. `SimpleMode/__tests__/liveStrip.test.ts` AWAY: the gap's name moved (`TAPE_GAP_MS`), its rule unchanged.
+  - `e2e/engine.spec.ts`: ⭐ STILL (a 128 px drag across the red line: the picture doesn't move a pixel, the piston stays where
+    it is left) · ⭐ FIRST SCREEN (390 × 844: the whole tube; Macro's Play and slider, and in their own place at the page's
+    end). Moved on purpose: OPENS, TRIED (the two sentences under the picture), POP PHONE and POP COMPUTER (the parts' new
+    places); `engineMacro.spec.ts` TODAY ×2 (Micro's words from both places), LIVE TICK (a second's price lays out nothing; a
+    twenty-year run fewer than one change a month); `v2Look.spec.ts` STATUS WHOLE.
+  - Mutations: named in each ⭐; planted by the package's `plants.py`.
+
+- **The engine itself (2026-12-23)** (spec `pbloc-spec-engine-truth-v1`, part 3; Standard; no store change; +8 unit tests;
+  synthetic round figures). How the machine's parts look is `machineArt.ts`'s; these hold what a change of look must not break.
+  - `engineDraw.test.ts`: ⭐ DRAWN ONCE (every call made off the screen, where the parts are painted, is counted: a price
+    falling or at rest paints none again; a new width, sharpness or holding does) · ⭐ LET GO (a picture that closes empties every
+    canvas it kept, and its own; `engineWiring.test.ts` ⭐ LET GO: both canvases do, once, as they close) · ⭐ ONE HEIGHT (at four
+    prices and loans the piston's foot stands at the price and the red line at the liquidation price, each piston inside its
+    glass) · ⭐ NAMES CLEAR
+    (every fourth width from 300 to 760, six kinds of loan: both pipes pass more than a union's half width outside every name
+    under the tubes) · ⭐ OLD BROWSER (no `createConicGradient`: it draws, every number finite). `macroDraw.test.ts`: ⭐ BOTH
+    FLOW (a month that pays both tanks: two colours in the trunk, half a period apart, no steel over either) · ⭐ DRAWN ONCE (at
+    rest nothing; on the way to another month nothing either, the flywheel drawn straight on the picture; there, the flywheel
+    alone, once).
+  - Moved on purpose: `engineDraw.test.ts` GAUGE (the needle is a blade now, its tip at 0.84 of the dial, not 0.78), RAIL DRAWN
+    (the rail 3.5 px further right), FINITE (five widths and five places of the cycle too); `engineWiring.test.ts` and
+    `macroWiring.test.ts` LAYERS (the new file among what a drawing may read, and what that file itself may).
+  - Mutations: named in each ⭐; planted by the package's `plants.py`.
+
 - **Engine · Macro (step 2 of the Engine, BL61, BL69; 2026-12-04)** (spec `pbloc-spec-engine-macro-v1`; Standard; no
   store change; +5 unit files, +77 unit tests, +1 e2e file, +21 e2e — v1.1 added seven unit tests and four e2e, v1.3 six
   and two, v1.4 four and two, with one more in `supportPolicyView.test.ts`, v1.5 one and one, with one more in

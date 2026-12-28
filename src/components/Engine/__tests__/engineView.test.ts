@@ -9,8 +9,8 @@ import { engineScene, type EngineFacts } from '../engineScene';
 import {
   LEVEL_WORD, MONTH_TITLE, PART_NAMES, PART_ORDER, PLATE_ASSET, PLATE_DAY, PLATE_LABEL, PLATE_SOURCE, TAPE_READ_NOTE, TRIED_NOTE,
   atSupportNote, atSupportText, btc2, btcText, bufferPctText, engineAria, engineStatus, FIT_FLOOR_PX, fitFontLoop, fitFontPx, FOOT_PX, FOOT_SMALL_PX, liqFooter, liqFooterFit, liqFooterStack, FOOT_STACK_MAX_W, liqFooters, liqShift, partCard,
-  monthInLabel, monthOf, monthStroke, plateView, platePill, readoutPrice, readoutTime, sparkPoints, statusText, tapePriceText, tapeTitle,
-  tickDelta, turnDate, usdK,
+  monthInLabel, monthOf, monthStroke, planHaltText, plateView, platePill, readoutPrice, readoutTime, sparkPoints, statusText, tapePriceText, tapeTitle,
+  redLineText, roughText, tickDelta, turnDate, usdK, type RedLineWhy,
 } from '../engineView';
 
 /**
@@ -24,10 +24,12 @@ const INPUTS: SafetyViewInputs = {
   cbLimitAtSupport: 0.45, supportToday: 60_000,
 };
 const NOW = Date.UTC(2026, 10, 23);
+/** The month's end at Coinbase, as the red line reads it: a month's interest on $50,000, no coin moved. */
+const LINE = { refinancedUsd: 0, cbDebt: 50_116.67, cbCollateralBtc: 1, postLiquidation: false };
 const facts = (s: Partial<SafetyViewInputs> = {}, o: Partial<EngineFacts> = {}): EngineFacts => ({
   safety: { ...INPUTS, ...s },
-  month: { strikeInterestUsd: 100, strikeDrawn: 3_000, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 0 },
-  moveBringsCbWithin: false,
+  month: { strikeInterestUsd: 100, strikeDrawn: 3_000, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 0, ...LINE },
+  moveBringsCbWithin: false, halt: null,
   cycle: { leg: cycleLegAt(NOW)!, view: cycleLegView(NOW)! },
   candles: [], feed: 'manual', livePrice: null, liveAt: null, ...o,
 });
@@ -92,19 +94,19 @@ describe('⭐ the Dashboard\'s words', () => {
 
   it('⭐ MONTH — v2\'s "One month, one stroke" in the pipes\' figures and THIS MONTH\'s logged "paid": its words, each 50¢ its threshold; the red line only with one (BL68 call 3)', () => {
     expect(MONTH_TITLE).toBe('One month, one stroke');
-    expect(monthStroke({ inUsd: 3517.2, outUsd: 540, drawnUsd: 2000, feeUsd: 0 }, 250, true), 'MONTH grows').toEqual({
+    expect(monthStroke({ inUsd: 3517.2, outUsd: 540, drawnUsd: 2000, feeUsd: 0 }, 250, { byUsd: 135.66, why: 'interest' }), 'MONTH grows').toEqual({
       inLabel: 'Interest and draws in', inText: '+$3,517', outText: '−$540', loggedText: '$250 logged so far', netText: '+$2,977',
       pin: (3517.2 / 4057.2) * 100,
       aria: 'Of everything moving through the loans this month, 87% drips in and 13% flows out.',
-      say: 'More drips in than flows out, so the loans grow and the red line rises a little each month.',
+      say: 'More drips in than flows out, so the loans grow this month. Interest lifts the red line $136 by next month.',
     });
-    const shrink = monthStroke({ inUsd: 100, outUsd: 600, drawnUsd: 0.4, feeUsd: 0 }, 0, false);
-    expect([shrink.inLabel, shrink.netText, shrink.say], 'MONTH shrinks, no red line').toEqual(['Interest in', '−$500', 'More flows out than drips in, so the loans shrink a little each month.']);
-    expect(monthStroke({ inUsd: 500, outUsd: 500.4, drawnUsd: 0, feeUsd: 0 }, 0, true).say, 'MONTH even').toBe('What drips in and what flows out are about even, so the red line holds still.');
-    expect(monthStroke({ inUsd: 500, outUsd: 500.4, drawnUsd: 0, feeUsd: 0 }, 0, false).say, 'MONTH even, no line').toBe('What drips in and what flows out are about even, so the loans hold still.');
-    const none = monthStroke({ inUsd: 0.4, outUsd: 0.2, drawnUsd: 0, feeUsd: 0 }, 0, true);
+    const shrink = monthStroke({ inUsd: 100, outUsd: 600, drawnUsd: 0.4, feeUsd: 0 }, 0, null);
+    expect([shrink.inLabel, shrink.netText, shrink.say], 'MONTH shrinks, no red line').toEqual(['Interest in', '−$500', 'More flows out than drips in, so the loans shrink this month.']);
+    expect(monthStroke({ inUsd: 500, outUsd: 500.4, drawnUsd: 0, feeUsd: 0 }, 0, { byUsd: 0.4, why: 'interest' }).say, 'MONTH even').toBe('What drips in and what flows out are about even, so the loans hold still. The red line holds still.');
+    expect(monthStroke({ inUsd: 500, outUsd: 500.4, drawnUsd: 0, feeUsd: 0 }, 0, null).say, 'MONTH even, no line').toBe('What drips in and what flows out are about even, so the loans hold still.');
+    const none = monthStroke({ inUsd: 0.4, outUsd: 0.2, drawnUsd: 0, feeUsd: 0 }, 0, { byUsd: 50, why: 'moved' });
     expect([none.outText, none.netText, none.say], 'MONTH nothing').toEqual(['$0', '$0', 'Nothing is owed, so nothing moves through the loans this month.']);
-    expect(monthStroke({ inUsd: 0, outUsd: 0, drawnUsd: 0, feeUsd: 0 }, 0, true).pin, 'MONTH an empty bar, never NaN').toBe(0);
+    expect(monthStroke({ inUsd: 0, outUsd: 0, drawnUsd: 0, feeUsd: 0 }, 0, null).pin, 'MONTH an empty bar, never NaN').toBe(0);
     // v1.1 (D9): the strategy month its figures are, named as THIS MONTH's card names it. Mutation: the calendar's month → red
     expect([monthOf(3), monthOf(12)], 'MONTH the month, named as THIS MONTH names it').toEqual(['Month 3 of 12', 'Month 12 of 12']);
     // v1.1 (D11): what drips in, named for what it holds — a refinance's fee too. Mutation: the fee unnamed → red
@@ -113,7 +115,39 @@ describe('⭐ the Dashboard\'s words', () => {
       monthInLabel({ drawnUsd: 0, feeUsd: 120 }), monthInLabel({ drawnUsd: 2000, feeUsd: 120 }),
       monthInLabel({ drawnUsd: 0.4, feeUsd: 0.4 }),
     ], 'MONTH IN what drips in, named').toEqual(['Interest in', 'Interest and draws in', 'Interest and fee in', 'Interest, draws and fee in', 'Interest in']);
-    expect(monthStroke({ inUsd: 620, outUsd: 540, drawnUsd: 0, feeUsd: 120 }, 0, true).inLabel, 'MONTH IN the panel\'s label is the rule\'s').toBe('Interest and fee in');
+    expect(monthStroke({ inUsd: 620, outUsd: 540, drawnUsd: 0, feeUsd: 120 }, 0, null).inLabel, 'MONTH IN the panel\'s label is the rule\'s').toBe('Interest and fee in');
+  });
+
+  it('⭐ RED LINE WORDS — what moves Coinbase\'s line, which way and how far, never read off the two loans\' total', () => {
+    // mutation: the direction taken from the total (v2's); a "rises" printed for a fall; the reason dropped → red
+    const say = (byUsd: number, why: RedLineWhy): string => redLineText({ byUsd, why });
+    expect([
+      say(134.2, 'interestStrike'), say(134.2, 'interest'), say(10_007, 'moved'), say(900, 'coinsOut'), say(-403, 'coinsIn'), say(-581, 'repaid'),
+      say(-25_581, 'gone'), say(0.99, 'interest'), say(-0.99, 'coinsIn'),
+    ], 'RED LINE WORDS each reason').toEqual([
+      'The payments go to Strike, so interest still lifts the red line $134 by next month.', 'Interest lifts the red line $134 by next month.',
+      "Debt moved onto Coinbase's loan lifts the red line $10,007 by next month.", 'Coins leaving Coinbase lift the red line $900 by next month.',
+      'Coins added at Coinbase lower the red line $403 by next month.', "Coinbase's loan shrinks, which lowers the red line $581 by next month.",
+      "By next month Coinbase's loan is repaid, and the red line goes.", 'The red line holds still.', 'The red line holds still.',
+    ]);
+    // the case v2's words had backwards: more flows out than in, all of it to Strike — the loans shrink, and the line still rises
+    expect(monthStroke({ inUsd: 180, outUsd: 1000, drawnUsd: 0, feeUsd: 0 }, 0, { byUsd: 134, why: 'interestStrike' }).say)
+      .toBe('More flows out than drips in, so the loans shrink this month. The payments go to Strike, so interest still lifts the red line $134 by next month.');
+  });
+
+  it('⭐ HALT WORDS — paused below support, one month-end short of the break, or broken: what holds, and until when', () => {
+    // mutation: the month-end or its line dropped; "today" on a travelled month; a count said that isn't known → red
+    const paused = { state: 'paused' as const, rearm: 6, backSoFar: null, decides: null };
+    expect(planHaltText(paused, true)).toBe('Today the plan is paused below support: no new debt.');
+    expect(planHaltText({ ...paused, decides: { monthEndISO: '2026-12-31', usd: 62_532.6 } }, true))
+      .toBe('Today the plan is paused below support: no new debt. If December closes under $62,533 too, that lasts until 6 month-ends in a row back at support.');
+    expect(planHaltText({ state: 'broken', rearm: 6, backSoFar: 2, decides: null }, true)).toBe('Today the model is broken: no new debt until 6 month-ends in a row back at support (2 so far).');
+    expect([planHaltText(paused, false), planHaltText({ state: 'broken', rearm: 6, backSoFar: null, decides: null }, false)], 'HALT WORDS a travelled month')
+      .toEqual(['The plan is paused below support: no new debt.', 'The model is broken: no new debt until 6 month-ends in a row back at support.']);
+    expect(planHaltText({ state: 'broken', rearm: null, backSoFar: 0, decides: null }, false), 'HALT WORDS a break nothing re-arms').toBe('The model is broken: no new debt for the rest of this run.');
+    const all = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((m) => planHaltText({ ...paused, decides: { monthEndISO: `2027-${String(m).padStart(2, '0')}-28`, usd: 1 } }, true));
+    expect(new Set(all).size, 'HALT WORDS every month named').toBe(12);
+    for (const t of all) expect(t, 'HALT WORDS states a rule, gives no advice').not.toMatch(/should|guarantee|recommend|undefined|NaN/i);
   });
 
   it('⭐ FIT — the price line shrinks just enough to fit its width, never more, never at all when it fits (BL68, amended 2026-11-26)', () => {
@@ -180,9 +214,9 @@ describe('⭐ the canvas\'s words — the prototype\'s', () => {
     expect([t.priceTitle, t.priceText, t.backHint], 'CANVAS WORDS a tried price').toEqual(['Test price', '$80,000', '↺ back to live']);
     const paid = engineScene(facts({ advisorActualBlocBalance: 0, cbLoanBalance: 0 }), 390, null).labels;
     expect([paid.cbOwe, paid.skOwe], 'CANVAS WORDS nothing owed').toEqual(['no loan', 'paid']);
-    const dripping = engineScene(facts({}, { month: { strikeInterestUsd: 100, strikeDrawn: 0, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 0 } }), 390, null).labels;
+    const dripping = engineScene(facts({}, { month: { strikeInterestUsd: 100, strikeDrawn: 0, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 0, ...LINE } }), 390, null).labels;
     expect(dripping.inTitle, 'CANVAS WORDS no draw: it drips').toBe('INTEREST DRIPS IN');
-    const refinanced = engineScene(facts({}, { month: { strikeInterestUsd: 100, strikeDrawn: 0, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 90 } }), 390, null).labels;
+    const refinanced = engineScene(facts({}, { month: { strikeInterestUsd: 100, strikeDrawn: 0, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 90, ...LINE } }), 390, null).labels;
     expect([refinanced.inTitle, refinanced.inText], 'CANVAS WORDS no draw but a refinance\'s fee (v1.4)').toEqual(['INTEREST AND A FEE IN', '+$607 a month']);
   });
 
@@ -283,6 +317,18 @@ describe('⭐ the canvas\'s words — the prototype\'s', () => {
     expect(lines[lines.length - 1], 'READOUT WORDS the live price card says how').toBe(TAPE_READ_NOTE);
     expect(TAPE_READ_NOTE, 'READOUT WORDS the note').toBe('Slide a finger along the tape, or point at it, to read its price at any moment.');
   });
+
+  it('⭐ LIVE WORDS — the live price\'s card says what its motion means: each price moves the piston its way, and the motor turns with the market\'s roughness', () => {
+    const live = (candles: EngineFacts['candles']): string => partCard('tape', engineScene(facts({}, { candles, feed: 'live', livePrice: 100_000, liveAt: NOW + 61_000 }), 390, null).card).lines[0];
+    // Mutation: the range of something other than the tape's own half hour, or the old words (a motor that turns "while the price is live") → red
+    expect(live(Array.from({ length: 31 }, (_, i) => ({ t: NOW - (30 - i) * 60_000, price: i === 12 ? 101_250 : 100_000 }))), 'LIVE WORDS').toBe(
+      "The market's last half hour, price by price: each new one sparks down the wire, and lifts or drops the piston its way. The motor turns faster the rougher the market: bitcoin ranged 1.25% in this half hour.");
+    expect(live([]), 'LIVE WORDS one price: no range to say').toBe(
+      "The market's last half hour, price by price: each new one sparks down the wire, and lifts or drops the piston its way. The motor turns while the price is live, faster the rougher the market.");
+    expect([roughText(0), roughText(0.004)], 'LIVE WORDS to two decimals').toEqual([0, 0].map(() => 'The motor turns faster the rougher the market: bitcoin ranged 0.00% in this half hour.'));
+    // not live: the motor rests, and the card says why, as before
+    expect(partCard('tape', engineScene(facts(), 390, null).card).lines[0], 'LIVE WORDS a typed price').toMatch(/^A manual price is set, so the motor rests;/);
+  });
 });
 
 describe('⭐ the price bar (BL67) — the prototypes\' nameplate, where the framing sentence was', () => {
@@ -362,7 +408,7 @@ describe('⭐ the cards', () => {
       "Out: $500 repaid from spare income, Strike's minimum, $40, paid from income — $540.",
       "The plan's month, as THIS MONTH shows it; moves between the two loans are left out, but a refinance's fee is new debt, so it is in.",
     ]);
-    const refi = { strikeInterestUsd: 100, strikeDrawn: 3_000, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 90 };
+    const refi = { strikeInterestUsd: 100, strikeDrawn: 3_000, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0, refinancedFeeUsd: 90, ...LINE };
     expect(partCard('month', engineScene(facts({}, { month: refi }), 390, null).card).lines[0], 'MONTH CARD a refinance\'s fee, in (v1.4)')
       .toBe("In: Coinbase's interest $417 (at today's balance), Strike's interest $100, $3,000 drawn for the bills, Coinbase's fee on the refinance $90 — $3,607.");
   });

@@ -11,9 +11,12 @@ import { planPathRun, type PlanMonthFacts, type PlanMonthRun } from '../Almanac/
  * run — before the plan's builder (`planPathRun`) or the scene (`macroScene`) sees them. Pure: no store, no React, no
  * clock; `PlanMonthFacts` arrive from THIS MONTH's own gathering (`usePlanMonth`), so Macro's month 0 is THIS MONTH's.
  *
- * The run is the Decision face's at its opening state, with no what-if: the same builders (`planPathRun` runs
+ * The run is the Decision face's, with no what-if: the same builders (`planPathRun` runs
  * `placementInputOf`, `placementPlan`, `seedsFromMove`, `engineInputsOf` and the engine), the same paths
- * (`plConvergencePath`, `cycleConvergencePath` at phase 0), "on the line" (`PL_ON_THE_LINE`), the same default horizon.
+ * (`plConvergencePath`, `cycleConvergencePath` at phase 0), the same default horizon, and the same window back to the path's
+ * line. What differs is where that window opens (`macroBackOpensOn`): the Decision face opens "on the line" next month
+ * (`PL_ON_THE_LINE`), and Macro does too while that is a step down, or none; a step UP is never assumed — it opens on two
+ * years, and the dial says so. At the same window the two runs are one (⭐ SAME RUN).
  * One input differs: the breaker. The face's is a fresh fold alone (null while it loads or offline), with its today held
  * from when it opened; Macro's is THIS MONTH's (`usePlanMonth`), fresh or cached, on today's date.
  * `macroWiring.test.ts` holds the Decision face's own defaults to these.
@@ -39,11 +42,27 @@ export function macroMonths(years: number): number {
   return Math.max(12, Math.min(MACRO_MAX_MONTHS, y * 12));
 }
 
-/** The price for each month, 0 (today's price, exactly) to `months` — the Decision face's path of that name. */
-export function macroPricePath(path: MacroPath, price: number, startDate: Date, months: number): number[] {
+/** How soon the price gets from today to the path's line: next month (the Decision face's opening), in two years, or never —
+ *  as far from it, in proportion, as today. The faces' own window (`convergeMonths`), at three of its settings: with no end
+ *  to the window the same formula keeps today's distance, so "never" is no path of its own. */
+export type MacroBack = 'month' | 'two' | 'never';
+export const MACRO_BACKS: readonly MacroBack[] = ['month', 'two', 'never'];
+export const MACRO_BACK_MONTHS: Record<MacroBack, number> = { month: PL_ON_THE_LINE, two: 24, never: Infinity };
+
+/** The price for each month, 0 (today's price, exactly) to `months` — the Decision face's path of that name, back on its
+ *  line in `back`. */
+export function macroPricePath(path: MacroPath, price: number, startDate: Date, months: number, back: MacroBack): number[] {
+  const window = MACRO_BACK_MONTHS[back];
   return path === 'fourYear'
-    ? cycleConvergencePath(price, startDate, months, PL_ON_THE_LINE, 0)
-    : plConvergencePath(price, path, startDate, months, PL_ON_THE_LINE);
+    ? cycleConvergencePath(price, startDate, months, window, 0)
+    : plConvergencePath(price, path, startDate, months, window);
+}
+
+/** The window Macro opens on: never a step UP to the line next month. Under the path's line, two years; on it or over it,
+ *  next month — the step down is the careful side. The two years are a setting, not a measurement (no spell under support
+ *  since 2010 to measure from): said on the dial, and one press changes them. */
+export function macroBackOpensOn(path: MacroPath, price: number, startDate: Date): MacroBack {
+  return macroPricePath(path, price, startDate, 1, 'month')[1] > price ? 'two' : 'month';
 }
 
 /** A turn of the 4-year cadence inside the run: the month it falls in (a fraction), its year and its kind. */
@@ -77,15 +96,19 @@ export function macroCalendar(startDate: Date, months: number): MacroCalendar {
 
 export interface MacroRun {
   path: MacroPath;
+  /** The window the run is on: the owner's pick, or the one Macro opens on. */
+  back: MacroBack;
   months: number;
   run: PlanMonthRun;
   calendar: MacroCalendar;
 }
 
-/** THE run: the plan of record's facts, on `path`, `years` out. */
-export function macroRunOf(facts: PlanMonthFacts, path: MacroPath, years: number): MacroRun {
+/** THE run: the plan of record's facts, on `path`, `years` out, back on the path's line in `picked` (null: not picked — the
+ *  window Macro opens on, which follows the price). */
+export function macroRunOf(facts: PlanMonthFacts, path: MacroPath, years: number, picked: MacroBack | null = null): MacroRun {
   const months = macroMonths(years);
   const startDate = new Date(facts.todayISO);
-  const run = planPathRun(facts, macroPricePath(path, facts.price, startDate, months));
-  return { path, months, run, calendar: macroCalendar(startDate, months) };
+  const back = picked ?? macroBackOpensOn(path, facts.price, startDate);
+  const run = planPathRun(facts, macroPricePath(path, facts.price, startDate, months, back));
+  return { path, back, months, run, calendar: macroCalendar(startDate, months) };
 }

@@ -34,10 +34,6 @@ export function stripTone(old: boolean, up: boolean): StripTone {
   return old ? 'old' : up ? 'up' : 'down';
 }
 
-/** A tape that heard no price for this long starts over from the minute closes: the app was hidden (the feed sleeps
- *  there), and a straight line across the gap would hide what the price did meanwhile. */
-export const STRIP_GAP_MS = 90_000;
-
 /** The feed, as the strip tells it: live, a last price more than 5 minutes old (as everywhere — `STALE_MS`), or none. */
 export type StripFeed = 'live' | 'stale' | 'off';
 export function stripFeed(liveAt: number | null, now: number): StripFeed {

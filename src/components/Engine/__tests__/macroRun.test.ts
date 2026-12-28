@@ -13,8 +13,8 @@ import { cycleConvergencePath } from '../../../simulation/cyclePath';
 import { CYCLE_TURNS, cycleLegAt } from '../../../simulation/cycleModel';
 import { PLAN_POLICY_DEFAULTS } from '../../../lib/planPolicy';
 import {
-  MACRO_MAX_MONTHS, MACRO_OPENS_ON, MACRO_OPENS_YEARS, MACRO_PATHS, MACRO_PATH_LABEL, MACRO_YEARS, macroCalendar, macroMonths,
-  macroPricePath, macroRunOf, type MacroPath,
+  MACRO_BACKS, MACRO_BACK_MONTHS, MACRO_MAX_MONTHS, MACRO_OPENS_ON, MACRO_OPENS_YEARS, MACRO_PATHS, MACRO_PATH_LABEL, MACRO_YEARS, macroBackOpensOn, macroCalendar, macroMonths,
+  macroPricePath, macroRunOf, type MacroBack, type MacroPath,
 } from '../macroRun';
 
 /**
@@ -43,7 +43,7 @@ for (const price of [70_000, 100_000, 250_000]) {
 }
 
 /** The Decision face's own sequence, written out a second time: its builders, its path, its engine call. */
-function decisionRun(f: PlanMonthFacts, path: MacroPath, months: number) {
+function decisionRun(f: PlanMonthFacts, path: MacroPath, months: number, window: number) {
   const startDate = new Date(f.todayISO);
   const policySettings = planPolicySettingsOf(f.plan);
   const supportPath = buildSupportPath(startDate, months);
@@ -55,8 +55,8 @@ function decisionRun(f: PlanMonthFacts, path: MacroPath, months: number) {
   });
   const placement = placementPlan(placementInput);
   const pricePath = path === 'fourYear'
-    ? cycleConvergencePath(f.price, startDate, months, PL_ON_THE_LINE, 0)
-    : plConvergencePath(f.price, path, startDate, months, PL_ON_THE_LINE);
+    ? cycleConvergencePath(f.price, startDate, months, window, 0)
+    : plConvergencePath(f.price, path, startDate, months, window);
   const seedFromMove = seedsFromMove(placement.seeded, { ...PLAN_ENGINE_CONTEXT, supportPolicy, pricePath, expenses: f.expenses });
   const engineInputs = engineInputsOf({
     startDate, seedFromMove, placement, strikeCollateralBtc: f.strikeCollateralBtc, strikeBalance: f.strikeBalance,
@@ -101,16 +101,17 @@ describe('⭐ ONE SEQUENCE — the plan of record runs through one builder, on a
   });
 });
 
-describe('⭐ SAME RUN — Macro\'s run is the Decision face\'s at its opening state', () => {
-  it('⭐ SAME RUN — on each path and horizon, the rows are the Decision face\'s own sequence\'s, exactly', () => {
-    // mutation: Macro converges over a window instead of riding the line; a phase shift on the cycle; a builder skipped → red
+describe('⭐ SAME RUN — Macro\'s run is the Decision face\'s at the same window back to the line', () => {
+  it('⭐ SAME RUN — on each path, horizon and window, the rows are the Decision face\'s own sequence\'s, exactly', () => {
+    // mutation: a window of Macro's own in place of the one asked; a phase shift on the cycle; a builder skipped → red
     let rows = 0;
     for (const g of GRID) {
       const f = facts(g);
       for (const path of MACRO_PATHS) {
-        for (const years of [5, 20]) {
-          const macro = macroRunOf(f, path, years);
-          const want = decisionRun(f, path, years * 12);
+        for (const [years, back, window] of [[5, 'month', 1], [20, 'month', 1], [5, 'two', 24], [20, 'two', 24]] as const) {   // the face's slider holds 1 to 120
+          const macro = macroRunOf(f, path, years, back);
+          const want = decisionRun(f, path, years * 12, window);
+          expect(macro.back, `SAME RUN ${path} the window asked`).toBe(back);
           expect(macro.months, `SAME RUN ${path} ${years} months`).toBe(years * 12);
           expect(macro.run.pricePath, `SAME RUN ${path} ${years} the path`).toEqual(want.pricePath);
           expect(macro.run.supportPath, `SAME RUN ${path} ${years} the support line`).toEqual(want.supportPath);
@@ -120,8 +121,8 @@ describe('⭐ SAME RUN — Macro\'s run is the Decision face\'s at its opening s
         }
       }
     }
-    expect(rows, 'SAME RUN non-vacuous').toBeGreaterThan(GRID.length * 3 * 300);
-  });
+    expect(rows, 'SAME RUN non-vacuous').toBeGreaterThan(GRID.length * 3 * 600);
+  }, 60_000);   // 12 runs a position, twice: room for a loaded full suite
 
   it('⭐ MONTH 0 — Macro starts where THIS MONTH starts: the same move, the same support, today\'s price exactly', () => {
     // mutation: Macro's month 0 computed from the band (drifts ~0.3% off today's price); a move of its own → red
@@ -144,9 +145,9 @@ describe('⭐ SAME RUN — Macro\'s run is the Decision face\'s at its opening s
 
   it('⭐ PATHS — three futures, each the Decision face\'s of that name, and they differ', () => {
     const start = new Date(TODAY);
-    const floor = macroPricePath('floor', 100_000, start, 60);
-    const fair = macroPricePath('fair', 100_000, start, 60);
-    const cycle = macroPricePath('fourYear', 100_000, start, 60);
+    const floor = macroPricePath('floor', 100_000, start, 60, 'month');
+    const fair = macroPricePath('fair', 100_000, start, 60, 'month');
+    const cycle = macroPricePath('fourYear', 100_000, start, 60, 'month');
     expect(floor, 'PATHS Support').toEqual(plConvergencePath(100_000, 'floor', start, 60, PL_ON_THE_LINE));
     expect(fair, 'PATHS Fair').toEqual(plConvergencePath(100_000, 'fair', start, 60, PL_ON_THE_LINE));
     expect(cycle, 'PATHS the 4-yr cycle, unshifted').toEqual(cycleConvergencePath(100_000, start, 60, PL_ON_THE_LINE, 0));
@@ -155,6 +156,70 @@ describe('⭐ SAME RUN — Macro\'s run is the Decision face\'s at its opening s
     expect(fair[36], 'PATHS Fair runs over Support').toBeGreaterThan(floor[36]);
     expect(MACRO_PATHS, 'PATHS the three, in the Decision face\'s order').toEqual(['floor', 'fair', 'fourYear']);
     expect(MACRO_PATH_LABEL, 'PATHS its names for them').toEqual({ floor: PL_BAND_LABEL.floor, fair: PL_BAND_LABEL.fair, fourYear: '4-yr cycle' });
+  });
+});
+
+describe('⭐ BACK — how soon the price gets to its path', () => {
+  const start = new Date(TODAY);
+  const line = (path: MacroPath): number[] => macroPricePath(path, 1e-9, start, 240, 'month');   // from month 1, the path's line whatever the start
+
+  it('⭐ BACK — next month, in two years, or never: on the line from then on, and never keeps today\'s distance, month after month', () => {
+    // mutation: two years as one; "never" capped at a long window (it would drift back to the line) → red
+    expect([MACRO_BACKS, MACRO_BACKS.map((b) => MACRO_BACK_MONTHS[b])]).toEqual([['month', 'two', 'never'], [PL_ON_THE_LINE, 24, Infinity]]);
+    for (const path of MACRO_PATHS) {
+      for (const price of [20_000, 46_900, 100_000, 400_000]) {
+        const at = (b: MacroBack): number[] => macroPricePath(path, price, start, 240, b);
+        const L = line(path);
+        for (const b of MACRO_BACKS) expect(at(b)[0], `BACK ${path} ${b} today's price, exactly`).toBe(price);
+        expect(at('month').slice(1), `BACK ${path} next month`).toEqual(L.slice(1));
+        expect(at('two').slice(24), `BACK ${path} two years`).toEqual(L.slice(24));
+        const off = (p: number[], m: number): number => Math.abs(Math.log(p[m] / L[m]));
+        for (let m = 2; m <= 23; m++) expect(off(at('two'), m), `BACK ${path} ${price} month ${m}: nearer each month`).toBeLessThan(off(at('two'), m - 1) + 1e-12);
+        for (const m of [2, 24, 120, 240]) expect(off(at('never'), m), `BACK ${path} ${price} never, month ${m}`).toBeCloseTo(off(at('never'), 1), 9);
+      }
+    }
+  });
+
+  it('⭐ OPENS — a step up next month is never assumed: under the path\'s line it opens on two years; the owner\'s pick stands', () => {
+    // mutation: Macro opening on next month whatever the price (as it shipped: +51% in a month, five green years) → red
+    const picks = new Set<string>();
+    for (const path of MACRO_PATHS) {
+      for (let price = 10_000; price <= 600_000; price *= 1.07) {
+        const back = macroBackOpensOn(path, price, start);
+        picks.add(`${path} ${back}`);
+        const run = macroRunOf(facts({ price }), path, 5);
+        expect(run.back, `OPENS ${path} ${price} the run is on it`).toBe(back);
+        const step = run.run.pricePath[1] / price - 1;
+        if (back === 'month') expect(step, `OPENS ${path} ${price} next month: a step down, or none`).toBeLessThanOrEqual(0);
+        else expect(step, `OPENS ${path} ${price} two years: a twenty-fourth of the way, and the line's own growth`).toBeLessThan(0.17);
+        for (const b of MACRO_BACKS) expect(macroRunOf(facts({ price }), path, 5, b).back, 'OPENS the pick stands').toBe(b);
+      }
+    }
+    expect(picks.size, 'OPENS non-vacuous: both windows on every path').toBe(6);
+  });
+
+  it('⭐ ONE STORY — under support neither view borrows next month: THIS MONTH\'s run and Macro\'s agree on Support; on the others only a month back over support borrows', () => {
+    // mutation: Macro opening on next month: it borrows for the bills while Micro repays the loan → red
+    let halts = 0; let borrowed = 0; let climbed = 0;
+    const support = buildSupportPath(start, 1)[0];
+    for (const share of [0.35, 0.5, 0.68, 0.8, 0.89, 0.92, 0.97, 0.995]) {
+      for (const monthsBelow of [0, 1]) {
+        const f = facts({ price: support * share, cbDebt: 12_000, strikeBalance: 6_000,
+          breakerSeed: { state: { monthsBelow, monthsAtOrAbove: 0, broken: false, brokenMonth: null }, lastMonthEndISO: '2026-11-30' } });
+        const month = planMonthRun(f).sim.rows[1];
+        for (const path of MACRO_PATHS) {
+          const macro = macroRunOf(f, path, 5).run.sim.rows[1];
+          expect(month.strikeDrawn, `ONE STORY ${share} THIS MONTH`).toBe(0);
+          if (path !== 'floor' && macro.multiple! >= 1) { climbed++; continue; }   // Fair from just under support is over it in a month
+          expect(macro.strikeDrawn, `ONE STORY ${share} ${path}`).toBe(0);
+          expect(['paused', 'broken'], `ONE STORY ${share} ${path} at a halt`).toContain(macro.policyZone);
+          halts++;
+        }
+        if (macroRunOf(f, 'floor', 5, 'month').run.sim.rows[1].strikeDrawn > 0) borrowed++;
+      }
+    }
+    expect([halts + climbed, borrowed], 'ONE STORY non-vacuous: on the old start the same months borrow').toEqual([48, 16]);
+    expect(halts, 'ONE STORY non-vacuous: the halts').toBeGreaterThanOrEqual(40);
   });
 });
 
@@ -167,7 +232,7 @@ describe('⭐ HORIZON — whole years, never past the faces\' cap', () => {
     expect(macroRunOf(facts(), 'floor', 500).months, 'HORIZON a run never longer than the cap').toBe(240);
   });
 
-  it('⭐ DEFAULTS — Macro opens where the Decision face opens: Support, on the line, five years, capped at twenty', () => {
+  it('⭐ DEFAULTS — Macro opens where the Decision face opens: Support, five years, capped at twenty; its window alone follows the price (⭐ OPENS)', () => {
     // mutation: the Decision face's default horizon or path changes and Macro's doesn't → red
     const face = readFileSync(join(process.cwd(), 'src/components/Almanac/DecisionFace.tsx'), 'utf8');
     expect(face, 'DEFAULTS the face\'s horizon').toContain('const DEFAULT_HORIZON_MONTHS = 60;');

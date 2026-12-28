@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
 import { onScreenNow } from '../../lib/onScreen';
+import { canvasDpr, frameDue, newPace } from './canvasPace';
 import { regionAt, type EngineScene, type Rect } from './engineScene';
-import { drawFrame, newMotion, type Tones } from './engineDraw';
+import { drawFrame, letGo, newMotion, travelling, type Tones } from './engineDraw';
 import { MAT } from './enginePalette';
 import type { EnginePart } from './engineView';
 import styles from './EngineFace.module.css';
@@ -12,7 +13,8 @@ import styles from './EngineFace.module.css';
  * prototypes' drawing (`engineDraw`), and keeps only motion between scenes, never saved.
  *
  * The frame loop runs only while the page is visible, the canvas is on screen (the observer's newest word —
- * `lib/onScreen.ts`) and motion is allowed; under reduced motion each scene is one still frame. Colours are the app's tokens, read from CSS, and the machine's own paint
+ * `lib/onScreen.ts`) and motion is allowed; under reduced motion each scene is one still frame. How often and how sharply it
+ * draws is `canvasPace.ts`'s: every frame while something travels (`travelling`), thirty a second otherwise. Colours are the app's tokens, read from CSS, and the machine's own paint
  * (`enginePalette`): no colour is written here.
  *
  * The hand, as in the prototypes: a drag on the piston tries a price — it holds where it was taken, the scale holds still
@@ -73,6 +75,7 @@ export default function EngineCanvas({ scene, reducedMotion, label, openPart, on
   const visible = usePageVisibility();
   const [onScreen, setOnScreen] = useState(true);
   const frame = useRef(0);
+  const pace = useRef(newPace());
   sceneRef.current = scene;
   openRef.current = openPart;
 
@@ -83,7 +86,7 @@ export default function EngineCanvas({ scene, reducedMotion, label, openPart, on
     if (ctx === null) return;
     if (tones.current === null) tones.current = readTones(cv);
     const s = sceneRef.current;
-    const dpr = Math.min(2.5, typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1);
+    const dpr = canvasDpr(pace.current, typeof window !== 'undefined' ? window.devicePixelRatio : 1);
     if (cv.width !== Math.round(s.W * dpr) || cv.height !== Math.round(s.H * dpr)) {
       cv.width = Math.round(s.W * dpr);
       cv.height = Math.round(s.H * dpr);
@@ -95,6 +98,13 @@ export default function EngineCanvas({ scene, reducedMotion, label, openPart, on
     if (h !== null) h.style.transform = `translate(${s.bay.cX - 8}px, ${yP - 24}px)`;   // the handle rides the piston
   }, [reducedMotion]);
   const still = useCallback(() => draw(typeof performance !== 'undefined' ? performance.now() : 0), [draw]);
+
+  // What it drew goes with it (2026-12-23).
+  useEffect(() => {
+    const m = motion.current;
+    const cv = canvasRef.current;
+    return () => letGo(m, cv);
+  }, []);
 
   // The frame loop: only while visible, on screen and in motion; otherwise one still frame a scene.
   useEffect(() => {
@@ -116,7 +126,7 @@ export default function EngineCanvas({ scene, reducedMotion, label, openPart, on
       return;
     }
     const tick = (ts: number): void => {
-      draw(ts);
+      if (frameDue(pace.current, ts, travelling(sceneRef.current, motion.current))) draw(ts);
       frame.current = requestAnimationFrame(tick);
     };
     frame.current = requestAnimationFrame(tick);

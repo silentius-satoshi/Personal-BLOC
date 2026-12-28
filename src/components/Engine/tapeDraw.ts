@@ -123,14 +123,21 @@ export const TAPE_FILL_TOP: Record<TapeLook, number> = { engine: 0.16, plain: 0.
 
 export interface TapeDrawn { penX: number; penY: number; col: string; stale: boolean; TW: number; span: number }
 
+/** A tape that heard no price for this long starts over from the minute closes: the app was hidden (the feed sleeps there),
+ *  and a straight line across the gap would hide what the price did meanwhile. One rule for both tapes — it was the chart's
+ *  strip's alone (BL65), and the Engine's drew a flat line over the minutes a phone slept. */
+export const TAPE_GAP_MS = 90_000;
+
 /**
  * A live price heard: kept as the tape's newest (one within 0.9 s of the last replaces it — the feed's ≤1 a second), its
- * move noted in `newTick` for the frame to answer. True when the price moved (the Engine's chamber fires that way).
+ * move noted in `newTick` for the frame to answer. True when the price moved (the Engine's chamber fires that way). After a
+ * gap (`TAPE_GAP_MS`) the tape starts over with it.
  */
 export function hearTick(m: TickMotion, lv: TapePoint | null): boolean {
   if (lv === null || lv.t === m.seenLive) return false;
   m.seenLive = lv.t;
   const a = m.ticks;
+  if (a.length > 0 && lv.t - a[a.length - 1].t > TAPE_GAP_MS) a.length = 0;
   const last = a.length > 0 ? a[a.length - 1] : null;
   if (last !== null && lv.t - last.t < 900) { last.p = lv.p; return false; }
   if (last !== null && !(lv.t > last.t)) return false;

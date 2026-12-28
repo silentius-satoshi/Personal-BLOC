@@ -51,12 +51,13 @@ const M14_ARIA = 'The whole machine, at Jan 2028, on the Support path. The 4-yea
   + "At support: Coinbase 48% · Strike 28%. Income pays this month's bills. The line has paid $0 of bills so far. Cold storage holds ₿0.000.";
 const LAST = 'Nov 2031: 54.65% buffer to the liquidation price';
 
-async function start(page: Page, opts: { seed?: Record<string, unknown>; history?: boolean } = {}): Promise<void> {
+async function start(page: Page, opts: { seed?: Record<string, unknown>; history?: boolean | string } = {}): Promise<void> {
   await page.clock.setFixedTime(NOW);
   await page.route(/api\.coinbase\.com\/v2\/prices/, (r) => r.abort());
   await page.route(/\/api\/btc-candles/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify(candles()) }));
-  if (opts.history === true) {
-    await page.route(/blockchain\.info/, (r) => r.fulfill({ contentType: 'application/json', body: HISTORY }));
+  if (opts.history) {
+    const body = opts.history === true ? HISTORY : opts.history;
+    await page.route(/blockchain\.info/, (r) => r.fulfill({ contentType: 'application/json', body }));
   } else {
     await page.route(/blockchain\.info|\/api\/btc-history/, (r) => r.abort());
   }
@@ -76,12 +77,21 @@ const lamp = (page: Page, k: 'outside' | 'engine' | 'plan'): Locator => board(pa
 const playBtn = (page: Page): Locator => page.locator('[data-engine-player] [data-playing]');
 const seg = (page: Page, group: string, name: string): Locator => page.getByRole('group', { name: group }).getByRole('button', { name, exact: true });
 
-async function openMacro(page: Page, opts: { seed?: Record<string, unknown>; history?: boolean } = {}): Promise<void> {
+async function openMacro(page: Page, opts: { seed?: Record<string, unknown>; history?: boolean | string } = {}): Promise<void> {
   await start(page, opts);
   await header(page, 'Engine').click();
   await views(page).getByRole('button', { name: /^Macro/ }).click();
   await expect(macro(page)).toBeVisible();
 }
+/** Micro's words as a phone shows them: the level and the buffer over the picture, its two sentences under it, and the
+ *  Dashboard's at-support line — in Macro's order, which keeps all four over its picture. */
+async function microWords(page: Page): Promise<string[]> {
+  const over = page.locator('[data-engine-status]');
+  const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+  return [flat(await over.locator('> span').innerText()), flat(await over.locator('h1').innerText()),
+    flat(await page.locator('[data-engine-under]').innerText()), flat(await over.locator('p').innerText())];
+}
+const underToday = ([level, buffer, said, support]: string[]): string => `${level}\nToday: ${buffer}\n\n${said}\n\n${support}`;
 /** Everything the browser keeps for the app, to see that Macro wrote nothing — but for what other parts keep as the test
  *  passes through them: the header's own page (`simpleView`) and the Dashboard chart's cache of public prices. */
 const kept = (page: Page): Promise<string> => page.evaluate(() => JSON.stringify([localStorage, sessionStorage].map((box) =>
@@ -189,14 +199,15 @@ test.describe('the Engine · Macro (BL61 step 2)', () => {
     await start(page);
     await header(page, 'Engine').click();
     const status = page.locator('[data-engine-status]');
-    const microText = await status.innerText();
-    expect(microText, 'TODAY premise: Micro\'s status on this seed').toMatch(
-      /^Safe\n41\.86% buffer to the liquidation price\n\nCoinbase sells coins to repay the loan only if bitcoin falls below \$58,140\. The loan is 50\.0% of the coins' value; its limit is 86\.0%\.\n\nIf BTC were at support \(\$67,175\): 74\.4% LTV — over the plan's 45% limit$/);
+    const words = await microWords(page);
+    expect(words, 'TODAY premise: Micro\'s status on this seed').toEqual(['Safe', '41.86% buffer to the liquidation price',
+      "Coinbase sells coins to repay the loan only if bitcoin falls below $58,140. The loan is 50.0% of the coins' value; its limit is 86.0%.",
+      "If BTC were at support ($67,175): 74.4% LTV — over the plan's 45% limit"]);
     await views(page).getByRole('button', { name: /^Macro/ }).click();
     await expect(heading(page, TODAY)).toBeVisible();
     const macroText = await status.innerText();
     // the same words, the month named — then the alignment bar
-    expect(macroText.startsWith(microText.replace('41.86% buffer', 'Today: 41.86% buffer')), `TODAY Macro's status is Micro's under "Today: " — got ${JSON.stringify(macroText)}`).toBe(true);
+    expect(macroText.startsWith(underToday(words)), `TODAY Macro's status is Micro's under "Today: " — got ${JSON.stringify(macroText)}`).toBe(true);
     await expect(status.locator('[data-over]'), 'TODAY over the plan\'s limit at support: said in amber').toHaveAttribute('data-over', 'true');
     await expect(when(page), 'TODAY the player\'s date').toHaveText('Today · $100K');
     await expect(page.getByRole('button', { name: 'Back to today' }), 'TODAY already there').toBeDisabled();
@@ -214,12 +225,12 @@ test.describe('the Engine · Macro (BL61 step 2)', () => {
     await start(page, { seed });
     await header(page, 'Engine').click();
     const status = page.locator('[data-engine-status]');
-    const microText = await status.innerText();
-    expect(microText, 'TODAY premise: Micro names this month\'s move').toMatch(
-      /If BTC were at support \(\$67,175\): 74\.4% LTV — over the plan's 45% limit; this month's move brings it within$/);
+    const words = await microWords(page);
+    expect(words[3], 'TODAY premise: Micro names this month\'s move').toBe(
+      "If BTC were at support ($67,175): 74.4% LTV — over the plan's 45% limit; this month's move brings it within");
     await views(page).getByRole('button', { name: /^Macro/ }).click();
     await expect(heading(page, TODAY)).toBeVisible();
-    expect((await status.innerText()).startsWith(microText.replace('41.86% buffer', 'Today: 41.86% buffer')), 'TODAY Macro\'s status is Micro\'s, the move\'s clause too').toBe(true);
+    expect((await status.innerText()).startsWith(underToday(words)), 'TODAY Macro\'s status is Micro\'s, the move\'s clause too').toBe(true);
     await expect(status.locator('[data-over]'), 'TODAY over the limit, as it stands').toHaveAttribute('data-over', 'true');
     await expect(macro(page), 'TODAY the picture reads the same position: Coinbase at support as the status says it; nothing owed on Strike')
       .toHaveAttribute('aria-label', /Bitcoin is \$100,000\. At support: Coinbase 74%\. /);
@@ -583,6 +594,50 @@ test.describe('the Engine · Macro (BL61 step 2)', () => {
     await expect(macro(page), 'SAME PLAN the same coins in cold storage').toHaveAttribute('aria-label', new RegExp(`Cold storage holds ₿${coins![1].replace('.', '\\.')}\\.$`));
   });
 
+  test('⭐ UNDER SUPPORT — BTC a third under support, one month-end short of the break: both views say the plan is paused and what November decides, neither borrows next month, and the step up is the owner\'s to pick', async ({ page }) => {
+    // the price history, invented: September closed over support, October 25% under it — one month-end counted
+    const day = (y: number, m: number, d: number): number => Date.UTC(y, m, d) / 1000;
+    const history = JSON.stringify({ values: [{ x: 1230940800, y: 0.1 }, { x: day(2026, 7, 31), y: 90000 }, { x: day(2026, 8, 30), y: 80000 }, { x: day(2026, 9, 31), y: 49000 }] });
+    await openMacro(page, { seed: { btcPrice: 45000, cbLoanBalance: 12000, advisorActualBlocBalance: 6000 }, history });
+    const halt = page.locator('[data-engine-halt]');
+    const PAUSED = /^Today the plan is paused below support: no new debt\. If November closes under \$6\d,\d{3} too, that lasts until 6 month-ends in a row back at support\.$/;
+    await expect(halt, 'UNDER SUPPORT Macro: the plan\'s state, not "within … if BTC were at support"').toHaveText(PAUSED);
+    const said = await halt.innerText();
+    await expect(board(page).getByText('Alignment: Nearly aligned. Not in line: outside.', { exact: true })).toHaveCount(1);
+    await expect(lamp(page, 'outside')).toHaveAttribute('aria-label', /^Outside: the price is 3\d% under support \(Paused — below support\)\.$/);
+    // it opens on two years: next month the model breaks and the line pays nothing
+    const back = (name: string): Locator => seg(page, 'How soon the price gets to its path', name);
+    await expect(back('2 years'), 'UNDER SUPPORT the window it opens on').toHaveAttribute('aria-pressed', 'true');
+    const note = page.getByText(/Your saved plan, run on this path/);
+    await expect(note).toHaveText(/^Your saved plan/);
+    await scrub(page).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(halt).toHaveText('The model is broken: no new debt until 6 month-ends in a row back at support.');
+    expect(await macro(page).getAttribute('aria-label'), 'UNDER SUPPORT the line pays no bills').not.toContain("of this month's bills. The line");
+    await expect(macro(page)).toHaveAttribute('aria-label', /The line has paid \$0 of bills so far\./);
+    // the old start, by hand: said over the note, and next month the plan borrows again
+    await back('1 month').click();
+    await expect(note, 'UNDER SUPPORT the step is said').toHaveText(/^This path has bitcoin \d\d% higher next month\. Your saved plan/);
+    await expect(halt, 'UNDER SUPPORT back on the line: no halt').toHaveCount(0);
+    await expect(macro(page)).toHaveAttribute('aria-label', /The line has paid \$[1-9][\d,]* of bills so far\./);
+    // never: at a halt to the last month
+    await back('Never').click();
+    await scrub(page).focus();
+    await page.keyboard.press('End');
+    await expect(halt).toHaveText('The model is broken: no new debt until 6 month-ends in a row back at support.');
+    await expect(macro(page)).toHaveAttribute('aria-label', /The line has paid \$0 of bills so far\./);
+    // Micro says the same of today, and its month agrees: nothing drawn, and the red line's own way
+    await views(page).getByRole('button', { name: /^Micro/ }).click();
+    await expect(halt, 'UNDER SUPPORT Micro: the same sentence').toHaveText(said);
+    await expect(page.locator('[data-engine-month]')).toContainText('The payments go to Strike, so interest still lifts the red line $');
+    // kept for the session, never stored: a reload follows the price again
+    expect(await kept(page)).not.toMatch(/never|MacroBack|"back"/);
+    await page.reload();
+    await header(page, 'Engine').click();
+    await views(page).getByRole('button', { name: /^Macro/ }).click();
+    await expect(back('2 years')).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('⭐ STILL — under reduced motion the picture asks for no frames: each month is one still frame, and Play still steps the months', async ({ page }) => {
     // mutation: the frame loop running under reduced motion → red
     await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -923,9 +978,9 @@ test.describe('the Engine · Macro (BL61 step 2)', () => {
     await expect(heading(page, 'Jan 2027: There is no Coinbase loan, so Coinbase can sell nothing.'), 'NO COINBASE LOAN the month after').toBeVisible();
   });
 
-  test('⭐ LIVE TICK — while the feed is live the facts are new every second: a second\'s price lays out today\'s words alone, not the whole run\'s', async ({ page }) => {
+  test('⭐ LIVE TICK — while the feed is live the facts are new every second: a second\'s price lays out nothing at all, and a longer run one text for each shape of its words, not for each month', async ({ page }) => {
     // mutation: nothing remembered — every month's words laid out again at each new price (some 110 layouts a second for
-    // five years, 360 for twenty) → red. The clock runs here, as in the Engine's LIVE FEED: the feed lets one price a
+    // five years, 360 for twenty) → red; a text remembered by its very digits (each new price's "41.91%" laid out) → red. The clock runs here, as in the Engine's LIVE FEED: the feed lets one price a
     // second through. No month is named: the day is the machine's own.
     let feed: WebSocketRoute | null = null;
     await page.routeWebSocket(/ws-feed\.exchange\.coinbase\.com/, (ws) => { feed = ws; ws.onMessage(() => {}); });
@@ -958,12 +1013,21 @@ test.describe('the Engine · Macro (BL61 step 2)', () => {
     await expect(heading(page, 'Today: 41.91% buffer to the liquidation price'), 'LIVE TICK today\'s words follow the live price').toBeVisible();
     await page.waitForTimeout(150);
     const changes = await page.evaluate(() => (window as unknown as { __twin: number }).__twin);
-    expect(changes, 'LIVE TICK premise: today\'s new words were laid out in the twin').toBeGreaterThan(0);
-    expect(changes, 'LIVE TICK …and they alone: one text, not the run\'s sixty-one').toBeLessThanOrEqual(40);
+    expect(changes, 'LIVE TICK a price that changes digits alone: nothing is laid out').toBe(0);
     expect(await month(page), 'LIVE TICK the month shown is still today').toBe(0);
     expect(await drop(), 'LIVE TICK the picture where it was').toBe(drop0);
     expect(await page.locator('[data-engine-sizer] [data-size]').evaluateAll((els) => els.filter((e) => e.children.length === 0).map((e) => e.textContent).join('')),
       'LIVE TICK the twin is left empty').toBe('');
+    // twenty years: 241 months' words, laid out once for each shape. Mutation: once for each month → red
+    await page.evaluate(() => { (window as unknown as { __twin: number }).__twin = 0; });
+    await seg(page, 'How far', '20 yr').click();
+    await expect(scrub(page)).toHaveAttribute('max', '240');
+    await page.waitForTimeout(150);
+    const run = await page.evaluate(() => (window as unknown as { __twin: number }).__twin);
+    expect(run, 'LIVE TICK premise: the twin is watched — a longer run has shapes of its own to lay out').toBeGreaterThan(0);
+    expect(run, 'LIVE TICK …far fewer than a change for each of its 241 months (about 100; some 900 with a text for each)').toBeLessThan(241);
+    await seg(page, 'How far', '5 yr').click();
+    await expect(scrub(page)).toHaveAttribute('max', '60');
     // v1.4 (Claude Code's m5): the stop Play reached is the path's, the horizon's and the month's, so a new saved price's
     // run keeps "again" there (mutation: the stop keyed on the run object — a new run takes "again" away → red)
     await scrub(page).fill('59');

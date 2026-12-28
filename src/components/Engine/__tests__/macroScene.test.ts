@@ -48,7 +48,7 @@ const todayOf = (f: PlanMonthFacts, support: number): MonthCard => rowCard(safet
 } as CyclingRow, support);
 const factsOf = (f: PlanMonthFacts, path: MacroPath = 'floor', years = 5, over: Partial<MacroFacts> = {}): MacroFacts => {
   const macro = macroRunOf(f, path, years);
-  return { safety: safetyOf(f), today: todayOf(f, macro.run.supportPath[0]), macro, feed: 'live', dayChangePct: 1.2, ...over };
+  return { safety: safetyOf(f), today: todayOf(f, macro.run.supportPath[0]), halt: null, macro, feed: 'live', dayChangePct: 1.2, ...over };
 };
 
 const GRID: Partial<PlanMonthFacts>[] = [
@@ -341,6 +341,54 @@ describe('⭐ BOARD — Outside · Engine · Plan, and one verdict', () => {
     expect(lamp({ dayChangePct: 20, feed: 'manual' }).outsideFig.dayChangePct, 'OUTSIDE a typed price shows no move').toBeNull();
   });
 
+  it('⭐ OUTSIDE — today at a halt: the worse of the day\'s move and the plan\'s state is the lamp\'s, and the one it says; never aligned', () => {
+    // mutation: today graded on the day's move alone (as it shipped: green, 32% under support) → red
+    const paused = { state: 'paused' as const, rearm: 6, backSoFar: null, decides: null };
+    const broken = { ...paused, state: 'broken' as const, backSoFar: 0 };
+    const g = { price: 45_000, cbDebt: 12_000 };
+    const at = (halt: MacroFacts['halt'], dayChangePct: number | null, feed: MacroFacts['feed'] = 'live') => lamp({ halt, dayChangePct, feed }, 0, g);
+    const F = factsOf(plan(g));
+    const k = 45_000 / F.macro.run.supportPath[0];
+    expect(k, 'OUTSIDE premise: under support').toBeLessThan(0.7);
+    for (const [halt, pct, level, says] of [
+      [paused, 0.4, 'watch', 'paused'], [paused, 7, 'watch', 'paused'], [paused, -14, 'off', null], [broken, -14, 'off', 'broken'], [broken, 0, 'off', 'broken'], [paused, null, 'watch', 'paused'],
+    ] as const) {
+      const s = at(halt, pct);
+      expect([s.lamps.outside.level, s.outsideFig.zone], `OUTSIDE ${halt.state} on a ${pct}% day`).toEqual([level, says]);
+      expect(s.outsideFig.dayChangePct, 'OUTSIDE one reading, not two').toBe(says === null ? pct : null);
+      if (says !== null) expect(s.outsideFig.multiple).toBeCloseTo(k, 12);
+      expect(s.verdict, 'OUTSIDE never aligned at a halt').not.toBe('ok');
+      expect(s.out).toContain('outside');
+    }
+    expect(at(paused, null, 'manual').lamps.outside.level, 'OUTSIDE a typed price under support says so').toBe('watch');
+    expect(at(null, 0.4).lamps.outside.level, 'OUTSIDE no halt: the day\'s move').toBe('ok');
+  });
+
+  it('⭐ HALT — each month\'s is the run\'s own zone, with its re-arm; today\'s is the plan\'s; none after Coinbase sells', () => {
+    // mutation: today's halt carried onto a travelled month; a halt said over a sale → red
+    const today = { state: 'paused' as const, rearm: 6, backSoFar: null, decides: { monthEndISO: '2026-12-31', usd: 60_000 } };
+    const F = factsOf(plan({ price: 45_000, cbDebt: 12_000 }), 'floor', 5, { halt: today });
+    const kinds = new Set<string>();
+    F.macro.run.sim.rows.forEach((r, t) => {
+      const h = macroScene(F, 390, t).halt;
+      if (t === 0) { expect(h).toBe(today); return; }
+      const want = r.policyZone === 'paused' || r.policyZone === 'broken' ? { state: r.policyZone, rearm: 6, backSoFar: null, decides: null } : null;
+      expect(h, `HALT month ${t}`).toEqual(want);
+      kinds.add(h?.state ?? 'runs');
+    });
+    expect([...kinds].sort(), 'HALT non-vacuous').toEqual(['broken', 'paused', 'runs']);
+    // a loan past its level under support: Coinbase sells, and months after it the price is still under support
+    const sold = factsOf(plan({ price: 45_000, cbDebt: 41_000 }), 'floor', 5);
+    const liq = sold.macro.run.sim.liqMonth;
+    expect(liq, 'HALT premise: coins are sold').not.toBeNull();
+    let under = 0;
+    for (let t = Math.max(1, liq!); t <= 60; t++) {
+      if (['paused', 'broken'].includes(String(sold.macro.run.sim.rows[t].policyZone))) under++;
+      expect(macroScene(sold, 390, t).halt, `HALT month ${t}, after a sale: other words`).toBeNull();
+    }
+    expect(under, 'HALT premise: months at a halt, sold').toBeGreaterThan(10);
+  });
+
   it('⭐ OUTSIDE — travelling: the plan\'s own zone that month — below support a little out, the breaker out', () => {
     const F = factsOf(plan());
     for (const t of [1, 5, 40]) {
@@ -448,7 +496,7 @@ describe('⭐ MONTH PART — the status and the board are read by one function, 
         const M = F.macro.run.sim.rows.length - 1;
         for (let t = 0; t <= M; t++) {
           const s = macroScene(F, 390, t);
-          const want = { months: s.months, t: s.t, now: s.now, ms: s.ms, card: s.card, soldMonth: s.soldMonth, strikeSale: s.strikeSale, lamps: s.lamps, verdict: s.verdict, out: s.out, planFig: s.planFig, outsideFig: s.outsideFig };
+          const want = { months: s.months, t: s.t, now: s.now, ms: s.ms, card: s.card, soldMonth: s.soldMonth, strikeSale: s.strikeSale, halt: s.halt, lamps: s.lamps, verdict: s.verdict, out: s.out, planFig: s.planFig, outsideFig: s.outsideFig };
           expect(macroMonth(F, t), `MONTH PART ${JSON.stringify(g)} ${path} month ${t}`).toEqual(want);
           expect(macroMonth(F, t, fig), `MONTH PART …with the run's figures handed in`).toEqual(want);
           months++;

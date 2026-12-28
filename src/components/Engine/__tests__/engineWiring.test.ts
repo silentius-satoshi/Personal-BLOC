@@ -22,6 +22,7 @@ const SCENE = read(`${DIR}/engineScene.ts`);
 const VIEW = read(`${DIR}/engineView.ts`);
 const DRAW = read(`${DIR}/engineDraw.ts`);
 const TAPE = read(`${DIR}/tapeDraw.ts`);
+const ART = read(`${DIR}/machineArt.ts`);
 const PALETTE = `${DIR}/enginePalette.ts`;
 const THEME_FILE = `${DIR}/engineTheme.ts`;
 const importsOf = (src: string): string[] => [...src.matchAll(/^import[\s\S]*?from '([^']+)';/gm)].map((m) => m[1]);
@@ -64,7 +65,7 @@ describe('⭐ one source for each figure', () => {
     expect(read('src/components/Almanac/planMonthView.ts'), 'ONE SOURCE premise: THIS MONTH\'s "paid"').toContain(
       'const paid = streams.paydown + streams.cbPaydown;');
     expect(FACE, 'ONE SOURCE the panel, on the pipes\' figures').toContain(
-      'const stroke = scene.card.flows !== null ? monthStroke(scene.card.flows, log.loggedUsd, scene.card.cbLiq > 0) : null;');
+      'const stroke = scene.card.flows !== null ? monthStroke(scene.card.flows, log.loggedUsd, scene.redLine) : null;');
   });
 });
 
@@ -96,6 +97,54 @@ describe('⭐ the frame loop', () => {
     expect(CANVAS, 'FRAMES a still frame otherwise').toMatch(/if \(!running\) \{[\s\S]*?still\(\);/);
     expect(CANVAS, 'FRAMES cancelled on leaving').toContain('return () => cancelAnimationFrame(frame.current);');
     expect(FACE, 'FRAMES the motion preference').toContain('const reducedMotion = useReducedMotion();');
+  });
+
+  it('⭐ PACE — both canvases are drawn as often and as sharply as `canvasPace.ts` says, and by nothing else', () => {
+    const macro = strip(read(`${DIR}/MacroCanvas.tsx`));
+    for (const [name, src, moving] of [['Micro', CANVAS, 'travelling'], ['Macro', macro, 'macroTravelling']] as const) {
+      // Mutation: every frame drawn at rest, or a cap of the canvas's own → red
+      expect(src, `PACE ${name}: a frame when one is due`).toContain(`if (frameDue(pace.current, ts, ${moving}(sceneRef.current, motion.current))) draw(ts);`);
+      expect(src, `PACE ${name}: as sharp as the pace says`).toContain("const dpr = canvasDpr(pace.current, typeof window !== 'undefined' ? window.devicePixelRatio : 1);");
+      expect(src.match(/devicePixelRatio/g)?.length, `PACE ${name}: read once`).toBe(1);
+      expect(src, `PACE ${name}: its own, from the picture's opening`).toContain('const pace = useRef(newPace());');
+    }
+    expect(importsOf(read(`${DIR}/canvasPace.ts`)), 'PACE the rule is pure').toEqual([]);
+  });
+
+  it('⭐ LET GO — both canvases free what they drew as they close, once: a phone gives all of a page\'s canvases one small store', () => {
+    for (const [name, src] of [['Micro', CANVAS], ['Macro', strip(read(`${DIR}/MacroCanvas.tsx`))]] as const) {
+      // Mutation: left to the browser, or let go with every new scene (each frame would paint every part again) → red
+      expect(src, `LET GO ${name}`).toMatch(/useEffect\(\(\) => \{\s*const m = motion\.current;\s*const cv = canvasRef\.current;\s*return \(\) => letGo\(m, cv\);\s*\}, \[\]\);/);
+      expect(src.match(/letGo\(/g)?.length, `LET GO ${name}: nowhere else`).toBe(1);
+    }
+  });
+
+  it('⭐ HELD — the tube\'s frame goes from one scene to the next, and from one visit to the next; in memory alone', () => {
+    // Mutation: the frame not handed back (a new one at every price: the red line climbs in a crash, as it did) → red
+    expect(FACE, 'HELD handed to the next scene').toContain('const scene = useMemo(() => engineScene(facts, width, tried, heldFrame.current), [facts, width, tried]);');
+    expect(FACE, 'HELD kept from this one').toContain('useEffect(() => { heldFrame.current = scene.frame; lastFrame = scene.frame; }, [scene.frame]);');
+    expect(FACE, 'HELD from the last visit').toContain('const heldFrame = useRef<TubeFrame | null>(lastFrame);');
+    expect(SCENE, 'HELD the frame it gives back is the held one, never the stretch for a tried price').toMatch(
+      /const frame = tubeFrame\(held, realPrice, owesCb \? cbLiq : 0\);\s*const scale: PriceScale = isTried \? frameWith\(frame, price\) : frame;/);
+    expect(DRAW, 'HELD the canvas fits no scale of its own').toMatch(/const tl = Math\.log\(s\.scale\.lo\);\s*const th = Math\.log\(s\.scale\.hi\);/);
+  });
+
+  it('⭐ FIRST SCREEN — on a phone the picture comes before the sentences, under a headline of one height; Macro\'s Play row rests on the screen\'s bottom', () => {
+    const css = strip(read(`${DIR}/EngineFace.module.css`));
+    const phone = css.slice(css.lastIndexOf('@media (max-width: 720px)'), css.lastIndexOf('@media (max-width: 374px)'));
+    expect(FACE, 'FIRST SCREEN the script\'s phone is the stylesheet\'s').toContain("const PAGE_PHONE_MQ = '(max-width: 720px)';");
+    // the two sentences: over the picture on a computer, under it on a phone — said once either way. Mutation: both, or neither → red
+    const [over, picture, under] = ['{!phone && <p className={styles.verdictSub}>{status.sub}</p>}', '<EngineCanvas',
+      '{phone && <p className={styles.subUnder} data-engine-under="">{status.sub}</p>}'].map((x) => FACE.indexOf(x));
+    expect(over > 0 && over < picture && picture < under, 'FIRST SCREEN over it on a computer, under it on a phone').toBe(true);
+    expect(FACE.match(/\{status\.sub\}/g)?.length, 'FIRST SCREEN no third').toBe(2);
+    // the headline keeps one height, so the picture stays put as a drag crosses the liquidation price (e2e STILL)
+    expect(phone, 'FIRST SCREEN the headline\'s height').toMatch(/\.micro > \.verdict \{[^}]*min-height: 57px;/);
+    expect(css, 'FIRST SCREEN on a narrow one, its two lines').toMatch(/@media \(max-width: 374px\) \{\s*\.micro > \.verdict \{ min-height: 65px; \}/);
+    expect(phone, 'FIRST SCREEN the bar\'s own name: the header\'s tab says it').toContain('.brand { display: none; }');
+    // Mutation: the player left in its place (1.4 screens down), or fixed → red
+    expect(phone, 'FIRST SCREEN Play and the slider in reach').toMatch(/\.playerMain \{\s*position: sticky;\s*bottom: calc\(8px \+ env\(safe-area-inset-bottom, 0px\)\);/);
+    expect(css.slice(0, css.lastIndexOf('@media (max-width: 720px)')), 'FIRST SCREEN on a computer, the one card').toContain('.playerMain, .playerMore { display: contents; }');
   });
 
   it('⭐ HAND — the drag lives on the piston\'s handle (no page scroll stolen elsewhere); a tap is not a drag', () => {
@@ -304,8 +353,13 @@ describe('⭐ the walls', () => {
     }
     expect(SCENE, 'LAYERS the cycle, a type').toMatch(/^import type \{ CycleLeg \} from '\.\.\/\.\.\/simulation\/cycleModel';$/m);
     expect(VIEW, 'LAYERS the words import no belief at run time').not.toMatch(/^import \{[^}]*\} from '[^']*(cycleModel|powerLaw|cyclePath)'/m);
-    expect(importsOf(DRAW).sort(), 'LAYERS the drawing reads the scene, the words, the paint and the tape\'s drawing, nothing else')
-      .toEqual(['../../simulation/safetyView', './engineScene', './enginePalette', './engineView', './tapeDraw'].sort());
+    expect(importsOf(DRAW).sort(), 'LAYERS the drawing reads the scene, the words, the paint, the machine\'s parts and the tape\'s drawing, nothing else')
+      .toEqual(['../../simulation/safetyView', './engineScene', './enginePalette', './engineView', './machineArt', './tapeDraw'].sort());
+    // the machine's parts (2026-12-23): the paint, the flywheel's measures and the shared shapes — they know no loan, no price
+    // and no word, so how a part looks can never change what it says. Mutation: a part that reads the scene, or prints → red
+    expect(importsOf(ART).sort(), 'LAYERS the parts read the paint, a measure and two shapes').toEqual(['./enginePalette', './engineScene', './tapeDraw'].sort());
+    expect(ART, 'LAYERS from the scene, the flywheel\'s measures alone').toMatch(/^import \{ rotorDims \} from '\.\/engineScene';$/m);
+    expect(strip(ART), 'LAYERS the parts print nothing and name no loan').not.toMatch(/fillText|strokeText|measureText|\.font\b|EngineScene|liqPrice|cbDebt|Coinbase|Strike/);
     // the tape's drawing (BL65: the Dashboard chart's LIVE strip draws it too): the paint, and a point's shape — nothing
     // of the Engine's scene or words at run time, so it says nothing of the loans. Mutation: the tape reading the scene → red
     expect(importsOf(TAPE).sort(), 'LAYERS the tape\'s drawing reads the paint alone').toEqual(['./enginePalette', './engineScene'].sort());

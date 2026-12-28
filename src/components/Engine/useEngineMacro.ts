@@ -3,7 +3,7 @@ import { usePlanMonth } from '../Almanac/usePlanMonth';
 import { useBtcHistory } from '../../hooks/useBtcHistory';
 import { withLivePoint } from '../../lib/liveFeed';
 import { lineChangePct } from '../../lib/priceMove';
-import { macroRunOf, type MacroPath, type MacroRun } from './macroRun';
+import { macroRunOf, type MacroBack, type MacroPath, type MacroRun } from './macroRun';
 import type { MacroSteady } from './macroView';
 
 /**
@@ -14,10 +14,10 @@ import type { MacroSteady } from './macroView';
  * the chosen horizon through the plan's own builder (`planPathRun`). So Macro's month 0 is THIS MONTH's month 0, and a
  * new price, a new entry or a changed plan re-runs both.
  */
-export function useEngineMacro(path: MacroPath, years: number): MacroRun {
+export function useEngineMacro(path: MacroPath, years: number, picked: MacroBack | null): MacroRun {
   const pm = usePlanMonth();
   const facts = pm.run.facts;
-  return useMemo(() => macroRunOf(facts, path, years), [facts, path, years]);
+  return useMemo(() => macroRunOf(facts, path, years, picked), [facts, path, years, picked]);
 }
 
 /**
@@ -41,6 +41,9 @@ export const SIZE = { text: 'text', chip: 'chip', head: 'head', sub: 'sub', at: 
 /** What each text, each pair of the bar's words and each reading measured, under the layout they were measured in. */
 interface Seen { layout: string; text: Map<string, number>; cell: Map<string, number>; read: Map<string, number> }
 const unseen = (layout: string): Seen => ({ layout, text: new Map(), cell: new Map(), read: new Map() });
+/** Two texts that differ in their digits alone wrap alike — the page's digits are all one width (`tabular-nums`) — so each
+ *  shape is laid out once: a twenty-year run is a few dozen shapes, not 241 texts, and a live price's new digits are none. */
+export const shapeOf = (text: string): string => text.replace(/\d/g, '0');
 /** A part a month's text does not have, in its key (a chip or an at-support line that is not there is not an empty one). */
 const NO_PART = '\u0000';
 
@@ -56,8 +59,8 @@ const NO_PART = '\u0000';
  * width does not, so widening the window there changes how the words wrap with no new width to see.
  *
  * Only what has not been measured in this layout is laid out (`seen`): while the feed is live the facts are new every
- * second, but a second's price changes today's words alone — so that is one text laid out, not the whole run's (which a
- * twenty-year run made some 360 layouts a second). A new layout forgets them all. The twin is left empty.
+ * second, but a second's price changes today's digits alone, and a text is known by its shape (`shapeOf`) — so it lays out
+ * nothing (a twenty-year run made some 360 layouts a second). A new layout forgets them all. The twin is left empty.
  * It reads layout and writes nothing but its own hidden text.
  */
 export function useSteadyHeights(steady: MacroSteady): { sizerRef: RefObject<HTMLDivElement>; textMin: number | null; barMin: number | null } {
@@ -80,8 +83,8 @@ export function useSteadyHeights(steady: MacroSteady): { sizerRef: RefObject<HTM
       let textH = 0;
       let wroteText = false;
       for (const t of steady.texts) {
-        const key = [t.chip ?? NO_PART, t.head, t.sub, t.at ?? NO_PART].join('\n');
-        let h = old.text.get(key);
+        const key = shapeOf([t.chip ?? NO_PART, t.head, t.sub, t.at ?? NO_PART].join('\n'));
+        let h = now.text.get(key) ?? old.text.get(key);
         if (h === undefined) {
           wroteText = true;
           // a part a month does not have is taken out, as the status itself leaves it out (the headline is then first)
@@ -101,8 +104,8 @@ export function useSteadyHeights(steady: MacroSteady): { sizerRef: RefObject<HTM
       let barH = 0;
       let wroteCell = false;
       for (const c of steady.cells) {
-        const key = `${c.word}\n${c.sub}`;
-        let h = old.cell.get(key);
+        const key = shapeOf(`${c.word}\n${c.sub}`);
+        let h = now.cell.get(key) ?? old.cell.get(key);
         if (h === undefined) { wroteCell = true; word.textContent = c.word; cellSub.textContent = c.sub; h = heightOf(bar); }
         now.cell.set(key, h);
         barH = Math.max(barH, h);
@@ -110,9 +113,10 @@ export function useSteadyHeights(steady: MacroSteady): { sizerRef: RefObject<HTM
       if (wroteCell) { word.textContent = ''; cellSub.textContent = ''; }
       let wroteRead = false;
       for (const r of steady.reads) {
-        let h = old.read.get(r);
+        const key = shapeOf(r);
+        let h = now.read.get(key) ?? old.read.get(key);
         if (h === undefined) { wroteRead = true; read.textContent = r; h = heightOf(bar); }
-        now.read.set(r, h);
+        now.read.set(key, h);
         barH = Math.max(barH, h);
       }
       if (wroteText || wroteRead) for (const n of [chip, head, sub, at, read]) n.textContent = '';

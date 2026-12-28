@@ -344,6 +344,32 @@ export function atSupportText(r: CbAtSupport, moveBringsCbWithin: boolean): stri
   return cbAtSupportLine(r, fmtUSD) + (r.over && moveBringsCbWithin ? CB_MOVE_BRINGS_WITHIN : '');
 }
 
+/**
+ * The plan at a halt: paused below support, or its breaker has tripped ("the model is broken") — and, one month-end short of
+ * the break, the month-end that decides. It is the plan's state at today's price and stays put while a price is tried.
+ */
+export interface PlanHalt {
+  state: 'paused' | 'broken';
+  /** Month-ends in a row back at support that start the plan again after a break; null when nothing does. */
+  rearm: number | null;
+  /** While broken: how many of those so far. Null on a modelled month. */
+  backSoFar: number | null;
+  /** The month-end that would break the model: its last day, and the close it counts under. Null while none would, or when
+   *  the price history doesn't reach last month's end. */
+  decides: { monthEndISO: string; usd: number } | null;
+}
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+export function planHaltText(h: PlanHalt, now: boolean): string {
+  const the = now ? 'Today the' : 'The';
+  const until = h.rearm !== null ? ` until ${h.rearm} month-ends in a row back at support` : ' for the rest of this run';
+  if (h.state === 'broken') return `${the} model is broken: no new debt${until}${h.backSoFar !== null && h.rearm !== null ? ` (${h.backSoFar} so far)` : ''}.`;
+  const decides = h.decides !== null
+    ? ` If ${MONTH_NAMES[Number(h.decides.monthEndISO.slice(5, 7)) - 1]} closes under ${fmtUSD(h.decides.usd)} too, that lasts${until}.` : '';
+  return `${the} plan is paused below support: no new debt.${decides}`;
+}
+
 /** The at-support line, under the headline while Coinbase is over the plan's limit at support (`atSupportText`); null
  *  within it, or with no reading. */
 export function atSupportNote(f: Pick<CardFigures, 'cbAtSupport' | 'moveBringsCbWithin'>): string | null {
@@ -438,6 +464,8 @@ export interface PartCard { title: string; lines: string[] }
 
 export interface CardFigures extends LabelFigures {
   realPrice: number;
+  /** The tape's half hour, high to low, in percent (`roughOf`): what the motor's speed says. */
+  roughPct: number | null;
   cbAprPct: number;
   skLtv: number;
   skLevel: SafetyLevel;
@@ -450,6 +478,12 @@ export interface CardFigures extends LabelFigures {
    *  Dashboard is told it): the at-support line says so (v1.4). */
   moveBringsCbWithin: boolean;
   leg: CycleLegView | null;
+}
+
+/** What the motor's speed says. */
+export function roughText(roughPct: number | null): string {
+  return roughPct === null ? 'The motor turns while the price is live, faster the rougher the market.'
+    : `The motor turns faster the rougher the market: bitcoin ranged ${roughPct.toFixed(2)}% in this half hour.`;
 }
 
 /** A part's card, in words. */
@@ -533,7 +567,7 @@ export function partCard(part: EnginePart, f: CardFigures): PartCard {
             ? 'A price is being tried, so the motor rests; the tape still shows the market\'s last half hour.'
             : f.feed === 'manual'
               ? 'A manual price is set, so the motor rests; the tape still shows the market\'s last half hour.'
-              : f.feed === 'live' ? 'The market\'s last half hour, price by price; the motor turns while the price is live, and each new price sparks down the wire.'
+              : f.feed === 'live' ? `The market's last half hour, price by price: each new one sparks down the wire, and lifts or drops the piston its way. ${roughText(f.roughPct)}`
                 : f.feed === 'stale' ? 'The live price hasn\'t updated for a while; the tape shows the last prices it has.'
                   : 'No live price yet; the tape fills in as prices arrive.',
           TAPE_READ_NOTE,
@@ -582,8 +616,10 @@ export function engineAria(f: LabelFigures): string {
  * v2's month panel under the machine (BL68 call 3) — "One month, one stroke": what drips into the loans this month and
  * what flows out of them, as the pipes carry it. The pipes' own figures (`engineFlows`: THIS MONTH's run, month 1, and
  * the CB Loan tab's interest — no new math); what is logged so far is THIS MONTH's "paid" (the Ledger's paydowns on both
- * loans this month, `planLedgerParts`' figure). The words are v2's (`renderMM`), each 50¢ its threshold; the red line
- * is Coinbase's liquidation price, named only while there is one.
+ * loans this month, `planLedgerParts`' figure). The words began as v2's (`renderMM`), each 50¢ its threshold; the red line
+ * is Coinbase's liquidation price, named only while there is one. v2 read its direction off the two loans' total — false
+ * whenever the payments go to Strike, or coins are pledged: the line is Coinbase's alone. It is read off the plan's own next
+ * month now (`redLineMove`), and says why.
  */
 export const MONTH_TITLE = 'One month, one stroke';
 
@@ -607,15 +643,37 @@ export function monthInLabel(fl: Pick<FlowFigures, 'drawnUsd' | 'feeUsd'>): stri
   return draws && fee ? 'Interest, draws and fee in' : draws ? 'Interest and draws in' : fee ? 'Interest and fee in' : 'Interest in';
 }
 
-export function monthStroke(fl: Pick<FlowFigures, 'inUsd' | 'outUsd' | 'drawnUsd' | 'feeUsd'>, loggedUsd: number, hasLine: boolean): MonthStroke {
+/** What moves the red line by next month: how far, in dollars, and the thing that moves it most that way. */
+export type RedLineWhy = 'interest' | 'interestStrike' | 'moved' | 'coinsOut' | 'coinsIn' | 'repaid' | 'gone';
+export interface RedLineMove { byUsd: number; why: RedLineWhy }
+
+/** The red line's sentence: under a dollar it holds still; else what moves it, which way and how far. */
+export function redLineText(r: RedLineMove): string {
+  if (r.why === 'gone') return "By next month Coinbase's loan is repaid, and the red line goes.";
+  if (Math.abs(r.byUsd) < 1) return 'The red line holds still.';
+  const by = `the red line ${fmtUSD(Math.abs(r.byUsd))} by next month.`;
+  switch (r.why) {
+  case 'interest': return `Interest lifts ${by}`;
+  case 'interestStrike': return `The payments go to Strike, so interest still lifts ${by}`;
+  case 'moved': return `Debt moved onto Coinbase's loan lifts ${by}`;
+  case 'coinsOut': return `Coins leaving Coinbase lift ${by}`;
+  case 'coinsIn': return `Coins added at Coinbase lower ${by}`;
+  case 'repaid': return `Coinbase's loan shrinks, which lowers ${by}`;
+  default: { const never: never = r.why; throw new Error(`unhandled red line reason: ${String(never)}`); }
+  }
+}
+
+export function monthStroke(fl: Pick<FlowFigures, 'inUsd' | 'outUsd' | 'drawnUsd' | 'feeUsd'>, loggedUsd: number, line: RedLineMove | null): MonthStroke {
   const inn = fl.inUsd;
   const out = fl.outUsd;
   const net = inn - out;
   const pin = (inn / Math.max(1, inn + out)) * 100;
-  const say = inn < 0.5 && out < 0.5 ? 'Nothing is owed, so nothing moves through the loans this month.'
-    : Math.abs(net) < 0.5 ? `What drips in and what flows out are about even, so ${hasLine ? 'the red line holds still.' : 'the loans hold still.'}`
-      : net < 0 ? `More flows out than drips in, so the loans shrink${hasLine ? ' and the red line sinks' : ''} a little each month.`
-        : `More drips in than flows out, so the loans grow${hasLine ? ' and the red line rises' : ''} a little each month.`;
+  const nothing = inn < 0.5 && out < 0.5;
+  const loans = nothing ? 'Nothing is owed, so nothing moves through the loans this month.'
+    : Math.abs(net) < 0.5 ? 'What drips in and what flows out are about even, so the loans hold still.'
+      : net < 0 ? 'More flows out than drips in, so the loans shrink this month.'
+        : 'More drips in than flows out, so the loans grow this month.';
+  const say = nothing || line === null ? loans : `${loans} ${redLineText(line)}`;
   return {
     inLabel: monthInLabel(fl),
     inText: `+${fmtUSD(inn)}`,

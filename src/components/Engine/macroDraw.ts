@@ -1,6 +1,7 @@
 import type { PolicyState } from '../../simulation/supportPolicy';
-import { ENGINE_FONT as FONT, MAT, al, bk, tri, wh } from './enginePalette';
-import { cachedLayer, pipe3d, rotorBody, type Layer, type Tones } from './engineDraw';
+import { ENGINE_FONT as FONT, MAT, al, bk, wh } from './enginePalette';
+import { cachedLayer, type Layer, type Tones } from './engineDraw';
+import { beadArt, flowArt, pipe3d, puffArt, rotorBody, slotArt, tankRim, union, valveBody, valveHandle } from './machineArt';
 import { clamp, rr } from './tapeDraw';
 import { fitFontLoop } from './engineView';
 import { chartY, loanY, monthX, type MacroRegionId, type MacroScene, type ValveState } from './macroScene';
@@ -34,6 +35,8 @@ export interface MacroMotion {
   puffs: Puff[];
   bubbles: [Bubble[], Bubble[]];
   layers: Map<string, Layer>;
+  /** The flywheel as last drawn: where it stood (its picture's key). */
+  wheel: string;
   /** The part under a mouse: its ring and its cursor. */
   hover: MacroRegionId | null;
   /** The hand holds the playhead: it follows at once. */
@@ -43,8 +46,14 @@ export interface MacroMotion {
 export function newMacroMotion(): MacroMotion {
   return {
     init: false, clock: 0, last: 0, t: 0, angle: 0, sweep: 0, tank: [0, 0], valve: [Math.PI / 2, Math.PI / 2],
-    puffs: [], bubbles: [[], []], layers: new Map(), hover: null, held: false,
+    puffs: [], bubbles: [[], []], layers: new Map(), wheel: '', hover: null, held: false,
   };
+}
+
+/** Whether something is on its way — the playhead, the tanks, the opening light — so every frame counts (`frameDue`). */
+export function macroTravelling(s: MacroScene, m: MacroMotion): boolean {
+  return m.held || !m.init || m.sweep < 1 || m.t !== s.t
+    || Math.abs(m.tank[0] - s.bills.level) > 0.004 || Math.abs(m.tank[1] - s.cold.level) > 0.004;
 }
 
 export interface MacroFrameOpts { ts: number; dpr: number; reduce: boolean }
@@ -120,7 +129,7 @@ export function drawMacroFrame(ctx: CanvasRenderingContext2D, s: MacroScene, l: 
   drawFlywheel(ctx, s, l, m, t, o.dpr);
   drawPlan(ctx, s, l, m, t);
   drawLoans(ctx, s, l, m, t);
-  drawTanks(ctx, s, l, m, t, dt, o.reduce);
+  drawTanks(ctx, s, l, m, t, dt, o.reduce, o.dpr);
   drawHover(ctx, s, m);
   m.init = true;
 }
@@ -130,13 +139,15 @@ function drawFlywheel(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabe
   const F = s.fly;
   const depth = 7;
   const cyc = m.angle;
-  cachedLayer(ctx, m, dpr, 'fly', [s.W, dpr, Math.round(cyc * 400), s.cycle === null ? 0 : 1, t.red, t.green].join('|'),
-    F.x - F.Ro - 6, F.y - F.Ro - 6, F.Ro * 2 + depth + 16, F.Ro * 2 + depth * 1.7 + 18, (g) => rotorBody(g, t, F.x, F.y, F.r, cyc, s.cycle === null));
+  // at rest it is one kept picture; on the move every frame is a new one, drawn straight on the canvas: painted aside and laid
+  // on, it would cost a frame twice
+  const key = [s.W, dpr, Math.round(cyc * 400), s.cycle === null ? 0 : 1, t.red, t.green].join('|');
+  const paint = (g: CanvasRenderingContext2D): void => rotorBody(g, t, F.x, F.y, F.r, cyc, s.cycle === null);
+  if (m.init && m.wheel !== key) { ctx.save(); paint(ctx); ctx.restore(); }
+  else cachedLayer(ctx, m, dpr, 'fly', key, F.x - F.Ro - 8, F.y - F.Ro - 8, F.Ro * 2 + depth + 24, F.Ro * 2 + depth * 1.7 + 26, paint);
+  m.wheel = key;
   if (s.cycle !== null) {                                               // where the cycle stands: a bright bead on the rim
-    const bx = F.x + Math.sin(cyc) * F.r;
-    const by = F.y - Math.cos(cyc) * F.r;
-    ctx.fillStyle = wh(0.18); ctx.beginPath(); ctx.arc(bx, by, 7, 0, TAU); ctx.fill();
-    ctx.fillStyle = MAT.bead; ctx.beginPath(); ctx.arc(bx, by, 3.2, 0, TAU); ctx.fill();
+    beadArt(ctx, F.x + Math.sin(cyc) * F.r, F.y - Math.cos(cyc) * F.r);
   }
   ctx.font = `600 10.5px ${FONT}`; ctx.fillStyle = MAT.muted; ctx.textAlign = 'center';
   ctx.fillText(l.wheelTop, F.x, F.y - F.Ro - 6);
@@ -244,7 +255,9 @@ function drawPlan(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabels, 
       if (!overKey) { ctx.fillStyle = t.text2; ctx.fillText(year, lx, y - 7); }
     }
   }
-  // a key in the corner the lines leave free
+  // the key, in the corner the lines leave free on most paths — on a plate, as the limits' names are, for the path that starts
+  // under support: its lines pass behind the words
+  ctx.fillStyle = MAT.labelBack; rr(ctx, keyBox.x, keyBox.y, keyBox.w - KEY_CLEAR + 5, keyBox.h - KEY_CLEAR + 3, 7); ctx.fill();
   ctx.font = `500 10px ${FONT}`; ctx.textAlign = 'left';
   ctx.strokeStyle = wh(0.45); ctx.lineWidth = 1; ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.moveTo(N.x + 8, N.y + 11); ctx.lineTo(N.x + 22, N.y + 11); ctx.stroke(); ctx.setLineDash([]);
   ctx.fillStyle = MAT.muted; ctx.fillText(l.keySupport, N.x + KEY_TEXT_X, N.y + 14);
@@ -383,7 +396,7 @@ function fitted(ctx: CanvasRenderingContext2D, text: string, x: number, y: numbe
 }
 
 /** The loans pay out: the machine's pipes and valves, to two tanks — the bills the line has paid, the coins in cold. */
-function drawTanks(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabels, m: MacroMotion, t: Tones, dt: number, reduce: boolean): void {
+function drawTanks(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabels, m: MacroMotion, t: Tones, dt: number, reduce: boolean, dpr: number): void {
   const boxes = s.tanks;
   const info = [
     { state: s.bills.state, col: t.accent, lab: l.bills, alert: l.bills.alert, why: l.bills.why },
@@ -391,21 +404,22 @@ function drawTanks(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabels,
   ];
   const flowing = [!s.now && s.bills.state !== 'closed', !s.now && s.cold.state === 'open'];
   const off = reduce ? 0 : -m.clock * 46;
-  const pipe = (points: [number, number][], on: boolean, color: string): void => {
-    pipe3d(ctx, points);
-    if (!on) return;                                                    // what flows through it, glowing
-    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.setLineDash([4, 10]); ctx.lineDashOffset = off;
-    ctx.beginPath(); points.forEach((p, i) => (i > 0 ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
-    ctx.strokeStyle = al(color, 0.28); ctx.lineWidth = 6; ctx.stroke();
-    ctx.strokeStyle = color; ctx.lineWidth = 2.6; ctx.stroke();
-    ctx.restore(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
-  };
   const sx = s.stemX;
   const py = s.pipeY;
-  pipe([[sx, s.bot + 2], [sx, py]], flowing[0] || flowing[1], t.text2);
-  for (let i = 0; i < 2; i++) {
-    const cx = s.valves[i].x;
-    pipe([[sx, py], [cx, py], [cx, boxes[i].y]], flowing[i], info[i].col);
+  const [v0, v1] = s.valves;
+  // one trunk from the loans to the far tank, a branch off it to the near one: the steel drawn once…
+  const trunk: [number, number][] = [[sx, s.bot + 4], [sx, py], [v1.x, py], [v1.x, boxes[1].y]];
+  cachedLayer(ctx, m, dpr, 'pipes', [s.W, dpr].join('|'), 0, s.bot - 6, s.W, boxes[0].y - s.bot + 14, (g) => {
+    pipe3d(g, [[v0.x, py], [v0.x, boxes[0].y]], 'butt'); pipe3d(g, trunk, 'butt'); union(g, v0.x, py, true); union(g, sx, s.bot + 3, false);
+    for (const v of s.valves) { union(g, v.x, boxes[0].y - 2.4, false); valveBody(g, v.x, v.y); }
+  });
+  // …and what flows in it, glowing: each tank's own colour, turn about where the two share the trunk
+  if (flowing[0] || flowing[1]) {
+    const runs: [[number, number][], string, number][] = [[[[sx, s.bot + 5], [sx, py - 7]], t.text2, 0]];
+    s.valves.forEach((v, i) => { if (flowing[i]) runs.push([[[sx + 7, py], [v.x, py], [v.x, boxes[i].y - 6]], info[i].col, i * 7]); });
+    for (const [run] of runs) slotArt(ctx, run);
+    for (const [run, col, by] of runs) flowArt(ctx, run, col, 10.4, off + by);
+    for (const v of s.valves) valveBody(ctx, v.x, v.y);                 // the drops run behind the valves
   }
   if (l.pipeNote !== '') {                                              // between the two valves, where it clears their steam — or not at all
     ctx.textAlign = 'center'; ctx.font = `500 10.5px ${FONT}`; ctx.fillStyle = MAT.faint;
@@ -415,14 +429,9 @@ function drawTanks(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabels,
     const { x, y } = s.valves[i];
     const state = s.now ? 'closed' : info[i].state;
     const col = valveTone(t, state);
-    ctx.fillStyle = bk(0.4); ctx.beginPath(); ctx.arc(x + 1, y + 2.5, 10, 0, TAU); ctx.fill();
-    const vg = ctx.createRadialGradient(x - 3, y - 3, 1, x, y, 10); vg.addColorStop(0, MAT.valve[0]); vg.addColorStop(1, MAT.valve[1]);
-    ctx.fillStyle = vg; ctx.strokeStyle = col; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, TAU); ctx.fill(); ctx.stroke();
     const want = flowing[i] ? 0 : Math.PI / 2;
     m.valve[i] = reduce || !m.init ? want : m.valve[i] + (want - m.valve[i]) * (1 - Math.exp(-dt * 9));
-    const ha = Math.PI / 2 + m.valve[i];
-    ctx.beginPath(); ctx.moveTo(x - Math.cos(ha) * 6, y - Math.sin(ha) * 6); ctx.lineTo(x + Math.cos(ha) * 6, y + Math.sin(ha) * 6); ctx.stroke();
+    valveHandle(ctx, x, y, Math.PI / 2 + m.valve[i], col);
   }
   for (let i = 0; i < 2; i++) {
     const bx = boxes[i];
@@ -440,13 +449,14 @@ function drawTanks(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabels,
       ctx.lineTo(bx.x + bx.w, bx.y + bx.h); ctx.closePath();
       const lq = ctx.createLinearGradient(0, surf, 0, bx.y + bx.h); lq.addColorStop(0, al(inf.col, 0.26)); lq.addColorStop(1, al(inf.col, 0.09));
       ctx.fillStyle = lq; ctx.fill();
+      ctx.lineWidth = 1.2; ctx.strokeStyle = al(inf.col, 0.15); ctx.beginPath();   // its surface catches the light
+      for (let wx = 0; wx <= bx.w + 6; wx += 6) ctx.lineTo(bx.x + wx, surf + Math.sin(wx * 0.07 + m.clock * 2.4 + i * 2) * wv);
+      ctx.stroke();
       drawBubbles(ctx, m.bubbles[i], dt, bx.x, bx.w, surf, bx.y + bx.h, inf.col, flowing[i], bx.x + bx.w * 0.84, reduce);
       ctx.restore();
     } else m.bubbles[i].length = 0;
-    const tgl = ctx.createLinearGradient(bx.x, 0, bx.x + bx.w, 0); tgl.addColorStop(0, wh(0.07)); tgl.addColorStop(0.08, wh(0)); tgl.addColorStop(1, wh(0.03));
-    ctx.fillStyle = tgl; rr(ctx, bx.x, bx.y, bx.w, bx.h, 14); ctx.fill();
-    ctx.strokeStyle = flowing[i] ? al(inf.col, 0.7) : wh(0.12); ctx.lineWidth = 1.2;
-    rr(ctx, bx.x, bx.y, bx.w, bx.h, 14); ctx.stroke();
+    cachedLayer(ctx, m, dpr, `tank${i}`, [s.W, dpr].join('|'), bx.x - 4, bx.y - 4, bx.w + 8, bx.h + 8, (g) => tankRim(g, bx.x, bx.y, bx.w, bx.h));
+    if (flowing[i]) { ctx.strokeStyle = al(inf.col, 0.75); ctx.lineWidth = 1.1; rr(ctx, bx.x + 2.4, bx.y + 2.4, bx.w - 4.8, bx.h - 4.8, 11.6); ctx.stroke(); }
     // the tank's words, each in the room the tank has: on a narrow phone their type shrinks just enough, never cut
     const room = bx.w - 24;
     ctx.textAlign = 'left'; ctx.font = `600 11.5px ${FONT}`; ctx.fillStyle = inf.col; ctx.fillText(inf.lab.name, bx.x + 12, bx.y + 19);
@@ -469,7 +479,7 @@ function drawTanks(ctx: CanvasRenderingContext2D, s: MacroScene, l: MacroLabels,
     const pf = m.puffs[q];
     pf.life -= dt * 0.9; pf.y -= dt * 18; pf.r += dt * 5;
     if (pf.life <= 0 || reduce) { m.puffs.splice(q, 1); continue; }
-    ctx.fillStyle = tri(MAT.steam, pf.life * 0.25); ctx.beginPath(); ctx.arc(pf.x, pf.y, pf.r, 0, TAU); ctx.fill();
+    puffArt(ctx, pf.x, pf.y, pf.r * 1.9, pf.life * 0.36);
   }
 }
 

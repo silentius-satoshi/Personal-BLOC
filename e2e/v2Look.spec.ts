@@ -237,7 +237,7 @@ test.describe('the Engine page in v2\'s look (BL68)', () => {
     const row = page.getByRole('group', { name: 'Try a price' });
     await row.getByRole('button', { name: '−10%' }).focus();
     await page.keyboard.press('Enter');
-    const sub = page.locator('[data-engine-status] p').first();
+    const sub = page.locator('[data-engine-under]');   // under the picture on a phone
     await expect(sub, 'STATUS WHOLE premise: a price tried, said').toContainText("This is a price you're trying, not the live one.");
     const m = await sub.evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight, lh: parseFloat(getComputedStyle(e).lineHeight) }));
     expect(m.sh, 'STATUS WHOLE nothing cut').toBeLessThanOrEqual(m.ch + 1);

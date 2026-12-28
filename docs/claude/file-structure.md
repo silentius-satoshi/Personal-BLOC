@@ -1459,7 +1459,9 @@ src/
                                 # vs support, through the engine's OWN nextRearmableBreakerState (never a second
                                 # trip rule); a month's close is the last point before the next month's UTC start
                                 # and only within 7 days of it, junk CARRIES the state, and no usable month ⇒ null
-                                # so the card SAYS the history didn't load · holdMonthsFrom(throughISO, startDate)
+                                # so the card SAYS the history didn't load · breakerNext(seed, today) → { monthEndISO,
+                                # tripUsd } | null — the month-end that fold reads next and the close it counts under,
+                                # on its own grid; null unless the seed reaches last month's end · holdMonthsFrom(throughISO, startDate)
                                 # → Strike's hold in engine months. ⚠ R4 — this module does NOT import
                                 # Tools/crashPlaybookView: it takes the throughISO strikeHoldAt already computed (the
                                 # face and usePlanMonth read the date through strikeDepositOf — Run 2, D9).
@@ -1767,6 +1769,7 @@ src/
       EngineFace.tsx            # The face, on v2's card (BL68): the nameplate ("Engine", then EnginePlate — BL67), the
                                 # status (engineStatus: the Dashboard's level in a pill, v2's sentence, the buffer —
                                 # BL64 — and the line under it, never cut: no line limit, v1.1), the at-support line,
+                                # the plan's halt (planHaltText, data-engine-halt: paused below support, or broken),
                                 # the month panel (monthStroke, under the canvas: "One month, one stroke", named
                                 # "Month N of 12" by useEngineMonthLog's month — v1.1), the canvas, the try row (−10% · +10%
                                 # · back), the parts' buttons (under 640 px out of sight, kept for VoiceOver and a
@@ -1780,7 +1783,9 @@ src/
                                 # (engineViews; opens on Micro); Macro (EngineMacro) takes the machine's place on
                                 # today's own card (scene.card), and going to it lets go of the tried price and the
                                 # open card; the try row and the parts' buttons are Micro's; the view and Macro's
-                                # horizon are module variables (lastView, lastYears) — the session's, never stored;
+                                # horizon are module variables (lastView, lastYears) — the session's, never stored — as
+                                # the tube's frame is (lastFrame: held between scenes and visits). On a phone (≤ 720 px)
+                                # the status's two sentences are under the canvas (data-engine-under), over it on a computer;
                                 # the canvas's box is measured again in each view
       EngineFace.module.css     # v2's layout since BL68 (its page column, card, nameplate, readout, month panel —
                                 # tokens only, the theme's values); the canvas's column (the card's width, 372 px on a
@@ -1789,7 +1794,9 @@ src/
                                 # the face from 640 px, a sticky sheet under it (BL66); the price bar's .plate, its pill,
                                 # price (.up/.down, the flash), day pill and line (BL67); .parts out of sight under 640 px
                                 # until a key's focus is in the row (:not(:focus-within), clip-path — never display:
-                                # none). Tokens only — the pills' tints color-mix a token. BL61 step 2 (still the
+                                # none). Tokens only — the pills' tints color-mix a token. On a phone (2026-12-23): .micro —
+                                # the buffer one big number (.buffer), a headline of one height, .subUnder — and
+                                # Macro's .playerMain, sticky at the screen's bottom. BL61 step 2 (still the
                                 # folder's ONE css file): the switch (.mmBar, .mmSeg), Macro's alignment board — the
                                 # prototype's one bar (.lamps: the cell, then three 52 px lamp buttons; min-height, so
                                 # it would grow before it cut a word; from 721 px each lamp beside its reading), the
@@ -1808,6 +1815,9 @@ src/
                                 # range" (plateView). Its day is the Dashboard chart's 1D: useBtcHistory('1D') and
                                 # withLivePoint, the live price last, while fresh. The face's feed and live price, no feed
                                 # of its own; a named group, never a live region; writes nothing
+      canvasPace.ts             # How sharply and how often the Engine's two canvases are drawn, PURE: canvasDpr (3 pixels a
+                                # point; 2 once a device falls behind — LATE), frameDue (every
+                                # frame while something travels, REST_FRAME_MS otherwise)
       EngineCanvas.tsx          # The app's first canvas: the frame loop and the hand. Each frame drawFrame (engineDraw)
                                 # draws the scene; the loop only while visible, on screen and in motion; reduced motion →
                                 # one still frame a scene. readTones: the theme and venue tokens, the readout's card and
@@ -1823,14 +1833,19 @@ src/
                                 # the page takes an up-and-down stroke (pointercancel → gone). Off screen, no loop (an
                                 # IntersectionObserver — v1.4 — read by its newest entry: lib/onScreen.ts, BL65 v1.1)
       engineDraw.ts             # The owner's prototypes' drawing (personal-bloc-engine-prototype-v2.html's Micro view on
-                                # family-fire-engine-v3.html's machine), ported function by function: drawCylinders,
-                                # rotorBody/drawWheel, drawWorm/drawMotor, drawGauge, drawLiveTape and the wire,
-                                # drawFlows, drawCylLabels, drawTags, drawBanner, drawRings, embers, particles;
+                                # family-fire-engine-v3.html's machine), ported function by function: drawRoomLight,
+                                # drawMachine (the frame, the tubes, their charge, the plate, the pistons), drawPlumbing,
+                                # drawWheel, drawWorm/drawMotor, drawGauge, drawLiveTape and the wire, drawFlowWords,
+                                # drawCylLabels, drawTags, drawBanner, drawRings, embers, particles — where a part stands,
+                                # what it shows and how it moves; how it looks is machineArt.ts's (2026-12-23).
+                                # cachedLayer (a still part painted once, kept until its key changes), movedLayer (a
+                                # piston: one picture, moved), letGo (both canvases, as they close: every one freed);
                                 # the tape itself — its line, pen, levels, times, readout, sparks — is tapeDraw.ts's
                                 # since BL65 (drawLiveTape hands it the Engine's place, words, liquidation foot and
                                 # title; the price chart's LIVE strip draws the same); the foot is the wording that fits
                                 # the tape's box (liqFooterFit, measured in its own type — BL71 v1.1);
-                                # EngineMotion (what moves between scenes, never saved). Computes no figure of the loans
+                                # EngineMotion (what moves between scenes, never saved); pushOf (a price's push, its way),
+                                # travelling (whether every frame counts). Computes no figure of the loans
                                 # or the month: draws the scene's, in the Dashboard's three levels (BL61), never the
                                 # prototypes' five zones; every dollar through engineView (v1.4). Its two choices the
                                 # Dashboard makes, pure and exported: needleAt (the needle's place — its spring and a
@@ -1842,32 +1857,50 @@ src/
                                 # --bg-card with readoutTime and readoutPrice; EngineMotion (extends tapeDraw's
                                 # TapeMotion) .read (following, or pinned to a moment) and .chart (the last frame's
                                 # chart, for the hand)
+      machineArt.ts             # The machine's parts, each made to look its best (2026-12-23, the owner's ask): machineFloor /
+                                # machineBack / machineFront (the head, the bed, the tie rods, the glass — glassWall),
+                                # pistonArt (pistonDims), rodArt (three tubes, one in the other), plateArt, conRodArt and
+                                # strutArt between two eyes (eyeArt), rotorBody (both
+                                # views' flywheel), beadArt, motorBody / motorRotor, wormBody, gaugeBody / hubArt / gaugeGlass
+                                # (dialAngle), pipe3d / union / slotArt / flowArt, valveBody / valveHandle, tankRim,
+                                # puffArt. Pure drawing: handed a place, a size and colours; imports the paint, rotorDims and
+                                # two shapes — no loan, no price, no word (engineWiring LAYERS). One light, from the upper left:
+                                # a material (LIT) across a straight part or round a turned face (a browser with no conic
+                                # gradient: straight across)
       tapeDraw.ts               # BL65 — the live tape, ONE drawing for the Engine's tape and the price chart's LIVE
                                 # strip (SimpleMode/LiveStrip): the Engine's own, moved here call for call (proven: the
                                 # Engine's canvas calls unchanged). drawTape(ctx, TapeMotion, TapeFrame) — the box,
                                 # levels (linTicks), times, the line price to price and its fill, the dashed level, the
                                 # readout (readPoint, readBoxX), `under` (the Engine's liquidation foot); drawPen (the
                                 # glow, the ring a fresh price sends out or the idle breath, the moves floating off);
-                                # hearTick (a live price kept, its move noted); sparkBurst / drawSparks. What differs
+                                # hearTick (a live price kept, its move noted; after TAPE_GAP_MS with none the tape starts
+                                # over from the closes — both tapes'); sparkBurst / drawSparks. What differs
                                 # is handed in: place, pads, window, words, type, tokens — and its look (BL72,
                                 # TapeLook): the Engine's, or 'plain' for the strip — no box, levels, times or dashed
                                 # level; its fill the chart's (TAPE_FILL_TOP). Imports the paint and a
                                 # point's type alone: it names no loan and prints no dollar (engineWiring LAYERS)
-      enginePalette.ts          # The machine's own paint — steel, glass, plates, sparks, two grey label tones — and the
-                                # prototypes' font: the ONE Engine file that writes a colour, repeating no token
-                                # (engineWiring TOKENS); al/wh/bk/tri, a colour at an alpha. Macro's paint too (step 2):
-                                # the valves, the tanks, the steam, the playhead's grip
+      enginePalette.ts          # The machine's own paint and the prototypes' font: the ONE Engine file that writes a colour,
+                                # repeating no token (engineWiring TOKENS). LIT — its metals and glass, each a whole material,
+                                # stops from its lit side to its far one (2026-12-23); FACE — flat steel by how it meets the
+                                # light; MAT — single paints: two grey label tones, wells, sparks, the tanks, the steam, the
+                                # playhead's grip; al/wh/bk/tri, a colour at an alpha
       engineScene.ts            # THE pure scene: facts + width + a tried price → every figure, word, place and tap
                                 # area, at rest. deriveSafetyView at the price drawn (the Dashboard's call, the price
                                 # swapped), computeViewerSafety's Strike liquidation price, the Dashboard's drop,
                                 # computeLiquidationAnalysis's full-repayment case (the banner's "up to ₿…"),
                                 # engineFlows (the month's two pipes: CB Loan tab's monthly interest + THIS MONTH's month
-                                # 1; moves between the loans neither, a refinance's fee in — v1.4), needleOf (the gauge's
+                                # 1; moves between the loans neither, a refinance's fee in — v1.4), redLineMove (what that
+                                # month does to Coinbase's line, cbSeizurePrice on both ends, and what moves it),
+                                # planHaltOf (the plan's halt from THE MOVE's state and the breaker's fold), needleOf (the gauge's
                                 # needle on its dial), the Cycle Clock's leg as the flywheel. The
                                 # prototypes' geometry, pure, for the drawing each frame: engineLayout, bayOf, cylLabelX,
-                                # rotorDims, wheelOf, motorOf, priceScale (their live rule), tagHeights, tapeOf, regionAt
+                                # rotorDims, wheelOf, motorOf, tagHeights, tapeOf, regionAt
                                 # (their hitAt); SHEET_MQ and cardPlace (their openPop: a card beside its part or above
-                                # its button, on the screen — BL66). yOfPrice/priceOfY. No store, no DOM, and no clock
+                                # its button, on the screen — BL66). yOfPrice/priceOfY. The tube's scale is its own:
+                                # tubeFrame (hung on the loan and held: the scene takes the last frame and gives back the
+                                # one it used), frameWith (stretched for a tried price past its ends), rail (where the
+                                # loan's level turns, as prices). roughOf / motorSpeed (the half hour's range → the
+                                # motor's turn). No store, no DOM, and no clock
                                 # but the Dashboard's own (deriveSafetyView accrues Coinbase's balance to now once it
                                 # has an as-of date)
       engineView.ts             # Every word: the canvas's labels (the prototypes'), the tape's title, foot (liqFooterFit:
@@ -1876,7 +1909,8 @@ src/
                                 # as the readout's and the price bar's: BL65), its readout in the Dashboard chart's words (readoutTime, to the
                                 # second; readoutPrice, "BTC : $…" — BL66), a tick's and a line's shift, the status (engineStatus,
                                 # statusText — BL68), the month panel's words (monthStroke, monthInLabel — the fee named
-                                # too — and monthOf, "Month 3 of 12", THIS MONTH's name for it: v1.1), the line's
+                                # too — and monthOf, "Month 3 of 12", THIS MONTH's name for it: v1.1), the red line's
+                                # sentence (redLineText: which way, how far and why) and the halt's (planHaltText), the line's
                                 # fit (fitFontPx one step; fitFontLoop measures again until it fits, FIT_FLOOR_PX its
                                 # floor — v1.1: Apple's font loosens as it shrinks), the
                                 # at-support note (atSupportText: cbAtSupportLine and THIS MONTH's move's clause, as the
@@ -1891,17 +1925,19 @@ src/
       useEngineFacts.ts         # (and useEngineMonthLog — BL68: THIS MONTH's logged "paid", its rollup, and its
                                 # strategy month, which the panel names — v1.1) The facts, read only: the Dashboard's inputs (selectSafetyViewInputs + today's
                                 # support), THIS MONTH's run, its month 1 (Daily's pr1) and its move's flag
-                                # (planMoveBringsCbWithin), the Cycle Clock's leg (useNow, each minute and on a show),
+                                # (planMoveBringsCbWithin) and the plan's halt (planHaltOf, breakerNext), the Cycle
+                                # Clock's leg (useNow, each minute and on a show),
                                 # the last hour's candles and the live price each second (useLivePrice({ perSecond: true }):
                                 # the feed's per-second channel while the Engine is open — BL64)
       macroRun.ts               # BL61 step 2 — Macro's run, PURE: the Engine's ONE §2 crossing for prices. MacroPath
                                 # (floor · fair · fourYear — the Decision face's names for them), MACRO_YEARS 5 · 10 · 20,
                                 # macroMonths (whole years, 12 to the faces' 240), macroPricePath (plConvergencePath /
-                                # cycleConvergencePath, "on the line", unshifted — the Decision face's at its opening
-                                # state), macroCalendar (each month's instant, the Cycle Clock's leg at it, the cadence's
-                                # turns inside the run — plain values for the scene), macroRunOf(facts, path, years) =
+                                # cycleConvergencePath, unshifted, back on its line in MACRO_BACK_MONTHS[back]: 1 month —
+                                # the Decision face's opening state — 2 years, or never), macroBackOpensOn (1 month, but
+                                # never a step UP: 2 years there), macroCalendar (each month's instant, the Cycle Clock's leg at it, the cadence's
+                                # turns inside the run — plain values for the scene), macroRunOf(facts, path, years, picked) =
                                 # planPathRun(facts, path's prices): THIS MONTH's facts through the plan's one sequence
-      useEngineMacro.ts         # useEngineMacro(path, years): usePlanMonth().run.facts — the very object — into
+      useEngineMacro.ts         # useEngineMacro(path, years, picked): usePlanMonth().run.facts — the very object — into
                                 # macroRunOf, memoized; useDayChangePct: the price bar's own day's move (the Dashboard
                                 # chart's 1D line, the live price its last point, lineChangePct; null while that history
                                 # is stale) for the Outside lamp. useSteadyHeights(steady) (v1.1): THE status keeps the
@@ -1910,8 +1946,8 @@ src/
                                 # it, and measures again only on a new list or a new width (a ResizeObserver that
                                 # ignores its own height) or a new headline size (the window's resize: the headline
                                 # follows the window where a computer's column does not — layoutOf). It lays out only
-                                # what it has not measured in this layout (seen): live, the facts are new every second,
-                                # and a second's price changes today's words alone. Reads only: layout, and its own
+                                # what it has not measured in this layout (seen), each text by its shape — its digits all
+                                # one (shapeOf): live, the facts are new every second, and a second's price lays out nothing. Reads only: layout, and its own
                                 # hidden text
       macroScene.ts             # THE pure scene of Macro: the facts (the Dashboard's inputs, today's card — Micro's —
                                 # the run, the feed, the day's move), the canvas's width and the month in; every figure,
@@ -1924,8 +1960,8 @@ src/
                                 # date, no entered liquidation price). The chart (path, support, cbSeizurePrice row by
                                 # row, zones, turns, years, the sale), the loans at support (ltvOf) under the plan's
                                 # stops, the tanks (who paid the bill: line, income, cash reserve, nothing; cold
-                                # storage against the run's peak), the board (OUTSIDE_CALM_PCT 5 / OUTSIDE_ROUGH_PCT 10;
-                                # verdictOf), the gyro's geometry (GYRO_RINGS, gyroTurn), the play-again icon,
+                                # storage against the run's peak), the board (OUTSIDE_CALM_PCT 5 / OUTSIDE_ROUGH_PCT 10 —
+                                # today the worse of the day's move and the plan's halt; verdictOf), the gyro's geometry (GYRO_RINGS, gyroTurn), the play-again icon,
                                 # wheelAngles / monthAtAngle (a hand on the wheel), macroRegionAt. macroMonth (v1.1):
                                 # ONE month as the status and the board read it — the month, its card, the sale, the
                                 # lamps, the verdict — which macroScene itself is built on; with macroPlanFig handed in
@@ -1942,12 +1978,13 @@ src/
       macroView.ts              # Every word of Macro, PURE: the switch (engineViews, ENGINE_OPENS_ON), the month's
                                 # status (macroStatus: "Today: " / "Jan 2028: " + Micro's engineStatus; the sale's
                                 # sentence), macroAtSupport (the Dashboard's line on either side of the limit — over or
-                                # within — so the status keeps its height), the board (outsideWords, engineWords,
+                                # within — so the status keeps its height; at a halt the halt's line, "over" kept with it), the board (outsideWords, engineWords,
                                 # planWords, boardSub, boardVerdict, lampLabel, boardCell — a pressed lamp's reading in
                                 # the bar's cell), macroLabels (all the canvas prints: the flywheel, the chart's key with
                                 # the month's figures, the limits by safetyView's limitText, the tanks — billsWord,
                                 # billsWhy: who paid and why the line rests, never "the line pays" on a month it paid
-                                # nothing), macroAria, the player's and the dials' words, MACRO_OPENS_SPEED. v1.1:
+                                # nothing), macroAria, the player's and the dials' words (macroNote: the note, and the
+                                # path's first step when it is 5% or more), MACRO_OPENS_SPEED. v1.1:
                                 # monthWords (a month's status, at-support line and lamps' words — the page's and the
                                 # list's ONE builder), steadyTextOf, macroSteady (EVERY month's words, each once: the
                                 # status's texts, the bar's cell with each lamp pressed, the lamps' readings — what the
@@ -1959,7 +1996,7 @@ src/
                                 # said in or after Coinbase's sale month too. v1.5: soldBtcText (a sale's coins, never
                                 # "₿0.000": 5 dp, then 8, under the display floor); the Plan lamp says what the last
                                 # sale LEFT owed (owedLeftWords)
-      macroDraw.ts              # The prototype's Macro drawing, part by part: drawMacroFrame → the flywheel (engineDraw's
+      macroDraw.ts              # The prototype's Macro drawing, part by part: drawMacroFrame → the flywheel (machineArt's
                                 # rotorBody, cached), the plan chart (path, support, the red zone under "Coinbase sells
                                 # below", turns, zones' ribbon, years, the playhead and its grip, a light along it once),
                                 # the loan panel (both loans at support, the two limits named), the pipes, valves and
@@ -1983,13 +2020,14 @@ src/
                                 # reached its stop — v1.4: reachedStop, the path's, horizon's and month's (stopKey), so a
                                 # new price's run keeps it; v1.5: Play ends AT the stop, a stop a new price pulled behind
                                 # the playhead too; the slider; Back to today; 1× 2× 4×) and
-                                # the dials (path, horizon). The month, the path, the speed and playing are its state:
-                                # the month back to today each time it opens; path and speed kept for the session
-                                # (lastPath, lastSpeed), never stored. v1.1: the words in .statusText and the bar keep
+                                # the dials (path, how soon the price gets there, horizon). The month, the path, its return,
+                                # the speed and playing are its state: the month back to today each time it opens; path,
+                                # return and speed kept for the session (lastPath, lastBack — null until pressed: it
+                                # follows the price — lastSpeed), never stored. v1.1: the words in .statusText and the bar keep
                                 # the run's tallest month's height (useSteadyHeights); StatusSizer, their hidden twin —
                                 # the status's own classes on its own elements, empty, memo (the hook writes its text),
                                 # outside [data-engine-status]. Composes no sentence; writes nothing
-      __tests__/engineScene.test.ts, engineView.test.ts, engineDraw.test.ts, engineWiring.test.ts   # docs/claude/test-suite.md,
+      __tests__/engineScene.test.ts, engineView.test.ts, engineDraw.test.ts, engineWiring.test.ts, canvasPace.test.ts   # docs/claude/test-suite.md,
                                 # "Engine · Micro"; macroRun.test.ts, macroScene.test.ts, macroView.test.ts,
                                 # macroDraw.test.ts, macroWiring.test.ts — "Engine · Macro"
 
@@ -3118,11 +3156,11 @@ src/
                                 # live price older than the window (and 90 s) sets no pen either (v1.1).
                                 # Reduced motion drops the ring, the floating moves and the sparks. hearStrip(m, live,
                                 # drawing): a price heard in a frame or between frames (scrolled away — it joins the
-                                # tape unanswered); after STRIP_GAP_MS with none, the tape starts over from the closes
+                                # tape unanswered); after TAPE_GAP_MS with none, the tape starts over from the closes
       liveStripView.ts          # BL65 — the strip's words and numbers, pure: LIVE_PILL, LiveWindow (5 | 30),
                                 # LIVE_OPENS_ON (30 since BL71; 5 before), otherWindow, stripFeed (STALE_MS), stripTitle, stripAria,
                                 # stripReadPrice ("BTC : $…" in the chart's dollars), stripEmpty (STRIP_WAITING,
-                                # STRIP_NO_PRICES), STRIP_GAP_MS, STRIP_H and its pads, StripTone / stripTone (BL72: the
+                                # STRIP_NO_PRICES), STRIP_H and its pads, StripTone / stripTone (BL72: the
                                 # headline's change — up, down, an old history)
       __tests__/liveStrip.test.ts   # docs/claude/test-suite.md, "LIVE on the price chart"
       __tests__/priceChart.test.ts  # docs/claude/test-suite.md, "The look's three" — ONE PRICE, TICK FLASH (BL71)

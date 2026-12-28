@@ -7,6 +7,8 @@ import { cycleLegAt } from '../../simulation/cycleModel';
 import { cycleLegView } from '../Almanac/cycleClockView';
 import { usePlanMonth } from '../Almanac/usePlanMonth';
 import { planMoveBringsCbWithin } from '../Almanac/planMonthView';
+import { breakerNext } from '../Almanac/supportPolicyInputs';
+import { DEFAULT_BREAKER_REARM_MONTHS } from '../Almanac/supportPolicyView';
 import { useBtcHistory } from '../../hooks/useBtcHistory';
 import { useLivePrice } from '../../hooks/useLivePrice';
 import { useNow } from '../../hooks/useClock';
@@ -14,7 +16,7 @@ import { feedStateOf } from '../../lib/shownPrice';
 import { todayLocalISO } from '../../utils/format';
 import { buildMonthRollup } from '../Daily/calendarModel';
 import { getCurrentStrategyMonth } from '../../simulation/runAdvisor';
-import type { EngineFacts } from './engineScene';
+import { planHaltOf, type EngineFacts } from './engineScene';
 import type { FeedState } from './engineView';
 
 /**
@@ -26,7 +28,8 @@ import type { FeedState } from './engineView';
  *   keyed on the day.
  * - THIS MONTH's month: `usePlanMonth`'s run, its month 1 — Daily's `pr1`, the same expression; and whether this month's
  *   move brings Coinbase within its limit at support (`planMoveBringsCbWithin`, as SimpleModeView and Daily tell the
- *   Dashboard — v1.4).
+ *   Dashboard — v1.4). And whether the plan is at a halt (`planHaltOf`): THE MOVE's state, the breaker's fold — THIS
+ *   MONTH's, fresh or this device's cache — and the month-end the fold reads next (`breakerNext`).
  * - The Cycle Clock's leg, re-read once a minute and when the app is shown again (`useNow`).
  * - The market's last hour (`useBtcHistory('1H')`, the Dashboard chart's 1H) and the live price each second
  *   (`useLivePrice({ perSecond: true })`: while the Engine is open the feed carries Coinbase's per-second channel — BL64).
@@ -42,6 +45,12 @@ export function useEngineFacts(): EngineFacts {
   const month = pm.run.sim.rows[1] ?? pm.run.sim.last;
   const moveBringsCbWithin = planMoveBringsCbWithin(pm.run.placement);
 
+  const seed = pm.breaker.kind === 'fresh' || pm.breaker.kind === 'cached' ? pm.breaker.seed : null;
+  const halt = useMemo(
+    () => planHaltOf(pm.run.placement, seed, breakerNext(seed, new Date(todayISO)), DEFAULT_BREAKER_REARM_MONTHS ?? null),
+    [pm.run.placement, seed, todayISO],
+  );
+
   const { candles } = useBtcHistory('1H');
   const live = useLivePrice({ perSecond: true });
 
@@ -56,8 +65,8 @@ export function useEngineFacts(): EngineFacts {
   const liveAt = live?.at ?? null;
   const feed: FeedState = feedStateOf(priceMode, live, now);   // ONE rule with the Dashboard's and the Journal's (BL72)
   return useMemo(
-    () => ({ safety, month, moveBringsCbWithin, cycle, candles, feed, livePrice, liveAt }),
-    [safety, month, moveBringsCbWithin, cycle, candles, feed, livePrice, liveAt],
+    () => ({ safety, month, moveBringsCbWithin, halt, cycle, candles, feed, livePrice, liveAt }),
+    [safety, month, moveBringsCbWithin, halt, cycle, candles, feed, livePrice, liveAt],
   );
 }
 

@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useEngineFacts } from './useEngineFacts';
-import { ENGINE_MAX_W, SHEET_MQ, cardPlace, engineScene, type Rect } from './engineScene';
+import { ENGINE_MAX_W, SHEET_MQ, cardPlace, engineScene, type Rect, type TubeFrame } from './engineScene';
 import {
   CARD_CLOSE, MONTH_TITLE, PART_NAMES, PART_ORDER, TRIED_NOTE, TRY_BACK, TRY_DOWN, TRY_UP, atSupportNote, engineAria,
-  engineStatus, monthOf, monthStroke, partCard, type EnginePart,
+  engineStatus, monthOf, monthStroke, partCard, planHaltText, type EnginePart,
 } from './engineView';
 import { useEngineMonthLog } from './useEngineFacts';
 import EngineCanvas from './EngineCanvas';
@@ -57,6 +58,11 @@ function pageScroller(from: HTMLElement): Element {
 /** The view and Macro's horizon, kept for the session — in memory, never stored (a reload opens on Micro, five years). */
 let lastView: EngineViewKey = ENGINE_OPENS_ON;
 let lastYears = MACRO_OPENS_YEARS;
+/** The tube's frame, held between visits: coming back, one height still means one buffer. */
+let lastFrame: TubeFrame | null = null;
+
+/** The Engine page's own phone width (its stylesheet's): there the two sentences are read under the picture. */
+const PAGE_PHONE_MQ = '(max-width: 720px)';
 
 /** The switch's two marks: a lens that looks closer, a lens that looks wider (the prototype's). */
 const VIEW_MARK: Record<EngineViewKey, string> = {
@@ -67,6 +73,7 @@ const VIEW_MARK: Record<EngineViewKey, string> = {
 export default function EngineFace() {
   const facts = useEngineFacts();
   const reducedMotion = useReducedMotion();
+  const phone = useMediaQuery(PAGE_PHONE_MQ);
   const [view, setViewState] = useState<EngineViewKey>(lastView);
   const [years, setYearsState] = useState(lastYears);
   const [tried, setTried] = useState<number | null>(null);
@@ -97,14 +104,17 @@ export default function EngineFace() {
     return () => ro.disconnect();
   }, [view]);   // each view draws in its own box: measured again when the view changes
 
-  const scene = useMemo(() => engineScene(facts, width, tried), [facts, width, tried]);
+  // the tube's frame is held from one scene to the next (`tubeFrame`), and from one visit to the next
+  const heldFrame = useRef<TubeFrame | null>(lastFrame);
+  const scene = useMemo(() => engineScene(facts, width, tried, heldFrame.current), [facts, width, tried]);
+  useEffect(() => { heldFrame.current = scene.frame; lastFrame = scene.frame; }, [scene.frame]);
   const card = open !== null ? partCard(open.part, scene.card) : null;
   const atSupport = atSupportNote(scene.card);
   const step = (f: number): void => setTried((t) => (t ?? scene.realPrice) * f);
   const status = engineStatus(scene.card);
   const tone = status.level === null ? '' : status.level === 'act' ? styles.lvAct : status.level === 'watch' ? styles.lvWatch : styles.lvSafe;
   const log = useEngineMonthLog();
-  const stroke = scene.card.flows !== null ? monthStroke(scene.card.flows, log.loggedUsd, scene.card.cbLiq > 0) : null;
+  const stroke = scene.card.flows !== null ? monthStroke(scene.card.flows, log.loggedUsd, scene.redLine) : null;
   /** Micro or Macro. Macro is the plan from today's real price: a tried price and an open card are Micro's, and go. */
   const setView = (v: EngineViewKey): void => {
     if (v === view) return;
@@ -197,13 +207,18 @@ export default function EngineFace() {
           <EngineMacro facts={facts} today={scene.card} width={width} wrapRef={wrapRef} reducedMotion={reducedMotion}
             years={years} onYears={setYears} />
         ) : (<>
-        <div className={styles.readout} data-engine-status="">
+        <div className={`${styles.readout} ${styles.micro}`} data-engine-status="">
           {status.chip !== null && <span className={`${styles.zoneChip} ${tone}`}>{status.chip}</span>}
-          <h1 className={styles.verdict}>
+          <h1 className={`${styles.verdict} ${status.head.pre === '' && status.head.strong !== '' ? styles.buffer : ''}`}>
             {status.head.pre}{status.head.strong !== '' && <b className={tone}>{status.head.strong}</b>}{status.head.post}
           </h1>
-          <p className={styles.verdictSub}>{status.sub}</p>
+          {!phone && <p className={styles.verdictSub}>{status.sub}</p>}
           {atSupport !== null && <p className={`${styles.atSupport} ${styles.lvWatch}`}>{atSupport}</p>}
+          {facts.halt !== null && (
+            <p className={`${styles.atSupport} ${facts.halt.state === 'broken' ? styles.lvAct : styles.lvWatch}`} data-engine-halt={facts.halt.state}>
+              {planHaltText(facts.halt, true)}
+            </p>
+          )}
         </div>
         <div ref={wrapRef} className={styles.wrap}>
           <EngineCanvas
@@ -218,6 +233,7 @@ export default function EngineFace() {
             onBack={() => setTried(null)}
           />
         </div>
+        {phone && <p className={styles.subUnder} data-engine-under="">{status.sub}</p>}
         {scene.tried && <p className={styles.note}>{TRIED_NOTE}</p>}
         {stroke !== null && (
           <section className={styles.stroke} aria-label={MONTH_TITLE} data-engine-month="">

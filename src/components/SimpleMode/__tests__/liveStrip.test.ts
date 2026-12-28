@@ -4,12 +4,12 @@ import { join } from 'node:path';
 import { MAT, al, wh } from '../../Engine/enginePalette';
 import type { TapePoint } from '../../Engine/engineScene';
 import { readoutTime, tapeClock } from '../../Engine/engineView';
-import { TAPE_FILL_TOP, readPoint } from '../../Engine/tapeDraw';
+import { TAPE_FILL_TOP, TAPE_GAP_MS, readPoint } from '../../Engine/tapeDraw';
 import { STALE_MS } from '../../../lib/liveFeed';
 import { fmtUSD, fmtUSDCents } from '../../../utils/format';
 import { drawStrip, hearStrip, newStripMotion, type StripFrame, type StripMotion, type StripTones } from '../liveStripDraw';
 import {
-  LIVE_OPENS_ON, LIVE_PILL, PEN_GUTTER, STRIP_GAP_MS, STRIP_H, STRIP_NO_PRICES, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING,
+  LIVE_OPENS_ON, LIVE_PILL, PEN_GUTTER, STRIP_H, STRIP_NO_PRICES, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING,
   otherWindow, stripAria, stripEmpty, stripFeed, stripReadPrice, stripTitle, stripTone,
 } from '../liveStripView';
 
@@ -369,7 +369,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     expect(ys.every((y) => line.some((q) => Math.abs(q[1] - y) < 1e-9)), 'AWAY …and the line runs through them').toBe(true);
     // the app hidden (the feed sleeps): 3 minutes with no price. Mutation: the old prices kept (a straight line across
     // the gap, the minute closes inside it never drawn) → red
-    expect(STRIP_GAP_MS, 'AWAY the gap').toBe(90_000);
+    expect(TAPE_GAP_MS, 'AWAY the gap').toBe(90_000);
     const g = newStripMotion();
     const t0 = NOW - 200_000;
     shoot(g, t0, { live: { t: t0 - 100, p: 100_100 } });

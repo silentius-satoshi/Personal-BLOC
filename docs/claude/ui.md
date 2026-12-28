@@ -492,7 +492,7 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
   sheet covers the strip whole) the channel stays held while the sheet is open — a known limit (spec §10).
 - **Away and back**: scrolled away, no frame is drawn, but each price that lands (every 5 s there) still joins the
   tape (`hearStrip`), unanswered — no move floated, no sparks — so coming back shows what the price did, not a straight
-  line across the time away. A tape that heard nothing for 90 s (`STRIP_GAP_MS` — the app was hidden, where the feed
+  line across the time away. A tape that heard nothing for 90 s (`TAPE_GAP_MS` in `tapeDraw.ts`, the Engine's tape too since 2026-12-23 — the app was hidden, where the feed
   sleeps) starts over, and the minute closes fill the gap.
 - **Motion**: the frame loop runs only while the page is visible, the strip is on screen and motion is allowed. Under
   reduced motion the line stays and what moves for its own sake goes — the ring, the pen's breath, the floating move,

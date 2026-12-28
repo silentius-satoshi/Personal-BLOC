@@ -4,9 +4,12 @@ import { CB_ACT_LTV_FACTOR, cbMonthlyInterest } from '../../../simulation/cbMetr
 import { computeLiquidationAnalysis } from '../../../simulation/runCoinbaseLoan';
 import { cycleLegAt } from '../../../simulation/cycleModel';
 import { cycleLegView } from '../../Almanac/cycleClockView';
+import { planMonthRun } from '../../Almanac/planRun';
+import { PLAN_POLICY_DEFAULTS } from '../../../lib/planPolicy';
+import { supportToday } from '../../../simulation/powerLaw';
 import {
-  ENGINE_MAX_W, ENGINE_MIN_W, RING_IDS, TAPE_MS, bayOf, cardPlace, cycleAngleOf, engineFlows, engineLayout, engineScene, priceOfY,
-  priceScale, regionAt, tagHeights, tapeOf, yOfPrice, type EngineFacts, type EngineMonthRow, type RegionId,
+  ENGINE_MAX_W, ENGINE_MIN_W, MOTOR, RING_IDS, TAPE_MS, bayOf, cardPlace, cycleAngleOf, engineFlows, engineLayout, engineScene, motorSpeed,
+  planHaltOf, priceOfY, redLineMove, regionAt, roughOf, tagHeights, tapeOf, tubeFrame, yOfPrice, type EngineFacts, type EngineMonthRow, type RegionId,
 } from '../engineScene';
 
 /**
@@ -14,7 +17,7 @@ import {
  * (`deriveSafetyView` on the Dashboard's inputs, at the price drawn), Strike's liquidation price (`computeViewerSafety`),
  * THIS MONTH's month row, the CB Loan tab's monthly interest and its liquidation math — and a tried price moves exactly
  * what a price moves on the Dashboard, and nothing else. Its picture is pinned to the owner's prototypes: their phone
- * layout, their price scale and their tap areas, by the prototype's own numbers (PROTOTYPE). Synthetic, round figures
+ * layout and their tap areas, by the prototype's own numbers (PROTOTYPE); its price scale is its own (FRAME). Synthetic, round figures
  * (this repo is public). Each assertion carries its tag.
  */
 
@@ -27,7 +30,7 @@ const INPUTS: SafetyViewInputs = {
 };
 const ROW: EngineMonthRow = {
   strikeInterestUsd: 100, strikeDrawn: 3_000, strikeRepaidUsd: 200, cbRepaidUsd: 300, strikeMinPaidUsd: 40, cashToCureUsd: 0,
-  refinancedFeeUsd: 0,
+  refinancedFeeUsd: 0, refinancedUsd: 0, cbDebt: 50_116.67, cbCollateralBtc: 1, postLiquidation: false,
 };
 const NOW = Date.UTC(2026, 10, 23);   // 23 Nov 2026
 const at = (ms: number): EngineFacts['cycle'] => {
@@ -38,7 +41,7 @@ const at = (ms: number): EngineFacts['cycle'] => {
 /** Sixty-one one-minute candles, each `t` its minute's start: the last starts at NOW, so its close stands at NOW + 1 min. */
 const CANDLES = Array.from({ length: 61 }, (_, i) => ({ t: NOW - (60 - i) * 60_000, price: 99_000 + i * 20 }));
 const facts = (o: Partial<EngineFacts> = {}, s: Partial<SafetyViewInputs> = {}): EngineFacts => ({
-  safety: { ...INPUTS, ...s }, month: ROW, moveBringsCbWithin: false, cycle: at(NOW), candles: CANDLES, feed: 'manual',
+  safety: { ...INPUTS, ...s }, month: ROW, moveBringsCbWithin: false, halt: null, cycle: at(NOW), candles: CANDLES, feed: 'manual',
   livePrice: null, liveAt: null, ...o,
 });
 const rel = (a: number, b: number): number => Math.abs(a - b) / Math.max(Math.abs(b), 1e-12);
@@ -168,6 +171,96 @@ describe('⭐ the month is THIS MONTH\'s', () => {
   });
 });
 
+describe('⭐ RED LINE — Coinbase\'s line by next month, off the plan\'s own month', () => {
+  it('⭐ RED LINE — over a sweep of plans, the way it moves is the plan\'s next month\'s, and the reason is true of that month', () => {
+    // mutation: the direction off the two loans' total (v2's); an entered liquidation price met with a worked-out one; the
+    // coins' share given to the debt → red
+    const why: Record<string, number> = {};
+    let backwards = 0; let n = 0;
+    const support = supportToday('2026-12-23');
+    for (const share of [0.55, 0.68, 0.95, 1.3, 1.9, 2.6, 3.4]) {
+      for (const [cbDebt, cb] of [[22_000, 1], [600, 1], [90_000, 2], [30_000, 0.8]] as const) {
+        for (const [sk, skc] of [[0, 0.5], [6_000, 0.6]] as const) {
+          for (const [income, cold, below] of [[5_000, 0.3, 1], [9_000, 0, 0], [3_000, 1, 0]] as const) {
+            const row = planMonthRun({
+              todayISO: '2026-12-23', price: support * share, plan: { ...PLAN_POLICY_DEFAULTS }, income, expenses: 4_000, blocApr: 13, cbAprPct: 6.27,
+              creditLine: 25_000, strikeBalance: sk, strikeCollateralBtc: skc, cbCollateralBtc: cb, coldBtc: cold, cbDebt, strikeLiquidationLtvPct: 85,
+              hold: { inHold: false, throughISO: null }, strikeMinFromIncome: false, goalNetBtc: null,
+              breakerSeed: { state: { monthsBelow: below, monthsAtOrAbove: 0, broken: false, brokenMonth: null }, lastMonthEndISO: '2026-11-30' },
+            }).sim.rows[1];
+            const r = redLineMove(row, cbDebt, cb);
+            const price = (d: number, c: number): number => d / (c * 0.86);          // Coinbase sells at 86%: written out a second time
+            if (row.postLiquidation) { expect(r, 'RED LINE Coinbase sells on the way').toBeNull(); continue; }
+            n++;
+            expect(r, 'RED LINE a line today').not.toBeNull();
+            why[r!.why] = (why[r!.why] ?? 0) + 1;
+            if (r!.why === 'gone') { expect(row.cbDebt, 'RED LINE gone: nothing owed').toBeLessThan(0.5); continue; }
+            const by = price(row.cbDebt, row.cbCollateralBtc) - price(cbDebt, cb);
+            expect(r!.byUsd, 'RED LINE how far').toBeCloseTo(by, 6);
+            const up = by > 0;
+            if (r!.why === 'coinsIn') expect([up, row.cbCollateralBtc > cb]).toEqual([false, true]);
+            if (r!.why === 'coinsOut') expect([up, row.cbCollateralBtc < cb]).toEqual([true, true]);
+            if (r!.why === 'repaid') expect([up, row.cbDebt < cbDebt]).toEqual([false, true]);
+            if (r!.why === 'moved') expect([up, row.refinancedUsd > 0.5]).toEqual([true, true]);
+            if (r!.why === 'interest' || r!.why === 'interestStrike') expect([up, row.cbDebt > cbDebt, row.refinancedUsd > 0.5]).toEqual([true, true, false]);
+            if (r!.why === 'interestStrike') expect([row.strikeRepaidUsd > 0.5, row.cbRepaidUsd > 0.5]).toEqual([true, false]);
+            const flows = engineFlows(row, cbDebt, 6.27);
+            const net = flows.inUsd - flows.outUsd;
+            if (Math.abs(net) > 0.5 && Math.abs(by) > 1 && net > 0 !== up) backwards++;   // where v2's sentence said the wrong way
+          }
+        }
+      }
+    }
+    expect(Object.keys(why).sort(), `RED LINE reasons reached: ${JSON.stringify(why)}`).toEqual(expect.arrayContaining(['coinsIn', 'gone', 'interest', 'interestStrike', 'moved', 'repaid']));
+    expect(backwards / n, `RED LINE v2's sentence pointed the wrong way in ${backwards} of ${n}`).toBeGreaterThan(0.1);
+  });
+
+  it('⭐ RED LINE — debt moved in is the reason only when it did more than the month\'s interest', () => {
+    // mutation: any debt moved in named (v1.2: "Debt moved onto Coinbase's loan" over $88 of it and $914 of interest) → red
+    const why = (interest: number, moved: number, fee: number, repaid = 0): string =>
+      redLineMove({ ...ROW, strikeRepaidUsd: 0, refinancedUsd: moved, refinancedFeeUsd: fee, cbRepaidUsd: repaid, cbDebt: 150_000 + interest + moved + fee - repaid, cbCollateralBtc: 3 }, 150_000, 3)!.why;
+    expect(why(900, 88, 2), 'RED LINE a little moved in').toBe('interest');
+    expect(why(900, 5_000, 100), 'RED LINE a lot moved in').toBe('moved');
+    expect([why(900, 885, 10), why(900, 885, 20)], 'RED LINE the fee is debt moved in').toEqual(['interest', 'moved']);
+    expect(why(900, 880, 0, 300), 'RED LINE what is repaid is not taken off the interest').toBe('interest');
+  });
+
+  it('⭐ RED LINE — on the scene: today\'s position against the plan\'s month; none with no line, no month, or a sale on the way', () => {
+    const month: EngineMonthRow = { ...ROW, cbDebt: 50_416.67, cbCollateralBtc: 1 };
+    expect(engineScene(facts({ month }), 390, null).redLine!.byUsd, 'RED LINE the month\'s interest').toBeCloseTo(416.67 / 0.86, 2);
+    expect(engineScene(facts({ month }), 390, 20_000).redLine, 'RED LINE a tried price moves no loan').toEqual(engineScene(facts({ month }), 390, null).redLine);
+    // an entered liquidation price moves the drawn line, never the change: like is compared with like
+    expect(engineScene(facts({ month }, { cbLiquidationPrice: 60_000 }), 390, null).redLine!.byUsd).toBeCloseTo(416.67 / 0.86, 2);
+    expect(engineScene(facts({ month: null }), 390, null).redLine).toBeNull();
+    expect(engineScene(facts({ month }, { hasCbLoan: false }), 390, null).redLine).toBeNull();
+    expect(engineScene(facts({ month: { ...month, postLiquidation: true } }), 390, null).redLine).toBeNull();
+    expect(engineScene(facts({ month: { ...month, cbDebt: 0 } }), 390, null).redLine!.why).toBe('gone');
+  });
+});
+
+describe('⭐ HALT — the plan\'s state today', () => {
+  it('⭐ HALT — THE MOVE\'s own state: broken, else paused by the zone; the month-end that decides only when one short, and known', () => {
+    // mutation: the zone read past a tripped breaker, or THE MOVE's own state taken for the breaker's; the count said at none, or from a cache that can't know → red
+    const seed = (monthsBelow: number, broken = false, monthsAtOrAbove = 0) =>
+      ({ state: { monthsBelow, monthsAtOrAbove, broken, brokenMonth: broken ? 0 : null }, lastMonthEndISO: '2026-11-30' });
+    const next = { monthEndISO: '2026-12-31', tripUsd: 62_533 };
+    const paused = { state: 'paused' as const, rearm: 6, backSoFar: null };
+    expect(planHaltOf({ state: 'paused', zone: 'paused' }, seed(1), next, 6)).toEqual({ ...paused, decides: { monthEndISO: '2026-12-31', usd: 62_533 } });
+    expect(planHaltOf({ state: 'paused', zone: 'paused' }, seed(0), next, 6), 'HALT none counted yet').toEqual({ ...paused, decides: null });
+    expect(planHaltOf({ state: 'paused', zone: 'paused' }, seed(1), null, 6), 'HALT an old cache').toEqual({ ...paused, decides: null });
+    expect(planHaltOf({ state: 'paused', zone: 'paused' }, null, null, 6), 'HALT no history').toEqual({ ...paused, decides: null });
+    expect(planHaltOf({ state: 'cbPastLiquidation', zone: 'paused' }, seed(0), next, 6), 'HALT past the liquidation price, still under support').toEqual({ ...paused, decides: null });
+    expect(planHaltOf({ state: 'broken', zone: 'accumulate' }, seed(2, true, 3), next, 6), 'HALT broken outlasts the price').toEqual({ state: 'broken', rearm: 6, backSoFar: 3, decides: null });
+    // THE MOVE puts a sale (and the goal's stand-down) before the breaker: a break is said all the same, at any price
+    for (const [state, zone] of [['cbPastLiquidation', 'paused'], ['ready', 'paused'], ['ready', 'accumulate']] as const) {
+      expect(planHaltOf({ state, zone }, seed(4, true, 0), next, 6), `HALT broken, and THE MOVE says ${state} (${zone})`).toEqual({ state: 'broken', rearm: 6, backSoFar: 0, decides: null });
+    }
+    expect(planHaltOf({ state: 'unavailable', zone: 'paused' }, seed(4, true, 0), next, 6), 'HALT broken, nothing to say from').toBeNull();
+    expect(planHaltOf({ state: 'ready', zone: 'accumulate' }, seed(1), next, 6), 'HALT it runs').toBeNull();
+    expect(planHaltOf({ state: 'unavailable', zone: 'paused' }, seed(1), next, 6), 'HALT nothing to say from').toBeNull();
+  });
+});
+
 describe('⭐ the picture', () => {
   it('⭐ PROTOTYPE — the phone layout, the bay, the flywheel, the worm, the motor and every tap area, by the prototype\'s own numbers', () => {
     // personal-bloc-engine-prototype-v2.html's Micro view at a 372 px canvas (a 390 px phone), 2 ₿ at Coinbase and 1.2 ₿ at
@@ -194,25 +287,128 @@ describe('⭐ the picture', () => {
     expect(sc.motorAt.x, 'PROTOTYPE the motor beside the worm').toBeCloseTo(308.03464, 9);
   });
 
-  it('⭐ SCALE — the prototype\'s live rule: 12% over the price, a fifth under a line in reach, else 16% under the price; never under 0.5 in logs', () => {
-    const s = priceScale(100_000, 58_140);
-    expect(rel(s.lo, 58_140 * 0.8), 'SCALE a fifth under the line').toBeLessThan(1e-12);
-    expect(rel(s.hi, 100_000 * 1.12), 'SCALE 12% over the price').toBeLessThan(1e-12);
-    const far = priceScale(100_000, 20_000);   // a line under 30% of the price is out of reach: framed on the price alone
-    expect(Math.log(far.hi / far.lo), 'SCALE never flatter than 0.5').toBeCloseTo(0.5, 12);
-    expect(rel(Math.sqrt(far.hi * far.lo), Math.sqrt(100_000 * 0.84 * 100_000 * 1.12)), 'SCALE widened about its middle').toBeLessThan(1e-12);
-    const none = priceScale(100_000, 0);
-    expect(rel(none.lo, far.lo) + rel(none.hi, far.hi), 'SCALE no line: the same').toBeLessThan(1e-12);
-    const moving = priceScale(100_000, 58_140, 130_000);   // on its way up: the frame already holds where it is going
-    expect(rel(moving.hi, 130_000 * 1.12), 'SCALE the target in the frame').toBeLessThan(1e-12);
+  it('⭐ FRAME — the tube hangs on the loan: a price moves the piston alone, the loan the red line alone, and one height is one buffer; held until the price or the line runs out of room', () => {
+    const LIQ = 50_000 / 0.86;
+    // its ends: a fifth under the liquidation price, up to the price that leaves the first of these buffers with room over it.
+    // Mutation: the prototypes' rule back (12% over the price, re-fitted at every price) → red
+    for (const [buffer, top] of [[0.5, 0.65], [0.61, 0.65], [0.7, 0.8], [0.85, 0.9], [0.93, 0.95], [0.97, 0.98]] as const) {
+      const f = tubeFrame(null, LIQ / (1 - buffer), LIQ);
+      expect(rel(f.lo, LIQ * 0.8), `FRAME ${buffer} a fifth under the line`).toBeLessThan(1e-12);
+      expect(rel(f.hi, LIQ / (1 - top)), `FRAME ${buffer} its top is the ${top} buffer`).toBeLessThan(1e-12);
+    }
+    const safest = tubeFrame(null, LIQ / 0.001, LIQ);   // a loan next to nothing: the price has its room all the same
+    expect(rel(safest.hi, LIQ / 0.001 * 1.15), 'FRAME past the last: the price and its room').toBeLessThan(1e-12);
+    // one height, one buffer: a loan twice the size, at the same buffer, stands exactly as high
+    const high = (liq: number): number => yOfPrice(liq / 0.55, tubeFrame(null, liq / 0.55, liq), 118, 378);
+    expect(high(20_000), 'FRAME the same buffer, the same height').toBeCloseTo(high(90_000), 9);
+
+    // held, price after price: the very same frame, the red line where it was, the piston where the price is
+    const day = engineScene(facts(), 390, null);
+    let held = day.frame;
+    let last = day;
+    let moved = 0;
+    for (let p = 99_000; p >= LIQ * 0.95; p -= 1_000) {
+      const sc = engineScene(facts({}, { btcPrice: p }), 390, null, held);
+      expect(sc.frame, `FRAME ${p} the very frame it held`).toBe(held);
+      expect(sc.cb.yF, `FRAME ${p} the red line stays`).toBe(day.cb.yF);
+      expect(sc.yP, `FRAME ${p} the piston falls`).toBeGreaterThan(last.yP);
+      held = sc.frame; last = sc; moved++;
+    }
+    expect(moved, 'FRAME premise: a fall of 45%, a thousand dollars at a time').toBeGreaterThan(40);
+    // …and the loan the red line alone. Mutation: the frame re-made with each new liquidation price → red
+    const more = engineScene(facts({}, { cbLoanBalance: 52_000 }), 390, null, day.frame);
+    expect([more.frame === day.frame, more.yP], 'FRAME a loan $2,000 larger: the frame and the piston stay').toEqual([true, day.yP]);
+    expect(more.cb.yF!, 'FRAME …and the red line rises').toBeLessThan(day.cb.yF! - 2);
+
+    // out of room: a new frame, with room in it again. Mutation: held for ever → red (the piston pinned at the tube's end)
+    const f = day.frame;
+    for (const [name, price, liq] of [['the price at its top', f.hi * 0.98, LIQ], ['the price at its foot', f.lo * 1.01, LIQ],
+      ['the line high in it', f.hi * 0.9, f.lo * (f.hi / f.lo) ** 0.65], ['the line at its foot', 100_000, f.lo * 1.05]] as const) {
+      const g = tubeFrame(f, price, liq);
+      expect(g, `FRAME ${name}: a new one`).not.toBe(f);
+      expect(price > g.lo * 1.02 && price < g.hi * 0.97, `FRAME ${name}: the price has room`).toBe(true);
+      expect(tubeFrame(g, price, liq), `FRAME ${name}: …and is held from then on`).toBe(g);
+    }
+    // a loan taken out or paid off: a frame of its own; with none it frames the price
+    const none = tubeFrame(f, 100_000, 0);
+    expect([none.onLine, rel(none.lo, 70_000) < 1e-12, rel(none.hi, 135_000) < 1e-12], 'FRAME no line: the price alone').toEqual([false, true, true]);
+    expect(tubeFrame(none, 100_000, LIQ).onLine, 'FRAME a line again').toBe(true);
+    // and no number breaks it
+    for (const price of [0, -5, NaN, Infinity, 1e-9, 1e9]) for (const liq of [0, -5, NaN, Infinity, 1, 1e8]) {
+      const g = tubeFrame(null, price, liq);
+      expect(Number.isFinite(g.lo) && Number.isFinite(g.hi) && g.lo > 0 && g.hi > g.lo, `FRAME ${price}, ${liq}: finite, and the right way up`).toBe(true);
+    }
+  });
+
+  it('⭐ STAYS — a dragged price stays where the finger leaves it: the tube only stretches when a tried price has no room, and is itself again after', () => {
+    const day = engineScene(facts(), 390, null);
+    let n = 0;
+    // every price the hand can reach: the canvas keeps it between these two (EngineCanvas's `onTry`)
+    const reach = [day.scale.hi * 0.985, day.scale.lo * 1.01].map((p) => yOfPrice(p, day.scale, day.top, day.bot));
+    for (let i = 0; i <= 48; i++) {
+      const y = reach[0] + (reach[1] - reach[0]) * (i / 48);
+      const p = priceOfY(y, day.scale, day.top, day.bot);
+      const sc = engineScene(facts(), 390, p, day.frame);
+      // Mutation: the scale fitted to the tried price (the piston sprang back 94 of 123 px, and the red line jumped) → red
+      expect(sc.yP, `STAYS at ${y}`).toBeCloseTo(Math.min(day.bot - 2, Math.max(day.top + 2, y)), 9);
+      expect([sc.scale, sc.cb.yF], `STAYS at ${y}: the scale and the red line, untouched`).toEqual([day.scale, day.cb.yF]);
+      n++;
+    }
+    expect([n, reach[1] - reach[0] > 240], 'STAYS premise: the tube, from top to foot').toEqual([49, true]);
+    // a price with no room: stretched to hold it, the frame kept for after. Mutation: the stretch kept as the frame → red
+    for (const p of [400_000, 12_000]) {
+      const far = engineScene(facts(), 390, p, day.frame);
+      expect(far.scale, `STAYS ${p}: stretched`).not.toBe(day.scale);
+      expect(far.frame, `STAYS ${p}: its frame kept`).toBe(day.frame);
+      expect(engineScene(facts(), 390, null, far.frame).scale, `STAYS ${p}: back at today's price, as it was`).toBe(day.scale);
+    }
     for (const p of [100_000, 61_000, 58_140, 30_000, 400_000]) {
       const sc = engineScene(facts(), 390, p);
-      expect(sc.yP, `SCALE ${p} the piston in the frame`).toBeGreaterThanOrEqual(sc.top + 2);
-      expect(sc.yP, `SCALE ${p} the piston in the frame`).toBeLessThanOrEqual(sc.bot - 2);
-      if (sc.cb.yF !== null && p > sc.cb.liq) expect(sc.yP, `SCALE ${p} the piston above the line`).toBeLessThan(sc.cb.yF);
-      const y = yOfPrice(p, sc.scale, sc.top, sc.bot);
-      expect(priceOfY(y, sc.scale, sc.top, sc.bot) / p, `SCALE ${p} the drag inverts`).toBeCloseTo(1, 12);
+      expect(sc.yP, `STAYS ${p} the piston in the tube`).toBeGreaterThanOrEqual(sc.top + 2);
+      expect(sc.yP, `STAYS ${p} the piston in the tube`).toBeLessThanOrEqual(sc.bot - 2);
+      if (sc.cb.yF !== null && p > sc.cb.liq) expect(sc.yP, `STAYS ${p} the piston above the line`).toBeLessThan(sc.cb.yF);
+      expect(priceOfY(yOfPrice(p, sc.scale, sc.top, sc.bot), sc.scale, sc.top, sc.bot) / p, `STAYS ${p} the drag inverts`).toBeCloseTo(1, 12);
     }
+  });
+
+  it('⭐ RAIL — beside the tube, where the loan\'s level turns: at every price the rail says what the Dashboard\'s bar says', () => {
+    const seen = new Set<string>();
+    for (const s of [{}, { cbLtvTriggerPct: 60 }, { cbLtvTriggerPct: 84 }, { cbLoanBalance: 22_000 }, { cbLoanBalance: 80_000, cbCollateralBtc: 1.4 }] as Partial<SafetyViewInputs>[]) {
+      const rail = engineScene(facts({}, s), 390, null).rail!;
+      const liq = engineScene(facts({}, s), 390, null).cb.liq;
+      expect(rail.act <= rail.watch && rail.act > liq, `RAIL ${JSON.stringify(s)} red, then amber, then green, all over the line`).toBe(true);
+      for (let i = 0; i <= 240; i++) {
+        const p = liq * 1.0005 * (5 ** (i / 240));
+        // Mutation: the trigger alone for both lines, or the liquidation level for the red one → red
+        const says = p < rail.act ? 'act' : p < rail.watch ? 'watch' : 'safe';
+        const level = deriveSafetyView({ ...INPUTS, ...s, btcPrice: p }).cbLevel;
+        if (Math.abs(p / rail.act - 1) < 1e-9 || Math.abs(p / rail.watch - 1) < 1e-9) continue;   // on the line itself: rounding's
+        expect(says, `RAIL ${JSON.stringify(s)} at ${p}`).toBe(level);
+        seen.add(level);
+      }
+    }
+    expect([...seen].sort(), 'RAIL premise: all three levels').toEqual(['act', 'safe', 'watch']);
+    expect(engineScene(facts({}, { hasCbLoan: false }), 390, null).rail, 'RAIL no loan: none').toBe(null);
+    expect(engineScene(facts({}, { cbLoanBalance: 0 }), 390, null).rail, 'RAIL nothing owed: none').toBe(null);
+    expect(engineScene(facts({}, { cbCollateralBtc: 0, cbLiquidationPrice: 60_000 }), 390, null).rail, 'RAIL no coins behind it: none').toBe(null);
+  });
+
+  it('⭐ ROUGH — the motor turns as fast as the last half hour was rough: its high over its low, the live price counted, nothing older', () => {
+    const T = NOW + 60_000;
+    const flat = Array.from({ length: 40 }, (_, i) => ({ t: T - (39 - i) * 60_000, p: 100_000 }));
+    const with1 = (i: number, p: number) => flat.map((q, k) => (k === i ? { ...q, p } : q));
+    expect(roughOf({ closes: flat, live: null }), 'ROUGH a flat half hour').toBe(0);
+    expect(roughOf({ closes: with1(30, 101_000), live: null }), 'ROUGH 1% up and back').toBeCloseTo(1, 12);
+    expect(roughOf({ closes: with1(30, 99_000), live: null }), 'ROUGH of its low').toBeCloseTo(100 / 99, 12);
+    // Mutation: the whole hour, or the live price left out → red
+    expect(roughOf({ closes: with1(3, 120_000), live: null }), 'ROUGH nothing older than the half hour').toBe(0);
+    expect(roughOf({ closes: flat, live: { t: T + 5_000, p: 100_700 } }), 'ROUGH the live price counts').toBeCloseTo(0.7, 12);
+    expect([roughOf({ closes: [], live: null }), roughOf({ closes: [], live: { t: T, p: 100_000 } })], 'ROUGH too few prices to say').toEqual([null, null]);
+    expect(engineScene(facts(), 390, null).roughPct, 'ROUGH the scene\'s, on the tape\'s own prices').toBe(roughOf(tapeOf(facts())));
+    // the speed: from a calm turn to a rough one, by the range alone. Mutation: a speed that forgets the range → red
+    expect([null, 0, MOTOR.fullAtPct, 9].map(motorSpeed), 'ROUGH the speed\'s ends').toEqual([MOTOR.calm, MOTOR.calm, MOTOR.rough, MOTOR.rough]);
+    expect(motorSpeed(MOTOR.fullAtPct / 2), 'ROUGH half as rough, half-way').toBeCloseTo((MOTOR.calm + MOTOR.rough) / 2, 12);
+    expect(MOTOR.rough / MOTOR.calm, 'ROUGH premise: the two are told apart by eye').toBeGreaterThan(5);
   });
 
   it('⭐ BAY — each tube as wide as its coins, the two filling the bay the layout keeps; no floor of anyone\'s coins', () => {
