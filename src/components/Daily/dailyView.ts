@@ -19,6 +19,11 @@ export function selectMonthEvents(
     .sort((a, b) => a.ts - b.ts);
 }
 
+/** Batch 3 (AHEAD-ENTRY) — the entries dated past today, the soonest first. No day, week or month of the calendar reaches them all, so the Journal lists them apart. */
+export function datedAhead(dayLog: DayEvent[], today: string): DayEvent[] {
+  return dayLog.filter((ev) => ev.date > today).sort((a, b) => (a.date === b.date ? a.ts - b.ts : a.date < b.date ? -1 : 1));
+}
+
 export interface DayEventDescriptor {
   icon:   string;
   label:  string;

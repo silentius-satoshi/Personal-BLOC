@@ -373,7 +373,10 @@ src/
                                 # only the `<= 0 ? Infinity` shape
     cbMetrics.ts                # SHARED CB LTV/liq-price source of truth: cbMetrics, accruedCbBalance,
                                 # barLevel/worseLevel (Safe/Watch/Act). Consumed by SafetyDashboard +
-                                # CoinbaseLoanMain/Sidebar (inline formulas removed). Imports cbLiquidationPrice from
+                                # CoinbaseLoanMain (inline formulas removed). 🔴 Batch 3: cbMetrics(accruedCbBalance(…),
+                                # coins, price).liqPrice is Coinbase's liquidation price on EVERY screen — worked out,
+                                # never typed (accruedCbLiquidationPrice went with the typed one; ⭐ WORKED OUT,
+                                # CoinbaseLoan/__tests__/workedOut.test.tsx). Imports cbLiquidationPrice from
                                 # runCoinbaseLoan (liqPriceOf delegates — ONE liquidation-price expression, shared with
                                 # the engine's seizure on the way down; a source test pins it) + ltvOfUsd from ./ltv
                                 # + cbSeizurePrice(row) (W1) — 🔴 THE one PER-ROW seizure price (cbMetrics().liqPrice
@@ -406,7 +409,9 @@ src/
                                 # re-prices it from the two ratios), creditLevel, strikeLtv, strikeLevel, crashLtv, cbLtv, cbLevel, + the CB
                                 # display intermediates accruedBalance/cbLiqPrice/cbLiqFrac the dashboard
                                 # needs (additive — the viewer ignores them; hoisted with no-CB defaults
-                                # 0/0/CB_LLTV that never render)}; deriveViewerOverall = worst of the gauges
+                                # 0/0/CB_LLTV that never render; Batch 3: cbLiqPrice = cbMetrics().liqPrice on the
+                                # accrued debt, cbLiqFrac = CB_LLTV always — a typed price used to move both)};
+                                # deriveViewerOverall = worst of the gauges
                                 # SHOWN incl. credit — amber at most since BL73 (creditForOverall: room to
                                 # borrow, not liquidation risk; the owner's call). scaleSafetyView reads a
                                 # sealed LTV's JSON null as ∞ (BL73's R1); previewSafeSnapFromPayload reads the
@@ -461,12 +466,18 @@ src/
                                 # deriveAdvisorStart left with runAdvisor in 5e) + deriveStrikeCollateral (v20 Collateral-Truth — reading-anchored
                                 # current Strike collateral: strikeCollateral-bearing balanceReading latest by (date,ts) +
                                 # target:'strike' moves strictly after; = getCurrentBtcHeld),
+                                # Batch 3: readingHorizon(now) — two days on: a reading or a coin move (Strike's, cold's, a
+                                # Coinbase flow in unreconciledCbFlows) dated later sets nothing until its day, so each derive
+                                # takes `now` · READING_FIGURES · statedFigure(e, f) — what a reading STATES, not one it only
+                                # carried (`reading.carried`). The two balances left for ./balances (deriveReadingAnchors, its
+                                # guards and its delete proxy are gone),
                                 # upsertEntry — standalone, no cross-sim imports. Daily Mode P1: strategyMonthIndex
                                 # (calendar-anniversary, UNclamped) + bucketEventToMonth (clamp 1–12) — THE month clock
                                 # (runAdvisor's getCurrentStrategyMonth/isStrategyComplete now delegate here) + rollupMonth (DayEvent[] →
                                 # { entry: Partial<MonthlyLogEntry>, collateralDelta }) + deriveCbCollateral (P2a:
                                 # latest cbCollateral-bearing event by (date, then orderTs) across balanceReading + cbCollateralReading,
-                                # fallback to the cache — never undefined) + latestStrikeDepositISO (the plan of
+                                # then the newest that only carries it (Batch 3 v1.1), then the cache — never undefined;
+                                # statedCbCollateral: stated alone, null where the journal says none) + latestStrikeDepositISO (the plan of
                                 # record's Run 2, D9): the latest LOGGED target:'strike' deposit's date, any age (or
                                 # null) — Strike's 60-day hold's ONE fact. The hold only ever depends on the latest
                                 # deposit, so this date is all a trusted viewer (no journal) needs: the trusted
@@ -478,7 +489,33 @@ src/
                                 # + orderTs (Hotfix 1 — `at ?? ts`, where an event falls in its day: every "latest" and
                                 # "after the anchor" rule orders by (date, then orderTs); ts stays the merge's version)
                                 # + ownReadingAfterEdit (an edited Strike move's own reading — same date, same place —
-                                # moved by the change, in whole sats; updateDayEvent writes both in one set)
+                                # moved by the change, in whole sats; updateDayEvent writes both in one set. Batch 3: a
+                                # Coinbase move's too, where the reading holds the move)
+    balances.ts                 # 🔴 Batch 3 — WHAT EACH LOAN OWES: the ONE rule both balances come from, worked out on every
+                                # device from its journal and the plan's log. PURE; its header is the authority.
+                                # settleBalance(dayLog, log, f, shown, now, was?) → { value, asOf }: the newest READING that states
+                                # it (newestReading: day, then orderTs, then the larger id), unless one was TYPED for a later
+                                # day, or for that day later on (typedWord: of the words whose day has come; an old one with no
+                                # date was never typed). Nothing left
+                                # that says one: the last figure, with no date. A log with no word at all reads what the
+                                # screen shows as one, where no reading of the journal it came from (`was`) gives it
+                                # (heardOf: typed before the plan had a log).
+                                # The log's words: everyWord / wordsOf (a figure and its date, said at one time under one
+                                # mark; wordsOf leaves out what an Undo took back — planEvents/fold's takenBack) · Word ·
+                                # DatedWord · DATED_FIGURES (the two balances and cold storage) · asOfField · isBalanceField.
+                                # wordsOwed(was, dayLog, log, shown, now, file?) — what a journal action writes in the log,
+                                # `was` being the journal before it: once, a word from before this piece said again as typed,
+                                # if it was (going by every word, and by this plan's own without a restored backup's); then a note ('reading') where the log's last word isn't the journal's answer, or is
+                                # it but from before this piece (then at that word's own time, a millisecond on),
+                                # naming the backup's word it repeats (`of`) so that an Undo takes both. neverDropped(log,
+                                # now) → { keep, spare } — what the log's tidy-up keeps for it, and what of that says nothing
+                                # as things stand (it goes, oldest first, where the log would be more than can be sent).
+                                # saidNow(dayLog, log, states, now, { day?, typed? }) — the day and time of what is said now:
+                                # never behind the newest it answers, for a clock may run behind (a time no clock says is passed over).
+                                # ⚠ No screen and no slice works a balance out another way (store/dailyRouting: settled,
+                                # refreshBalances). Tested in __tests__/balances.test.ts,
+                                # src/store/__tests__/balancesStore.test.ts, balancesBench.test.ts and
+                                # balancesRestore.test.ts; docs/claude/journal.md, "What sets a balance".
     mergeRecords.ts             # PURE records merge (RecordsState = entries+deletions+dayLog+dayLogDeletions, mergeRecords).
                                 # Per-month entries: newest updatedAt/loggedAt wins, tombstones, 90-day GC. P3: dayLog
                                 # union-by-id (higher ts wins, exact tie→local) + dayLogDeletions tombstone suppression
@@ -532,7 +569,7 @@ src/
                                 # price and runs no minute clock (a show still re-reads the time). Read by SafetyDashboard,
                                 # Daily's trio figure (TrioAvailCredit), ViewerHomeView's figures and Settings' goal line
     useLivePrice.ts             # BL64 — useLivePrice(opts?): the live price for what you watch, lib/liveBtc.ts's fast snapshot (a price every 5 s from Coinbase's batch feed; each second while a `perSecond` holder holds the feed — the Engine, and the price chart's LIVE strip while it is on screen, BL65), re-rendering only its reader. useLiveFeedHold(): AppShell's hold on the feed for the whole session; it reads nothing, so a tick never re-renders the frame. Readers: PriceChart and its LiveStrip, PowerLawFace's TodayTiles, PowerLawChart's LiveTodayDot
-    useClock.ts                 # BL64 v1.1 — the clocks for what reads the time as it draws (the frame's old 10 s / 30 s / on-show re-draw kept them by accident): useNow(everyMs) — now, every everyMs and at once on a show (the Emergency Console, 30 s); useLocalDay() — the local day, changed a second after local midnight (msToNextLocalDay, pure) and re-read on a show and every 20 s (BL96: a phone asleep over midnight); AppShell holds it, so the open screen re-draws when the day turns, and only then. Show = usePageVisibility's signals. Tested in src/hooks/__tests__/useClock.test.ts and liveWiring.test.ts CLOCKS
+    useClock.ts                 # BL64 v1.1 — the clocks for what reads the time as it draws (the frame's old 10 s / 30 s / on-show re-draw kept them by accident): useNow(everyMs) — now, every everyMs and at once on a show (the Emergency Console, 30 s); useLocalDay() — the local day, changed a second after local midnight (msToNextLocalDay, pure) and re-read on a show and every 20 s (BL96: a phone asleep over midnight); AppShell holds it, so the open screen re-draws when the day turns, and only then — and what was dated ahead then counts (Batch 3: settleToday). Show = usePageVisibility's signals. Tested in src/hooks/__tests__/useClock.test.ts and liveWiring.test.ts CLOCKS
     useAppUpdate.ts             # BL51 — the session's update state (lib/appUpdate) through useSyncExternalStore: the home's card and Settings → About read it. No store field
     usePageVisibility.ts        # !document.hidden, SELF-CORRECTING (iOS-PWA resume fix): updates on visibilitychange + window focus/pageshow + a 20s interval re-read (one shared sync = setIsVisible(!document.hidden); the primitive bail-out adds no re-renders). visibilitychange ALONE misfires on iOS PWA launch/resume → isVisible could stick false → consumer polls (useBtcHistory, useChainTip; lib/liveBtc.ts and hooks/useClock.ts read the same signals themselves) died forever; the extra signals recover it. Still genuinely pauses when backgrounded (NOT hardcoded true)
     useBtcHistory.ts            # BTC candle history (1H/1D/1W) via same-origin /api/btc-candles proxy; usePageVisibility gate + slow 60s refresh (NOT a tight poll — and BL96: a chart that comes up on a copy under a minute old asks first when that copy turns a minute old; one that can't be drawn is asked for at once); NEVER written to the store; pure parseCandles (Coinbase [t,low,high,open,close,vol] newest-first → asc close series, s→ms) + RANGE_CFG. BL23 (the plan of record's Run 4): the request AND its body run inside utils/timeLimit's withTimeLimit (15 s), so a stall ends as failed; a range change or an unmount aborts the request in flight. 5e (F12): it draws the range's history from this device's copy (lib/btcCandlesCache, through useSyncExternalStore — every mounted chart redraws when any fetch lands) at ANY age and refreshes behind it; `asOf` is the history's time once it is more than 5 minutes old (the chart labels it), and a timer labels a history on screen the moment it crosses (offline, nothing renews it); a landing goes through the cache's newer-wins rule; a range draws only its own history; a load that fails keeps whatever it can draw, and only with nothing to draw sets `error` (the chart's "price history unavailable"). Run 4's `shownRange` is gone
@@ -658,8 +695,8 @@ src/
                                 # side-effects + one-time back-fills) · gateHydratedIdentity · defaultMiningInputs ·
                                 # kickRecordsPublish (dynamic engine import). Consts/seeds EXPORTED for the slices +
                                 # persistConfig. References no store singleton
-    dailyRouting.ts             # Phase 1c — the daily-routing helpers (strategyMonthDate/refresh*Cache/refreshBalance-
-                                # Anchors/readingCtx/isMonthlyMeaningful/rerollMonth/monthOf). Store-touching ones take
+    dailyRouting.ts             # Phase 1c — the daily-routing helpers (strategyMonthDate/refresh*Cache/refreshBalances/
+                                # settled/balanceShown/isMonthlyMeaningful/rerollMonth/monthOf). Store-touching ones take
                                 # leading set/get params (getState()→get(), setState()→set()); pure ones verbatim. ⚠ NO
                                 # "useStore" substring anywhere (the grep gate); called from dayLog+monthlyLog slice actions
                                 # 5d: buyDollarsOnlyEdit(before, after) (both buys, the same id, date and BTC) · monthEntryCurrent(get,
@@ -667,11 +704,23 @@ src/
                                 # events' (it can't see a deletion of anything but a buy, an entry-only change such as an un-sign, or an
                                 # event other than a buy older than the save — spec §7) · rerollMonth(get, month, { dollarsOnly }), whose
                                 # dollars-only path writes only Income → BTC onto the stored entry — its sign-off and every other figure stay
+                                # Batch 3: settled(s, now?, was?) — both balances and their dates by simulation/balances' one
+                                # rule, in the shape a set() takes: an edit, a pull (`was`: the journal before it), a restore,
+                                # the opening and the day's turn all go through it · refreshBalances(set, get, was) — after a journal action: what the log is
+                                # owed (wordsOwed), then settled; and a typed liquidation price from before is put to 0 with
+                                # no date.
+    balanceWords.ts             # Batch 3 — eventsOf(log, words): the TWO plan events a dated figure's word becomes, the figure
+                                # and its date at one time under one mark — every such word is made here, a backup's too
+                                # (its ids are never the file's; one said now goes past its own figure's words) · stampBalances(log, words):
+                                # the log with them, tidied
     persistConfig.ts            # Phase 1c — partializeState + migrateState (verbatim) + the persist OPTIONS as an exported
                                 # `persistOptions` (annotated PersistOptions<StoreState, ReturnType<typeof partializeState>>
                                 # so its standalone merge/onRehydrate callbacks keep param types). Imports bootstrap +
                                 # leaves; does NOT import useStore
                                 # + __tests__/persistConfigHardening.test.ts (HJ-08…HJ-13, HY-17…HY-20, HK-13, HK-14 — Hardening 1: each migration keeps what is stored)
+                                # Batch 3: onRehydrateStorage works the coins and both balances out again at opening (settled
+                                # — a reading dated ahead may have come to its day; never on a viewer's device; nothing is
+                                # sent), and partializeState drops an older blob's restoreFollows.
     slices/                     # Phase 1c — 9 domain slice files, each `type XSlice = Pick<StoreState,…>` + a
                                 # `createXSlice(set, get): XSlice` creator (mining takes _get, unused). ui · planInputs ·
                                 # mining · cbLoan (incl. Strike-API display fields) · advisorJournal (advisor+monthlyLog) ·
@@ -684,19 +733,17 @@ src/
                                 # where the plan counts a loss; `bringBack` runs undoDayEventDeletion on each entry
                                 # deleted here, after the commit; v1.5: an error inside the bring-back is caught there —
                                 # the commit stands, `bringBackStopped` — and the counts are what is true after it) —
-                                # with restoreUndo (the Undo's device-local record), undoRestore (forward
-                                # writes; only units still as the restore left them; never the journal; returns
-                                # `follows` — the balances it put back whose figure a reading will set again, v1.5,
-                                # v1.6; all three stamp a dated figure through stampedEvents — with a time of its own, not
-                                # now, v1.7 — so another device's newer one still wins), dismissRestoreUndo and restoreFollows
-                                # (v1.9, v1.10, device-local: what the restore left of the three balances — each pair, when
-                                # its device had said it, whether it rested on a reading and whether it stands over an
-                                # earlier day's. When a pull has read the journal since the plan came in, at
-                                # setLastRecordsSyncAt, a balance said before the restore is settled again by its own two
-                                # rules, now the others' words are in — whose stands (R4), then the journal's (R4b) — so a
-                                # new phone ends the same in either order; never another phone's answer: owedToJournal,
-                                # journalIsIn, followJournal; followsFrom makes the record. applyPlanFold asks for that
-                                # pull where a plan word comes alone; an Undo leaves it, but for the balances it puts back)
+                                # with restoreUndo (the Undo's device-local record, the ids of the words the restore wrote
+                                # included), undoRestore (settings go back where they are still as the restore left them; of a
+                                # dated figure, ONE mark in the log takes back the backup's words, by name; never the journal;
+                                # returns { putBack, left, follows, stays, moves } for undoneLine) and dismissRestoreUndo.
+                                # Batch 3: emitPlanSets(pairs, { past?, marks? }) — `past`: a time to be said after · a typed
+                                # balance and an Undo write no note of what the journal gives (journal.md, "The log's words") ·
+                                # stampedEvents (a figure and its date share one mark and one time; a balance's goes past its own words
+                                # alone, any other field's past the whole log) · applyPlanFold and
+                                # setLastRecordsSyncAt work the balances out (settled) on a pull, and write and send nothing.
+                                # dayLog += settleToday (the day turned: the same journal worked out again, set only where
+                                # something moved))
                                 # + the remotePlanFoundResolved latch). EVERY StoreState key in EXACTLY ONE slice (slices.test.ts pins disjoint+union). ⚠ NO
                                 # "useStore" substring (grep gate); the only body change is getState()→get(); the two dynamic
                                 # import paths deepened one level (../../lib/nostr/...)
@@ -734,7 +781,9 @@ src/
                                 # equal the persist version). Showcase: advisorStartDate = today−7mo (Month 8), manual
                                 # btcPrice for a deterministic dashboard (Strike LTV green, CB LTV ~72% watch band),
                                 # 7 confirmed source:'manual' months (≥1 paydown), a Month-8 dayLog with a
-                                # strikeCollateral-bearing balanceReading, monthBucketReconcileDone:true (or the
+                                # strikeCollateral-bearing balanceReading (the seed's two balances and their dates agree
+                                # with it: the store works them out of the journal at opening — Batch 3; no liquidation
+                                # price is typed), monthBucketReconcileDone:true (or the
                                 # one-shot reconcile deletes the seeded history), NO identity/viewer fields.
                                 # ⚠ Imports ONLY utils/format, lib/storeVersion, simulation/runCoinbaseLoan + type-only shapes — must never pull useStore (main.tsx
                                 # imports it FIRST, before the store's module-init IIFEs read localStorage)
@@ -747,14 +796,24 @@ src/
                                 # Pick<StoreState, PlanField>. ⚠ kind:'set' ONLY — NO delete/tombstone: absent-from-log
                                 # = seed default, set-to-empty (viewers=[], null) = an EVENT (§6, the whole point).
                                 # viewers/nostrRelays are whole-array set values (op-events = the D2 multi-writer
-                                # upgrade path); AsOf pairs stay 1:1 same-ts field events (paired-emit is 4c)
+                                # upgrade path); AsOf pairs stay 1:1 same-ts field events (paired-emit is 4c). Batch 3, on
+                                # the three dated figures alone: `by` ('hand' typed · 'reading' an app's note of what its
+                                # journal gave · 'none' a restore's Undo; absent: a word from before) · `file` (a restored
+                                # backup's word) · `of` (on an Undo's mark the words it takes back, on a note the backup's
+                                # word it repeats — each the tail of an id: its time and its mark). An app from before the
+                                # piece keeps and passes on all three without reading them
       fold.ts                   # foldPlanEvents(events) → Partial<PlanState>: sort (ts,id), latest-per-field, absent
                                 # fields ABSENT (never seeded here). unionPlanEvents(a,b): union-by-id KEEP-FIRST
                                 # (append-only ids are unique → a dup is an identical echo; DELIBERATELY unlike
                                 # mergeRecords' higher-ts-wins, which exists because dayLog edits in place — plan
                                 # events are never edited). Pure, deterministic (ts,id) output. joinKeys (BL74, call 3): the
                                 # one field every event of which counts — removedViewers, all they say together — and a
-                                # viewer whose key, or number, is there is not in the folded list
+                                # viewer whose key, or number, is there is not in the folded list. takenBack(events)
+                                # (Batch 3): the words an Undo's marks name, of their own field alone, and the notes that only
+                                # repeat them — not said in the fold, nor in simulation/balances; a mark that was taken back
+                                # itself names nothing. namesOf(mark): what it names (none given: the word just before it);
+                                # MAX_NOTE_NAMES (50): the most a note names, the app's own and a file's. wholeMs(v): a time a word or an
+                                # entry can have — a whole number of ms, less than fifty years from now (Batch 3)
       compact.ts                # compactPlanEvents(events, now): keep latest-per-field FOREVER; keep a superseded event
                                 # only while it is <90d old (90*24*60*60*1000, the mergeRecords TTL mirror) AND its field's
                                 # NEXT event, in (ts,id) order, follows more than BURST_WINDOW_MS (10 s) later — 5a's burst
@@ -762,7 +821,11 @@ src/
                                 # reads `device`. Then 5a's budget: the history is trimmed OLDEST FIRST until the payload
                                 # {"events":[…]} (the log + 11 bytes) fits PLAN_LOG_BUDGET_BYTES (32,768 — a full NIP-44
                                 # padding step under 40,960); a latest is never trimmed — nor a removedViewers event that
-                                # says what no later one does. Merge-safe (§7): every rule drops
+                                # says what no later one does; nor (Batch 3) what simulation/balances' neverDropped keeps of
+                                # the dated figures: an Undo's mark until a later one names all it does, the last word and the
+                                # last typed one, each with what after it an Undo could take back or waits for its day — but
+                                # for its `spare` ones, which go last, a figure with its date, oldest first: many restores one
+                                # after another held more than the log can send. Merge-safe (§7): every rule drops
                                 # only superseded events, so fold(compact(e,now)) ≡ fold(e); idempotent; a stale device
                                 # re-unioning a compacted-away event is harmless (fold picks the true latest, re-compaction
                                 # sweeps it). Tested in __tests__/planLogSize.test.ts (FOLD-SAFE, CONVERGE)
@@ -778,7 +841,8 @@ src/
                                 # DevPanel's "log gaps" row reads it against useStore.getInitialState() (zustand 5.0.13's
                                 # persist: the pre-hydration seed). Names only. A field held at a non-seed value the log
                                 # never carried would come back as its seed on a new device or after an escape hatch
-                                # (parity can't see it). Tested in __tests__/coverage.test.ts
+                                # (parity can't see it). The two balances are left out (Batch 3): a new device works them
+                                # out from the journal too. Tested in __tests__/coverage.test.ts
     budget/                     # The household budget's skeleton (budget.md) — pure, no store, nothing kept; only
                                 # components/Budget reads it (⭐ APART, budgetPage.test.tsx)
       types.ts                  # The shapes, whole cents; emptyBudget
@@ -857,47 +921,47 @@ src/
                                 # another calendar month, are kept out; this device's side read at its NEWEST copy of an
                                 # id) · R2 a deletion here holds, its note KEPT whatever its age; deletedHere lists the
                                 # backup's copies of what stays deleted (the bring-back offer's) · R3 the settings are the file's
-                                # APPLY_FIELDS, but a device in use keeps its prefs · R4 a figure with its own date (x +
-                                # xAsOf) stays this device's where its date is the newer — left as it stands, NOT written
-                                # (a date with no figure is dropped; a date still to come is "can't tell" — the file's
-                                # figure, dated the day the backup was made where it had none) — unless, where both know
-                                # when they said it (v1.10: planEvents here, figureTimes there), the backup's device had
-                                # heard of it and gone past; of one day, the later said · R4b the three figures a
-                                # reading sets, the file's or this device's (v1.10), where the journal's newest reading
-                                # after the restore is not the newest of the side the figure is from (logged there since, a
-                                # newer copy, or left newest by a deletion or a move — v1.4), unless it was typed for that
-                                # day since (typedSince), or the figure rests on a reading the journal no longer holds as
-                                # that side has it (v1.5: it falls back as on a deletion, and the other side's pair stands
-                                # where its date is the newer): that rule (deriveReadingAnchors) decides, once;
-                                # latestReading copies its choice of reading (logUtils is fenced; SAME READING pins them)
-                                # · R4 across devices (v1.7): `said` — the time each dated figure it writes goes out with, which
-                                # the store stamps its plan event with, never now — v1.9 (placeOf): the end of its day
-                                # (saidAt), or its device's last contact with the others where that is later, never later
-                                # than it was said, by the times the backup carries (exportPlan's figureTimes); by the day
-                                # alone where it carries none; `there` and `heard` — what the store's record of it needs
-                                # (restoreFollows, v1.10). Exported for the store: unitOf names a pair, restsOnReading tells
-                                # a balance that a reading of a journal gave, lastWord, newerDate, typedSince, latestReading,
-                                # BY_HAND_MS (two words within a second are not two entries by hand)
-                                # · R5 the Undo's units (a figure with its xAsOf), plan settings only. ⚠ No month is re-rolled: staleMonths
-                                # names a month whose totals lag. ⚠ counts.lost — the promise checked on the result: above
-                                # 0 the store writes nothing. RestoreCounts (inUse — a plan loaded, or an entry, a month
-                                # or a "deleted" note; undoable — a record will be left; noOverlap — asked only of what
-                                # the backup could have held; deletedSpan · lost · revived; unreadable — an entry the
-                                # journal can't read, above 0 refused: unreadableEntry, since v1.5 any figure the journal
-                                # does arithmetic on that is not a number, and a date that is not a real calendar day —
-                                # a blank LTV or price is readable, it is how
-                                # the app's own file prints ∞; reopened — set by the store's bring-back; v1.5:
-                                # keptDiffering — the kept figures that differ from the backup's, by name · v1.6:
-                                # fromReadings — the figures written from a reading, not as the backup has them · v1.10:
-                                # stays — held here though the backup had deleted it, with the dates · staleDeleted
-                                # · revivedMoved · bringBackStopped) · deletedMonthsHere ·
-                                # RestoreUndo · sameSetting (JSON
-                                # equality — what a reload gives back). planRestore(device, backup, now?) — `now` for the
-                                # date-to-come rule alone. Tested by restorePlan.test.ts (the rules + a
-                                # 900-pair seeded sweep), restoreMerge.test.ts (the store; HISTORIES — 1,200 histories the
-                                # app's own actions make, restored), restoreDevices.test.ts (v1.9; a lost phone's backup
-                                # in both orders since v1.10), restoreGuard.test.ts,
-                                # restoreSync.test.ts and restoreRows.test.ts (v1.9) through the real sync
+                                # APPLY_FIELDS, but a device in use keeps its prefs · R4 the
+                                # two balances and cold storage are WORKED OUT, never written (Batch 3): the backup's words on
+                                # them (`plan.words`) go into this device's log at the time each was said, its entries into
+                                # the journal, and each figure is what the app's one rule makes of the two (figureIn) — as if
+                                # the backup's phone had synced one last time; so either order of restore and sign-in ends the
+                                # same, twice is once, and nothing is left to settle when the others' words come in. A backup
+                                # from before Batch 3 holds none: fileWords makes one word of its figure (typed, unless a
+                                # reading of its own journal gives it), at the time `figureTimes` gives or, failing that, the
+                                # end of its day · R5 the Undo's record: the units (a figure with its xAsOf) of the settings,
+                                # and `words`, the ids of what the restore put in the log; undoMarks — one mark a dated
+                                # figure, naming those words (a record from before them: `unnamed`, by what they say and the one mark that
+                                # restore ended everything in), and what the plan's own marks before it name · undoFields · undoPutsBack — how many settings
+                                # an Undo would put back as things stand: the promise and the Undo's card both ask it. ⚠ No
+                                # month is re-rolled: staleMonths names a month whose totals lag. ⚠ counts.lost — the promise
+                                # checked on the result: above 0 the store writes nothing. RestoreCounts (inUse — a plan
+                                # loaded, or an entry, a month or a "deleted" note; undoable — a record will be left;
+                                # noOverlap — asked only of what the backup could have held; deletedSpan · lost · revived;
+                                # unreadable — an entry the journal can't read, above 0 refused: unreadableEntry, any figure
+                                # the journal does arithmetic on that is not a number, a date that is not a real calendar day, a time no
+                                # clock says (wholeMs), and a `carried` that isn't a list of a reading's figures (D1) — a blank LTV or price is
+                                # readable, it is how the app's own file prints ∞; reopened, revivedMoved, bringBackStopped —
+                                # set by the store's bring-back; datedKept, keptDiffering — a dated figure already as it comes
+                                # out, and by name those that differ from the backup's; fromReadings — one that moves, and not
+                                # to the backup's own; balancesSet — the last step says to check them; cbLoanOff — the restore
+                                # switches the Coinbase loan off; stays — held here though the backup had deleted it, with the
+                                # dates; staleDeleted) · deletedMonthsHere · RestoreUndo · sameSetting (JSON equality — what a
+                                # reload gives back) · saidAt, lastWord, unitOf, isFigure. planRestore(device, backup, now?).
+                                # Tested by restorePlan.test.ts (the rules + a 900-pair seeded sweep), fileWords.test.ts (⭐ A
+                                # FILE'S WORDS), src/store/__tests__/balancesRestore.test.ts and balancesBench.test.ts
+                                # (invented histories), restoreMerge.test.ts (the store; HISTORIES — 1,200 histories the app's
+                                # own actions make, restored), restoreDevices.test.ts (a lost phone's backup in both orders),
+                                # restoreGuard.test.ts, and restoreSync.test.ts and restoreRows.test.ts through the real sync
+      exportPlan.ts             # buildPlanBackup(s) → PlanBackup; downloadPlanBackup. Batch 3: `plan.words` (datedWords) —
+                                # what this device's log last says of the three dated figures, with when: typed, undone, or
+                                # a note of what its journal gave (within the validator's MAX_WORDS_CHARS, the last word and
+                                # the last typed one never left out) · `figureTimes` stays in the file for an app from before
+      validatePlanBackup.ts     # validatePlanBackup(raw) → the backup and its summary, or why not. Batch 3 (D1): the file's
+                                # words are checked before anything is built — a word of the two balances, cold storage or
+                                # their dates alone, each part of its kind, a time the log can still go past, no more words of a figure
+                                # (MAX_WORDS) nor names in a mark (MAX_MARK_NAMES) than an Undo can name; anything else
+                                # and the file is refused, as an unknown setting is. Exports realDay
     venueColors.ts              # BL15 (Customization) — the venue palette's one source: PURE, ZERO imports (the
                                 # planPolicy.ts precedent). Venue / VENUES · DEFAULT_VENUE_COLORS (= tokens.css's
                                 # --text-primary, --coinbase, --btc; a test reads the stylesheet) · VENUE_TOKEN
@@ -1129,7 +1193,9 @@ src/
       AppShell.tsx              # ALL_TABS_META array, tab bar DndContext, sidebar/main routing,
                                 # useLiveFeedHold() — holds the one live price for the session and reads nothing (BL64;
                                 # its old useBtcPrice() re-rendered the whole tree on every 10 s poll), useLocalDay() —
-                                # the open screen re-drawn when the local day turns, and only then (BL64 v1.1),
+                                # the open screen re-drawn when the local day turns, and only then (BL64 v1.1) — an
+                                # effect keyed on that day runs the store's settleToday (Batch 3: what was dated ahead
+                                # counts from its day, sync or no sync),
                                 # hiddenTabs guard useEffect (full mode only — BL47), [data-active-tab] on shell div;
                                 # passes simpleView/setSimpleView as props to DailyModeView/SimpleModeView
                                 # (ViewToggle lives inside each view, not here). GESTURE P3: Branch J's owner journal
@@ -1970,7 +2036,7 @@ src/
                                 # cold storage on the picture — the run's opening (after this month's move) is never
                                 # shown. rowSafetyInputs / rowCard: a travelled month's status is the Dashboard's view
                                 # of the row (deriveSafetyView with the row's coins, debts, price and support; no as-of
-                                # date, no entered liquidation price). The chart (path, support, cbSeizurePrice row by
+                                # date: its debt is that month's already). The chart (path, support, cbSeizurePrice row by
                                 # row, zones, turns, years, the sale), the loans at support (ltvOf) under the plan's
                                 # stops, the tanks (who paid the bill: line, income, cash reserve, nothing; cold
                                 # storage against the run's peak), the board (OUTSIDE_CALM_PCT 5 / OUTSIDE_ROUGH_PCT 10 —
@@ -2361,7 +2427,9 @@ src/
                                 # of this month" with the projection it based; both values stay stored, inert. The plan
                                 # of record's Run 4, D3: the payment-strategy pills and "Monthly payment" are gone — the
                                 # ACTION AT TRIGGER sub-toggle, the trigger, the target and the order hint show whenever
-                                # a loan is switched on);
+                                # a loan is switched on. Batch 3 (CB-FIELDS): the liquidation-price field is gone — the
+                                # Loan balance field starts from what is owed today (cbFieldStart), under it the day it was
+                                # read and "Liquidation price ~$X, worked out from your balance and coins." (cbLoanCards));
                                 # customize (BL15 — "Display" and "Tabs" made one page, Customization; the 🎨 row "Display,
                                 # venue colors, tabs") = Monthly Mode, then MONTHLY LOG (mining-in-log) and ALMANAC (live
                                 # block height) — the plan-bar toggles left with the plan of record's Run 2 (the card has
@@ -2593,7 +2661,8 @@ src/
                                 # kind-10002 list) keeps the 60,000 B wire budget (WARN_EVENT_BYTES is gone) — display-only,
                                 # no behavior change. PLAN EVENTS section: event count ("events raw/compacted"), 5a's "log
                                 # size" (the plain bytes of { events: compacted } — what the next publish would send, live,
-                                # same tint), planDirty/prefsDirty, plan/prefs sync, parity,
+                                # same tint), planDirty/prefsDirty, plan/prefs sync, parity (the loans' two balances left out:
+                                # the log's last word of one is not always the answer — Batch 3),
                                 # and (4e, G2) "log gaps" — planLogGaps(planEvents, getState(), getInitialState()):
                                 # "none" green / the names amber / "n/a (viewer)" in viewerMode. 4e removed the
                                 # "settings sync" and "v1 fallback" rows; Copy Diagnostics carries planSync.
@@ -2637,24 +2706,30 @@ src/
                                 # v1.5: drawn through a PORTAL to document.body — inside Settings, EdgeBackGesture's
                                 # `.page` framed it (its top cut at 320×568) and two edge swipes closed it; the switch
                                 # is passed to previewLines (the month line). ⚠ Its two catches are the last resort: an
-                                # error at the read or the tap is said, never a step that does not end.
+                                # error at the read or the tap is said, never a step that does not end. Batch 3: where the
+                                # restore set a balance the last step says to check them (balancesLine; its "next sync" half
+                                # only on a device that syncs), until the Undo is tapped.
                                 # Words: restoreView.ts. e2e/restore.spec.ts
       restoreView.ts            # Restore (BL74) — every word the Restore screen and the Backup page say about a restore,
                                 # PURE functions of RestoreCounts: previewLines(counts, bringBack) (a line may carry
                                 # `offer` — the choice to bring deleted entries back; "No settings will change", with
                                 # the figures that differ and stay named under it — v1.5; the deleted-month line knows
                                 # the switch) · bringBackLabel · refusedLine · previewWarnings · newPlanLine ·
-                                # undoPromise (only where a record will be left) · doneLine (v1.5: a balance the
+                                # undoPromise (only where a record will be left; the switch on, whatever comes back) · doneLine (v1.5: a balance the
                                 # bring-back set; a bring-back that stopped) · doneNote (a start date that changed; a
                                 # month whose totals lag; a DELETED month that gained an entry — v1.5) · undoOffer ·
-                                # undoneLine (v1.5: `follows` — a reading will set the balance again) · fmtDay. v1.6: a
-                                # kept loan figure "is kept, not the backup's"; "Changes N settings" alone where a
-                                # figure is a reading's. v1.10: "N entries in your journal were deleted in the backup ·
+                                # undoneLine (Batch 3: `stays`, `moves` — a balance that didn't go back, by name, and what
+                                # sets it now: "Your Strike balance stays: your journal sets it.") · balancesLine (Batch 3:
+                                # "Check your balances: this backup is from <day>, and a newer one from another device comes
+                                # with the next sync.") · previewWarnings says too that the Coinbase loan will be switched off
+                                # · fmtDay. v1.6: a kept loan figure "is kept, not the backup's"; "Changes N settings" alone
+                                # where a figure is a reading's. v1.10: "N entries in your journal were deleted in the backup ·
                                 # They stay here", with their dates, and again on the last step. Counts and
                                 # dates only — no amount. Kept simple on the owner's word (2026-12-15). restoreView.test.ts
       RestoreUndoCard.tsx       # Restore (BL74) — the Undo (+ .module.css), shown while the store holds restoreUndo for
                                 # this key: on the Restore screen's last step, and on Settings › Backup (`dated` — says
-                                # when; Dismiss). After the tap it says what went back (undoneLine)
+                                # when; Dismiss). After the tap it says what went back (undoneLine). Batch 3: it offers the
+                                # number of settings that would go back as things stand (undoPutsBack), and is not shown at 0
       SyncTooLargeNotice.tsx    # 5b — Settings › SYNC: what the size guard refused, in plain words (useSyncBlocked);
                                 # renders nothing while everything fits
       PlanNotLoadedNotice.tsx   # 5c — Settings › SYNC: the plan hasn't loaded on this device — why, and that nothing is
@@ -2819,12 +2894,19 @@ src/
       cbLoanCards.ts            # Sweep 2b, W2 — PURE: the AUTO-LIQ PRICE and DROP TO LIQ cards' value, line and colour
                                 # (cbLiqCards) — "—" with nothing owed (under the dust floor) or no collateral, muted; else the
                                 # price (fmtUSD) and the drop, as before. Tested in __tests__/cbLoanCards.test.ts (with its wiring)
+                                # Batch 3 (CB-FIELDS) — the three places a Coinbase balance is typed (Settings, this tab's
+                                # sidebar, the Safety card) share cbFieldStart (what is owed today, interest in, to the cent; a
+                                # balance dated today starts as it was typed, or a second Save would add its interest again) and
+                                # cbBalanceAsOfLine ("As of Dec 3, with interest since."); cbLiqPriceLine — where Coinbase's own
+                                # price was typed until then. Tested in __tests__/workedOut.test.tsx
       CoinbaseLoanMain.module.css # The plan of record's Run 4: 39 dead rules pruned (the projection's table and summary,
                                 # its status and LTV colour classes, the protocol list, the 76% / 84% badges);
                                 # + .consoleLink / .pathsLink
-      CoinbaseLoanSidebar.tsx   # The plan of record's Run 4: MONTHLY PAYMENT is gone (cbMonthlyPayment retired, D3)
+      CoinbaseLoanSidebar.tsx   # The plan of record's Run 4: MONTHLY PAYMENT is gone (cbMonthlyPayment retired, D3).
+                                # Batch 3: so is COINBASE LIQUIDATION PRICE — its line is the worked-out one
       CoinbaseLoanSidebar.module.css
-      LiquidationModeler.tsx    # 4-scenario liquidation math; gated by cbLiquidationPrice > 0
+      LiquidationModeler.tsx    # 4-scenario liquidation math; gated by a liquidation price above 0 — worked out, on the debt
+                                # owed today (Batch 3: no "estimated" state, no typed price)
       LiquidationModeler.module.css
 
     Advisor/
@@ -2923,7 +3005,11 @@ src/
                                 # Month's "from N day entries" ("from 1 day entry") opens MonthEventsModal (edit;
                                 # delete, with a Snackbar Undo). In Month scope an unconfirmed viewed month shows the
                                 # reconcile banner → <ReviewSheet/> → confirmMonth (owner-only; hidden while
-                                # usePlanMissing). Its header is AppShell's OwnerHeader (the `header` prop, BL67). Props
+                                # usePlanMissing). Batch 3 (AHEAD-ENTRY): under the activity card, "Dated ahead" lists
+                                # what is dated past today (datedAhead), which the calendar doesn't reach: each row (LogRow,
+                                # the log's own) opens as in the log and has its Delete, with the same undo — Delete alone
+                                # for a Coinbase collateral reading, which has no editor; on a phone the figure goes under its
+                                # name. The Snackbar is keyed on the entry: a second Delete gets five seconds of its own. Its header is AppShell's OwnerHeader (the `header` prop, BL67). Props
                                 # {header, simpleView, setSimpleView}; its "Full App →" link on a computer alone.
                                 # DailyModeView.module.css alongside (own classes incl. .fab + .logRowClickable; uses
                                 # the global --surface*/--line*/--btc/--mono tokens + reuses
@@ -2933,7 +3019,8 @@ src/
                                 # → {icon,label,detail} for all 8 DayEvent kinds (buy shows usd when present; deposit/
                                 # withdraw carry target; balanceReading summarizes Strike + CB). Since the plan of record's
                                 # Run 2.1 every amount prints to the cent (fmtUSDCents) — Daily's log and MonthEventsModal
-                                # both print through it. Tested in __tests__/dailyView.test.ts
+                                # both print through it. datedAhead(dayLog, today) (Batch 3): the entries dated past today,
+                                # soonest first. Tested in __tests__/dailyView.test.ts, __tests__/datedAhead.test.tsx
       calendarModel.ts          # Daily Mode P4c-1a — PURE calendar date model (no store/UI/price dep; imports only the pure
                                 # bucketEventToMonth + DayEvent type, mirroring dailyView.ts). monthDateRange(advisorStartDate,
                                 # month) = ascending ISO dates that bucket to that STRATEGY month (via the fixed
@@ -2974,34 +3061,39 @@ src/
                                 # dollars above zero; the implied price under the field ("≈ $102,880.00 per ₿ · today $100,000.00").
                                 # ALL NumberInputs pass min={0} (NumberInput only clamps negatives when min is given) +
                                 # value={x ?? 0} with null-tracked state for the gate. Save → buildEventsFromSheet →
+                                # saidTogether (Batch 3 — one save, one moment, never behind what its balances answer) →
                                 # events.forEach(addDayEvent) (LD6 atomic flow+reading = TWO addDayEvent calls, same date/ts).
                                 # Today-only (M3 past-dating → P4c). ON OPEN: a
                                 # useEffect([open]) pre-fills the five reading fields from the latest balanceReading
                                 # in dayLog (LTV fraction×100 → percent for display; null when no prior reading) so
                                 # the user only needs to enter the flow amount. Amount stays blank. Dep-array is [open]
                                 # only — not [open,dayLog] — so in-progress edits can't be clobbered by a concurrent
-                                # addDayEvent. CB-target collateral move also captures + writes cbLiquidationPrice +
-                                # cbLiquidationPriceAsOf (anchor-to-today), mirroring the Loan Center re-anchor; the
-                                # liq-price field prefills from the current scalar (cbLiquidationPrice > 0) and is
-                                # required for save on CB collateral; Strike target and loan balance unaffected.
+                                # addDayEvent. Batch 3: no field asks for Coinbase's liquidation price (it is worked out); an
+                                # entry dated more than two days ahead says so ("This date is in the future. The balance
+                                # counts from that day.", data-testid ahead-note); the borrow fee, the suggested balance and
+                                # the withdrawal warning are on the debt owed today; the total-holdings line counts
+                                # Coinbase's coins as the Dashboard does (planCbCollateralOf: none with the loan off).
+                                # "Coinbase collateral (BTC)" follows a move there until it is typed (autoCbCollateral — today's
+                                # add alone); "adds to …" names the day Save writes to (saidTogether), and a date its year
+                                # where that isn't this one.
                                 # P4b-2 EDIT + DELETE (the same shell): an optional editEvent?: DayEvent prop flips the
                                 # sheet into type-LOCKED edit mode (Option A — one DayEvent per log row; a flow and its
                                 # reading are independent rows). isEdit hides the type-pills + the Strike|CB toggle (target
-                                # locked) and shows ONLY that kind's fields: draw/paydown/buy → amount (a buy: + its dollars, 5d); deposit → amount
-                                # (+ liq-price when target:'cb'); balanceReading → the reading section (CB block gated on
+                                # locked) and shows ONLY that kind's fields: draw/paydown/buy → amount (a buy: + its dollars, 5d); deposit → amount;
+                                # balanceReading → the reading section (CB block gated on
                                 # the ORIGINAL reading's cbBal!=null via showCbReading, NOT current hasCbLoan). The reading
                                 # section renders ONLY in add mode OR for a balanceReading edit — a flow edit never shows
                                 # it (no LD6 re-enforcement). Title "Edit event"; month via bucketEventToMonth(editEvent.date).
-                                # canSave branches by kind (reading→readingComplete(state,showCbReading,collPolicy.required) — N1; cb-deposit→
-                                # amount>0 && liq>0; else amount>0; a buy: + its dollars, 5d). The open useEffect keys on [open, editEvent?.id] and
+                                # canSave branches by kind (reading→readingComplete(state,showCbReading,collPolicy.required) — N1;
+                                # else amount>0; a buy: + its dollars, 5d). The open useEffect keys on [open, editEvent?.id] and
                                 # seeds fields from editEvent (LTV ×100 for display). handleSave reconstructs ONE event
-                                # preserving id/date/ts → updateDayEvent (LTV ÷100 on reading edits — rebuildEditedReading since N1; cb-deposit edit also
-                                # re-anchors cbLiquidationPrice/AsOf) — NO buildEventsFromSheet, no second event. Delete
+                                # preserving id/date/ts → updateDayEvent (LTV ÷100 on reading edits — rebuildEditedReading since
+                                # N1) — NO buildEventsFromSheet, no second event. Delete
                                 # (edit only) → an inline .confirmBox (copy names the month + provisional warning) →
                                 # deleteDayEvent(id). Exports isEditableKind(k) (draw/paydown/buy/deposit/balanceReading)
                                 # — DailyModeView gates row taps on it (withdraw/cbCollateralReading rows stay
                                 # non-tappable). The Strike-target "Strike held after" readout is edit-aware: it backs
-                                # out the original deposit amount in edit mode (currentBtcHeld − editEvent.amount + amount)
+                                # out the original move in edit mode (moveDone: none of one that still waits for its day)
                                 # so it doesn't double-count (the edited deposit is already in currentBtcHeld via the C1
                                 # seam); add mode + non-deposit edits subtract 0 — readout only, no data effect.
                                 # v20 (C-P3): a REQUIRED "Strike collateral (BTC)" NumberInput after the Strike-LTV field on
@@ -3041,8 +3133,8 @@ src/
                                 # To state Strike collateral for a reading that records none, log a reading for today — an
                                 # edit never adds one.
                                 # The plan of record's Run 2.1 (BL19): every readout to the cent (fmtUSDCents) — a Coinbase
-                                # borrow's origination fee, Strike's minimum, the dry-powder estimate, the last liquidation
-                                # price; the minimum's estimate is `toCents` (balance × APR ÷ 12), so a minimum logged from
+                                # borrow's origination fee, Strike's minimum, the dry-powder estimate;
+                                # the minimum's estimate is `toCents` (balance × APR ÷ 12), so a minimum logged from
                                 # it stores cents. δ5 (the owner's call): the paydown line's due day prints through
                                 # planMonthView's fmtDayOrdinal — "Minimum · due the 1st · $X.XX", never "the 1th"
       eventSheetModel.ts        # PURE builders for EventSheet (no React/store; named eventSheetModel to avoid the macOS
@@ -3073,9 +3165,17 @@ src/
                                 # rebuildEditedReading(ev,s,btcPrice) (N1 — the edit's rebuild of a reading, was inline in
                                 # handleSave: none stays none whatever the field holds; a figure stores the field's, else its
                                 # own; id/date/ts kept, the LTVs ÷100, today's price, the CB block only on a reading that has
-                                # one).
-                                # Tested in __tests__/eventSheet.test.ts (+ N1: src/store/__tests__/editedReadingStore.test.ts,
-                                # e2e/editedReading.spec.ts)
+                                # one). Batch 3 (D2): what the reading only carried stays on its list, less what was changed.
+                                # + saidTogether(events, dayLog, log, now, day?) (D4: what one save writes shares one day and
+                                # one time, by simulation/balances' saidNow) · waitsForItsDay / aheadNote (rule 3: more than
+                                # two days ahead, and the words) · moveDone(ev, now) (D3: what the move being edited has done
+                                # to the total already) · autoCbCollateral(shown, held, s) (Coinbase's coins with the move being
+                                # logged in them, from what the journal says is held; any other entry keeps the field's own);
+                                # latestReadingForPrefill passes over a reading that waits for its day, and takes a figure the latest
+                                # only carried from the entry that states it;
+                                # COLLATERAL_TARGET_RULES lost needsLiqPrice, SheetState its price.
+                                # Tested in __tests__/eventSheet.test.ts, __tests__/sheetBalances.test.ts (Batch 3; + N1:
+                                # src/store/__tests__/editedReadingStore.test.ts, e2e/editedReading.spec.ts)
       ReviewSheet.tsx           # The month review — Daily's sign-off (Logging Consolidation §2): the month's rolled-up
                                 # totals ("Drawn (expenses)", "BLOC paydown"), a note when the month also has a Coinbase
                                 # borrow or paydown (journal-only, so outside the totals), and the SIGN-OFF DETAILS —
@@ -3182,23 +3282,21 @@ src/
                                 # headline's change — up, down, an old history)
       __tests__/liveStrip.test.ts   # docs/claude/test-suite.md, "LIVE on the price chart"
       __tests__/priceChart.test.ts  # docs/claude/test-suite.md, "The look's three" — ONE PRICE, TICK FLASH (BL71)
+      balanceBoxes.ts           # Batch 3 (D2) — changedHere(draft, shown): what was changed in a box that holds a balance beside
+                                # other figures (the Safety card's Strike box, Quick Setup). One shown and left alone wasn't
+                                # read off the lender: it isn't logged again, and keeps the date it has
       SafetyDashboard.tsx       # Top-of-SimpleMode safety read (reads store directly, recomputes on price tick — at the
                                 # shown price since BL72, useShownPrice: the live price while live; once a price, the
                                 # screen under it never; its <PriceChart /> in whole dollars):
                                 # the Safe/Watch/Act .stateLine VERDICT is the FIRST child — a prominent 15px/700
                                 # headline at the very top (moved up from the buried last child; render-position +
                                 # style only, state/stateCopy derivation unchanged) → then
-                                # <PriceChart/> strip (BTC candles) → CB bar (primary; fill = ltv/cbLiqFrac, where
-                                # cbLiqFrac = the effective liquidation LTV from the AUTHORITATIVE cbLiquidationPrice
-                                # (accruedBalance/(collateral×activeLiqPrice)), falling back to CB_LLTV when no price
-                                # is set — so editing the CB liquidation price MOVES the bar fill + trigger marker +
-                                # 0.93 level band consistently, not just the cushion subtext. (The old Monthly Playbook
+                                # <PriceChart/> strip (BTC candles) → CB bar (primary; fill = ltv/cbLiqFrac = CB_LLTV
+                                # always, since Batch 3: a typed liquidation price used to move the bar's fill, its trigger
+                                # marker and its band). (The old Monthly Playbook
                                 # card's COINBASE bar that mirrored this left with the plan of record's Run 2.) bare
-                                # 75%/86% marker TICKS — trigger/liq prices + "Coinbase"/"~est." source moved to a
-                                # .priceNote subtext, no label collision; cushion = LTV-POINT GAPS "X% to trigger ·
-                                # Y% to liquidation" (ltvGapToTrigger = trigger% − cbLtv; ltvGapToLiq = cbLiqFrac −
-                                # cbLtv, the authoritative-liq-price LTV — the price
-                                # view stays in the priceNote/liq-price field; the old ↓price-drop pct() was removed),
+                                # 75%/86% marker TICKS, no label collision; cushion = "$X above liq ~$Y · Z% buffer ·
+                                # $B balance", the liquidation price worked out on what is owed today (cbMetrics().liqPrice),
                                 # Safe/Fair/
                                 # Poor badge, no-grace note in amber/red) → Strike bar (body tap flips capacity-used
                                 # ↔ liquidation gauge vs strikeLiquidationLtvPct; LTV via
@@ -3231,9 +3329,12 @@ src/
                                 # cbAprPct diverges >1pt from it all-in, the divergence hint gains a
                                 # one-tap "Use X%" apply (.editLink button → setCbAprPct(cbNetApr of the average),
                                 # standard synced setter) — applying it closes the gap so the hint + button
-                                # self-clear next render. Save → balance + liq price, both set…AsOf today. neverAnchored
-                                # (both asOf null) → ONE calm .anchorNudge (not three amber warnings); freshness "as
-                                # of N days"/stale "may be low" (>30d) lines apply only once anchored. Strike bar is
+                                # self-clear next render. Batch 3: the box holds the balance alone, starting from what is
+                                # owed today (cbFieldStart), and Save logs it as read today, changed or not; the Strike box
+                                # logs its balance only where it was changed there (changedHere). No date → ONE calm
+                                # .anchorNudge (a date, and no entry that says Coinbase's coins → it asks for those: the
+                                # cushion is worked out from them; never on a viewer's screen); with a date, in the box, "As of <day>, with interest since.", in amber once the
+                                # figure is over 30 days old. Strike bar is
                                 # DECOUPLED from hasCbLoan — only the
                                 # CB bar gates on it: !hasCbLoan → CB-setup prompt in the CB slot, Strike bar +
                                 # Strike-only state line still render. Evergreen (past month 12). All CB math via
@@ -3278,8 +3379,9 @@ src/
                                 # (ConfirmLogSheet / handleApply / the Pay/Skip pills
                                 # went earlier, with Logging Consolidation §3.) The Quick Setup modal is ALWAYS reachable
                                 # ("⚙ Edit your numbers" once established, first-run copy while isDefaultSetup; Save →
-                                # the three setters + ONE emitBalanceReading — Run 3 dropped "Balance at start of this
-                                # month", the projection's base). The expenses re-anchor nudge (§9; on the Outlook until
+                                # the three setters + ONE emitBalanceReading of what was changed there (Batch 3, D2:
+                                # changedHere — neither figure changed, nothing is logged) — Run 3 dropped "Balance at start
+                                # of this month", the projection's base). The expenses re-anchor nudge (§9; on the Outlook until
                                 # Run 3): when the trailing 3-entry avg of expensesActual drifts >5% from the `expenses`
                                 # assumption, a dismissible banner (planReanchorLine — to the cent) offers Update
                                 # (setExpenses(toCents(avg))) / Dismiss (persists the rounded avg to device-local

@@ -34,7 +34,7 @@ const BANNED = /\b(?:should|need to|needs to|safe|safely|safer)\b/i;
 const BASE: SafetyViewInputs = {
   advisorActualBlocBalance: 0, creditLine: 10_000, currentBtcHeld: 1, btcPrice: 100_000, strikeLiquidationLtvPct: 85,
   hasCbLoan: true, cbLoanBalance: 50_000, cbAprPct: 6, cbLoanBalanceAsOf: null, cbCollateralBtc: 1,
-  cbLtvTriggerPct: 75, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
+  cbLtvTriggerPct: 75,
   cbLimitAtSupport: 0.45, supportToday: 64_000,
 };
 

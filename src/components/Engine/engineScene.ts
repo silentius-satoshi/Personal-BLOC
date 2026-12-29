@@ -323,8 +323,8 @@ export function engineFlows(row: EngineMonthRow, cbDebt: number, cbAprPct: numbe
 }
 
 /** What the plan's next month does to Coinbase's liquidation price — the red line — and what moves it most that way. Both
- *  prices are the one worked out from the debt and the coins (`cbSeizurePrice`), so an entered price never meets a worked-out
- *  one. Null without a line today, or when Coinbase sells coins on the way (other words say that). */
+ *  prices are worked out from the debt and the coins, by one rule (`cbSeizurePrice`). Null without a line today, or when
+ *  Coinbase sells coins on the way (other words say that). */
 export function redLineMove(row: EngineMonthRow, cbDebt: number, cbCoins: number): RedLineMove | null {
   const now = cbSeizurePrice({ cbDebt, cbCollateralBtc: cbCoins, postLiquidation: false });
   if (now === null || row.postLiquidation) return null;

@@ -29,7 +29,7 @@ const plan = (over: Partial<PlanMonthFacts> = {}): PlanMonthFacts => ({
 const safetyOf = (f: PlanMonthFacts): SafetyViewInputs => ({
   advisorActualBlocBalance: f.strikeBalance, creditLine: f.creditLine, currentBtcHeld: f.strikeCollateralBtc, btcPrice: f.price,
   strikeLiquidationLtvPct: f.strikeLiquidationLtvPct, hasCbLoan: f.cbCollateralBtc > 0 || f.cbDebt > 0, cbLoanBalance: f.cbDebt,
-  cbAprPct: f.cbAprPct, cbLoanBalanceAsOf: null, cbCollateralBtc: f.cbCollateralBtc, cbLtvTriggerPct: 75, cbLiquidationPrice: 0,
+  cbAprPct: f.cbAprPct, cbLoanBalanceAsOf: null, cbCollateralBtc: f.cbCollateralBtc, cbLtvTriggerPct: 75,
   cbLimitAtSupport: 0.45,
 });
 const TODAY_CARD: MonthCard = {

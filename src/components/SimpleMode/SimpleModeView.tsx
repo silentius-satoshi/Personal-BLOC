@@ -12,6 +12,7 @@ import { COMPUTER_MQ } from '../Layout/ownerPages';
 import { BackupNagCard } from '../Entry/BackupNagCard';
 import { PlanMonthCard } from './PlanMonthCard';
 import { usePlanCardInputs } from './usePlanCardInputs';
+import { changedHere } from './balanceBoxes';
 import styles from './SimpleModeView.module.css';
 
 
@@ -80,6 +81,7 @@ export function SimpleModeView({ header, onOpenPlanPaths, simpleView, setSimpleV
     blocBalance: advisorActualBlocBalance,
     btcHeld: currentBtcHeld,
   });
+  const [modalShown, setModalShown] = useState({ strikeBal: advisorActualBlocBalance, strikeCollateral: currentBtcHeld });   // what it opened with
 
   // Monthly log overlay
   const [logOverlayOpen, setLogOverlayOpen]               = useState(false);
@@ -102,6 +104,7 @@ export function SimpleModeView({ header, onOpenPlanPaths, simpleView, setSimpleV
 
   const openSetupModal = () => {
     setModalDraft({ income, expenses, creditLine, blocBalance: advisorActualBlocBalance, btcHeld: currentBtcHeld });
+    setModalShown({ strikeBal: advisorActualBlocBalance, strikeCollateral: currentBtcHeld });
     setShowSetupModal(true);
   };
 
@@ -109,14 +112,9 @@ export function SimpleModeView({ header, onOpenPlanPaths, simpleView, setSimpleV
     setIncome(modalDraft.income);
     setExpenses(modalDraft.expenses);
     setCreditLine(modalDraft.creditLine);
-    // §5b — emit a journaled Strike reading (the seam re-anchors advisorActualBlocBalance + asOf=today); Strike-only
-    // (no CB re-base). v20 — when "BTC held" (collateral) changed too, MERGE strikeCollateral into the SAME emission
-    // (the LTV is then computed from the new collateral) rather than emitting twice.
-    const collChanged = modalDraft.btcHeld !== useStore.getState().getCurrentBtcHeld();
-    emitBalanceReading({
-      strikeBal: modalDraft.blocBalance,
-      ...(collChanged ? { strikeCollateral: modalDraft.btcHeld } : {}),
-    });
+    // §5b — emit ONE journaled Strike reading (no CB re-base) of what was changed here, the balance and "BTC held" (v20: with
+    // the coins the LTV is worked out from them). Batch 3 (D2) — neither changed: nothing is logged, and nothing takes today's date.
+    emitBalanceReading(changedHere({ strikeBal: modalDraft.blocBalance, strikeCollateral: modalDraft.btcHeld }, modalShown));
     setShowSetupModal(false);
   };
 

@@ -76,17 +76,6 @@ export function accruedCbBalance(balance: number, aprPct: number, asOf: string |
 }
 
 /**
- * Manual liquidation-price anchors age with the same daily debt factor as the balance. Coinbase's
- * liquidation price is debt divided by collateral and LLTV, so a stale entered price rises as the
- * underlying principal accrues. A null AsOf means the value has never been anchored and is left alone.
- */
-export function accruedCbLiquidationPrice(price: number, aprPct: number, asOf: string | null): number {
-  if (!(price > 0) || !asOf) return price;
-  const days = Math.max(0, (Date.now() - Date.parse(asOf)) / 86_400_000);
-  return price * Math.pow(1 + aprPct / 100 / 365, days);
-}
-
-/**
  * Coinbase's interest for a month at a balance — `balance × APR ÷ 12`, ONE expression: the CB Loan tab's "Monthly
  * interest" and the Engine's interest drip (BL61, step 1) both read it. Simple monthly, as the engine's own month step
  * charges it; feed it the accrued balance (`accruedCbBalance`), as both readers do.

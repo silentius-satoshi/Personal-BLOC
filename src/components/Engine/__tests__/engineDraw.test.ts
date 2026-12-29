@@ -20,7 +20,7 @@ import { liqFooter, liqFooters, liqFooterStack, FOOT_STACK_MAX_W, footLead, read
 const INPUTS: SafetyViewInputs = {
   advisorActualBlocBalance: 10_000, creditLine: 25_000, currentBtcHeld: 0.5, btcPrice: 100_000,
   strikeLiquidationLtvPct: 85, hasCbLoan: true, cbLoanBalance: 50_000, cbAprPct: 10, cbLoanBalanceAsOf: null,
-  cbCollateralBtc: 1, cbLtvTriggerPct: 75, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
+  cbCollateralBtc: 1, cbLtvTriggerPct: 75,
   cbLimitAtSupport: 0.45, supportToday: 60_000,
 };
 const ROW: EngineMonthRow = {
@@ -46,7 +46,6 @@ const STATES: [name: string, safety: Partial<SafetyViewInputs>, tried: number | 
   ['tried far under it (a level near 12)', {}, 4_000],
   ['tried far over it', {}, 1_700_000],
   ['no coins behind the debt', { cbCollateralBtc: 0 }, null],
-  ['no coins, a liquidation price entered', { cbCollateralBtc: 0, cbLiquidationPrice: 60_000 }, null],
   ['nothing owed', { cbLoanBalance: 0 }, null],
   ['no loan', { hasCbLoan: false }, null],
   ['Strike owed, no Strike coins', { currentBtcHeld: 0 }, null],
@@ -172,8 +171,9 @@ describe('⭐ the drawing\'s two choices and its numbers', () => {
           }
           const how = `${name}${reduce ? ', reduced motion' : ''}${warm ? ', from today' : ''}`;
           expect(count.n, `FINITE premise: ${how} draws`).toBeGreaterThan(1_000);
-          // Mutation: the needle's tremble on the level (v1.4) → NaN on the first frame with no coins → red; the charge's
-          // shake on an infinite level (v1.4) → its particles at ±∞ with no coins and a liquidation price entered → red
+          // Mutation: the needle's tremble on the level (v1.4) → NaN on the first frame with no coins → red. (The charge's
+          // shake on an infinite level was red here too, while a liquidation price could be entered: with no coins there is no
+          // line now, and no charge to draw.)
           expect(faults.slice(0, 3), `FINITE ${how}: no infinite or NaN number reaches the canvas`).toEqual([]);
         }
       }

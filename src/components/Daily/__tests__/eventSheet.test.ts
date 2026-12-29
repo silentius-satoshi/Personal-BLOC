@@ -27,7 +27,6 @@ const FULL: SheetState = {
   cbBal: 60000,
   cbLtv: 50,
   cbCollateral: 1.5,
-  cbLiqPriceReading: null,   // §5b — default no liq on the reading (omitted from the event)
   buyUsd: null,              // 5d — untyped → the app's guess
 };
 
@@ -78,19 +77,12 @@ describe('buildEventsFromSheet — Set balance', () => {
     expect(r.strikeLtv).toBeCloseTo(0.112, 10);
   });
 
-  it('§5b — reading.cbLiqPrice: omitted when blank/0, present when a positive value is entered', () => {
-    const blank = buildEventsFromSheet({ ...FULL, type: 'setBalance', amount: null, cbLiqPriceReading: null }, true, PRICE, TODAY, TS, idFactory(), CUR, 0);
-    expect((blank[0] as Extract<typeof blank[number], { kind: 'balanceReading' }>).reading.cbLiqPrice).toBeUndefined();
-
-    const zero = buildEventsFromSheet({ ...FULL, type: 'setBalance', amount: null, cbLiqPriceReading: 0 }, true, PRICE, TODAY, TS, idFactory(), CUR, 0);
-    expect((zero[0] as Extract<typeof zero[number], { kind: 'balanceReading' }>).reading.cbLiqPrice).toBeUndefined();
-
-    const set = buildEventsFromSheet({ ...FULL, type: 'setBalance', amount: null, cbLiqPriceReading: 61000 }, true, PRICE, TODAY, TS, idFactory(), CUR, 0);
-    expect((set[0] as Extract<typeof set[number], { kind: 'balanceReading' }>).reading.cbLiqPrice).toBe(61000);
-
-    // Never on a collateral move (that path keeps its own liq field) even if the state carries one.
-    const coll = buildEventsFromSheet({ ...FULL, type: 'collateral', amount: 0.1, collateralTarget: 'cb', cbLiqPriceReading: 61000 }, true, PRICE, TODAY, TS, idFactory(), CUR, 0);
-    expect((coll[1] as Extract<typeof coll[number], { kind: 'balanceReading' }>).reading.cbLiqPrice).toBeUndefined();
+  it('no reading the sheet writes holds a liquidation price: it is worked out from the balance and the coins (Batch 3)', () => {
+    for (const s of [{ type: 'setBalance', amount: null }, { type: 'draw', amount: 100 }, { type: 'collateral', amount: 0.1, collateralTarget: 'cb' }] as Partial<SheetState>[]) {
+      const read = buildEventsFromSheet({ ...FULL, ...s }, true, PRICE, TODAY, TS, idFactory(), CUR, 0).filter((e) => e.kind === 'balanceReading');
+      expect(read, String(s.type)).toHaveLength(1);
+      expect(Object.keys(read[0].reading).sort(), String(s.type)).toEqual(['cbBal', 'cbCollateral', 'cbLtv', 'price', 'strikeBal', 'strikeCollateral', 'strikeLtv']);
+    }
   });
 });
 
@@ -312,7 +304,7 @@ describe('N1 — an edit keeps a reading\'s Strike collateral as recorded', () =
   const ZERO = ev({ strikeBal: 0, strikeLtv: 0, strikeCollateral: 0 });
   const TODAY_TOTAL = 0.6;   // getCurrentBtcHeld() — no reading's figure here
   // The sheet's fields on an edit. Round percents, so every figure below is exact.
-  const EDIT: SheetState = { ...FULL, strikeBal: 5500, strikeLtv: 25, strikeCollateral: null, cbBal: 62_000, cbLtv: 50, cbCollateral: 1.5, cbLiqPriceReading: null };
+  const EDIT: SheetState = { ...FULL, strikeBal: 5500, strikeLtv: 25, strikeCollateral: null, cbBal: 62_000, cbLtv: 50, cbCollateral: 1.5 };
   const readingOf = (e: DayEvent) => (e as Reading).reading;
 
   it('⭐ N1 POLICY none: an edit of a reading that records none — not required, no fallback (the field hidden)', () => {
@@ -351,11 +343,9 @@ describe('N1 — an edit keeps a reading\'s Strike collateral as recorded', () =
     expect(JSON.stringify(rebuildEditedReading(FIGURE, { ...EDIT, strikeCollateral: 0.5 }, PRICE))).toBe(JSON.stringify(
       { id: 'r1', date: '2026-06-02', ts: 7, kind: 'balanceReading', reading: { strikeBal: 5500, strikeLtv: 0.25, strikeCollateral: 0.5, price: PRICE } }));
     const cb = ev({ strikeBal: 5000, strikeLtv: 0.1, strikeCollateral: 0.5, cbBal: 60_000, cbLtv: 0.4, cbCollateral: 1.5, cbLiqPrice: 61_000 });
-    expect(JSON.stringify(rebuildEditedReading(cb, { ...EDIT, strikeCollateral: 0.5, cbLiqPriceReading: 61_000 }, PRICE))).toBe(JSON.stringify(
+    // …and one from before Batch 3 loses the liquidation price typed into it: nothing reads that.
+    expect(JSON.stringify(rebuildEditedReading(cb, { ...EDIT, strikeCollateral: 0.5 }, PRICE))).toBe(JSON.stringify(
       { id: 'r1', date: '2026-06-02', ts: 7, kind: 'balanceReading',
-        reading: { strikeBal: 5500, strikeLtv: 0.25, strikeCollateral: 0.5, price: PRICE, cbBal: 62_000, cbLtv: 0.5, cbCollateral: 1.5, cbLiqPrice: 61_000 } }));
-    for (const cbLiqPriceReading of [null, 0]) {   // a blank liquidation price keeps none
-      expect('cbLiqPrice' in readingOf(rebuildEditedReading(cb, { ...EDIT, strikeCollateral: 0.5, cbLiqPriceReading }, PRICE))).toBe(false);
-    }
+        reading: { strikeBal: 5500, strikeLtv: 0.25, strikeCollateral: 0.5, price: PRICE, cbBal: 62_000, cbLtv: 0.5, cbCollateral: 1.5 } }));
   });
 });

@@ -719,9 +719,8 @@ export function anchorDrift(livePrice: number, anchorPrice: number, held: boolea
 
 /**
  * The Coinbase LTV zone for a projected row — the shared gauge, banded against CB_LLTV, the LTV the
- * projection actually liquidates at. ⚠ NOT the dashboard's cbLiqFrac: that comes from the owner's entered
- * liq price, a TODAY anchor that says nothing about a position five years out. The trigger boundary is
- * still the owner's own setting.
+ * projection actually liquidates at (the dashboard's cbLiqFrac too, since Batch 3). The trigger boundary
+ * is the owner's own setting.
  */
 export function cbZoneLevel(ltv: number, cbLtvTriggerPct: number): SafetyLevel {
   return cbBarLevel(ltv, cbLtvTriggerPct, CB_LLTV);

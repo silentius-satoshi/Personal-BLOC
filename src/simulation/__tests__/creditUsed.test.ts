@@ -31,7 +31,7 @@ const lineShare = (line: number, drawn: number): number => (line > 0 ? drawn / l
 const BASE: SafetyViewInputs = {
   advisorActualBlocBalance: 10_000, creditLine: 30_000, currentBtcHeld: 0.5, btcPrice: 100_000,
   strikeLiquidationLtvPct: 85, hasCbLoan: false, cbLoanBalance: 0, cbAprPct: 0, cbLoanBalanceAsOf: null,
-  cbCollateralBtc: 0, cbLtvTriggerPct: 75, cbLiquidationPrice: 0,
+  cbCollateralBtc: 0, cbLtvTriggerPct: 75,
 };
 const sealAt = (inputs: SafetyViewInputs): SafeSnapshot => ({
   safety: buildSafeSafety(deriveSafetyView(inputs), inputs.hasCbLoan),

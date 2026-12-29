@@ -45,12 +45,10 @@ export function buildDemoSeedState(today: Date): Record<string, unknown> {
   const advisorStartDate = toLocalISO(startDate);
   const todayISO = toLocalISO(today);
   const asOf = toLocalISO(addMonths(today, 0)); // today; kept explicit for the anchors below
-  const anchorAsOf = toLocalISO(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3)); // ~3 days back
 
   // ── Coinbase loan (ltvTriggered) — CB LTV ≈ 99000/(1.2×115000) = 71.7% → WATCH band, just under the 75% trigger.
   const cbLoanBalance = 99_000;
   const cbCollateralBtc = 1.2;
-  const cbLiquidationPrice = Math.round(cbLoanBalance / (cbCollateralBtc * 0.86)); // ≈ 95,930 (balance/(collat×CB_LLTV))
 
   // ── Strike position — live drawn 8500 against 0.85 ₿ at 115k → LTV 8.7% → GREEN (< 10%). Credit 8500/25000 = 34%.
   const currentStrikeCollateral = 0.85;
@@ -100,7 +98,6 @@ export function buildDemoSeedState(today: Date): Record<string, unknown> {
         cbBal: cbLoanBalance,
         cbLtv: cbLoanBalance / (cbCollateralBtc * DEMO_BTC_PRICE), // 0.717
         cbCollateral: cbCollateralBtc,
-        cbLiqPrice: cbLiquidationPrice,
         price: DEMO_BTC_PRICE,
       },
     },
@@ -125,16 +122,14 @@ export function buildDemoSeedState(today: Date): Record<string, unknown> {
     cbLoanBalance,
     cbCollateralBtc,
     cbAprPct: CB_APR_SEED_PCT,
-    cbLiquidationPrice,
     cbPaymentStrategy: 'ltvTriggered',
     cbLtvTriggerPct: 75,
     cbLtvTargetPct: 65,
     cbRotateBackPct: 55,
-    cbLoanBalanceAsOf: anchorAsOf,
-    cbLiquidationPriceAsOf: anchorAsOf,
+    cbLoanBalanceAsOf: asOf,   // the reading's day: the balance it states
     strikeLiquidationLtvPct: 85,
 
-    // Advisor / live position (§5b reading→anchor runs only in dayLog mutators, NOT on hydrate → seed these directly)
+    // Advisor / live position (the store works both balances out from the journal at opening too — Batch 3; these agree with it)
     advisorStartDate,
     advisorActualBlocBalance,
     advisorActualBlocBalanceAsOf: asOf,

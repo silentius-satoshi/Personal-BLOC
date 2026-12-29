@@ -37,10 +37,24 @@ Collateral input reads `getCollateralForTier(activeTier, expenses, btcPrice, san
 (what-if collateral, in-memory, no write-back; see Dated Collateral Model). Editing auto-switches to
 Custom tier. `advisorActualBtcHeld` is the month-0 BASELINE only (formerly `customCollateral`,
 removed in store v6); the real position is edited in Settings/Advisor via their Strike collateral fields, whose
-Save logs a balance reading (`emitBalanceReading({ strikeCollateral })`; v20, BL35).
+Save logs a balance reading (`emitBalanceReading({ strikeCollateral })`; v20, BL35 — of the coins alone: the balance it carries along keeps its
+date, Batch 3).
 
 **`SettingsDropdown` retired** (the header's gear-icon mini-panel, a pre-Settings-era relic duplicating
 the BLOC APR field) — BLOC APR editing is now single-homed in Settings → Strike Strategy.
+
+---
+
+## CB Loan Tab (`CoinbaseLoanMain.tsx`, `CoinbaseLoanSidebar.tsx`) — its balance and its liquidation price (Batch 3)
+
+- **LOAN BALANCE starts from what is owed today, its interest in** (`cbLoanCards.ts`'s `cbFieldStart`), with "As of Dec 3, with
+  interest since." under it (`cbBalanceAsOfLine`). ⚠ One read or typed today starts as it was put in: the screens count its first day
+  from the start (`accruedCbBalance`), so a field that did too would change what was just typed, and a second Save that day would add the
+  same interest again. Settings › Coinbase Loan's "Loan balance" and the Safety card's Coinbase box start the same way.
+- **The liquidation price is not a field.** Where one was, here and in Settings, one line says it: "Liquidation price ~$58,140, worked out
+  from your balance and coins." (`cbLiqPriceLine`, on `cbSeizurePrice`; none with nothing to seize.)
+- The AUTO-LIQ PRICE and DROP TO LIQ cards (`cbLiqCards`) and the liquidation maths below them (`LiquidationModeler`) run on that one
+  debt. Pins: `workedOut.test.tsx` (WORKED OUT, CB-FIELDS), `cbLoanCards.test.ts`, `e2e/numberField.spec.ts` (COINBASE).
 
 ---
 

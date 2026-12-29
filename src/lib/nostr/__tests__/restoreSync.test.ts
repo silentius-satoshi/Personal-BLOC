@@ -261,7 +261,7 @@ describe('⭐ Restore\'s Undo, through the sync', () => {
     expect(counts.settingsChanged, 'UNDO TRAVELS premise: one setting changed').toBe(1);
     await settle();
     clock(T0 + 12 * MIN);
-    expect(useStore.getState().undoRestore(), 'UNDO TRAVELS the undo').toEqual({ putBack: 1, left: 0, follows: 0 });
+    expect(useStore.getState().undoRestore(), 'UNDO TRAVELS the undo').toEqual({ putBack: 1, left: 0, follows: 0, stays: [], moves: [] });
     expect(useStore.getState().income).toBe(4600);
     await real(2300); await settle();                          // the Undo is a plan edit: it goes out by the edit's own 2 s debounce
     expect(useStore.getState().planDirty, 'UNDO TRAVELS it went out by itself').toBe(false);
@@ -280,7 +280,9 @@ describe('⭐ Restore, through the sync — an older balance from a backup never
   const typeNewer = () => { useStore.getState().setAdvisorActualBlocBalance(7000); useStore.getState().setCbLoanBalance(250); };
   const sent = async () => { await settle(); await real(2300); await settle(); };   // a plan edit's own debounce, and more
 
-  it('⭐ NEWER ELSEWHERE — a phone that has not synced since restores an older backup: the balances typed at home since are every device\'s once it syncs; the same where it taps Undo first', async () => {
+  // Batch 3 — the Undo leaves the two balances alone: the reading the restore brought stays in the journal, and is newer than the 6,000 typed on Dec 24.
+  // Before, the phone went back to 6,000 as of Dec 24 for as long as it had not synced, under a journal that said 6,400 as of Dec 28.
+  it('⭐ NEWER ELSEWHERE — a phone that has not synced since restores an older backup: the balances typed at home since are every device\'s once it syncs; the same where it taps Undo first, which leaves the ones its journal sets, and says so', async () => {
     begin();
     clock(T0 - 12 * DAY); await wake(null); await sync();
     useStore.getState().setAdvisorActualBlocBalance(6000); log(R1); await sent();
@@ -296,7 +298,7 @@ describe('⭐ Restore, through the sync — an older balance from a backup never
       expect(balances().slice(0, 2), `${tag} premise: the phone does not know`).toEqual([6000, '2025-12-24']);
       useStore.getState().applyPlanBackup(file);
       expect(balances(), `${tag} right after: the backup's, as the preview said`).toEqual(BACKUPS);
-      if (undo) { clock(T0 + MIN); useStore.getState().undoRestore(); expect(balances().slice(0, 2), `${tag} the phone's own again`).toEqual([6000, '2025-12-24']); }
+      if (undo) { clock(T0 + MIN); expect([useStore.getState().undoRestore().stays, balances()], `${tag} the reading it brought sets them still`).toEqual([['advisorActualBlocBalance', 'cbLoanBalance'], BACKUPS]); }
       clock(T0 + 5 * MIN); await sync(); await sent();
       expect(balances(), `${tag} the phone, once it has synced`).toEqual(NEWER);
       clock(T0 + 20 * MIN); await wake(home); await sync();
@@ -304,7 +306,9 @@ describe('⭐ Restore, through the sync — an older balance from a backup never
     }
   }, 90_000);
 
-  it('⭐ THE PLAN COMES LATE — a new device that pulled its journal and not its plan restores: it shows the backup\'s balances, and the newer ones when the plan arrives — with "Bring them back too" on as well', async () => {
+  // Batch 3 — with the switch off the reading stays deleted, and nothing in the journal says these balances: they show with no date. (Before: as of
+  // Dec 28, the deleted reading's day.)
+  it('⭐ THE PLAN COMES LATE — a new device that pulled its journal and not its plan restores: it shows the backup\'s balances, with their date only where the reading they came from is back, and the newer ones when the plan arrives', async () => {
     begin();
     clock(T0 - 8 * DAY); await wake(null); await sync();
     log(R1); log(RD); await sent();
@@ -318,7 +322,7 @@ describe('⭐ Restore, through the sync — an older balance from a backup never
       clock(T0); await newDevice(); await sync();
       expect([planLoaded(), ids(), Object.keys(useStore.getState().deletedDayEvents), balances()], `${tag} premise: the journal and its note, no plan, no balances`).toEqual([false, ['r1'], ['rd'], [0, null, 0, null]]);
       useStore.getState().applyPlanBackup(file, { bringBack });
-      expect(balances(), `${tag} right after: the backup's — never the app's starting 0 (v1.6)`).toEqual(BACKUPS);
+      expect(balances(), `${tag} right after: the backup's — never the app's starting 0 (v1.6)`).toEqual(bringBack ? BACKUPS : [6400, null, 300, null]);
       relay.hide = ''; await settle();
       clock(T0 + 5 * MIN); await sync(); await sent();
       expect(balances(), `${tag} the plan has come: the newer balances`).toEqual(NEWER);
@@ -338,7 +342,8 @@ describe('⭐ Restore, through the sync — an older balance from a backup never
     expect(planLoaded(), 'NO PLAN COMES premise').toBe(false);
     useStore.getState().applyPlanBackup(file);
     await settle(); clock(T0 + 5 * MIN); await sync(); await sent();
-    expect([balances(), onRelays('advisorActualBlocBalance')], 'NO PLAN COMES the backup\'s, and the relays hold it').toEqual([BACKUPS, [6400]]);
+    // (Batch 3: said twice there, by the backup's own word and by this device's note of what its journal gives. One balance.)
+    expect([balances(), [...new Set(onRelays('advisorActualBlocBalance'))]], 'NO PLAN COMES the backup\'s, and the relays hold it').toEqual([BACKUPS, [6400]]);
     clock(T0 + 20 * MIN); await newDevice(); await sync();
     expect([planLoaded(), balances()], 'NO PLAN COMES a device after it').toEqual([true, BACKUPS]);
   }, 60_000);

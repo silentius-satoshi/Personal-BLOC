@@ -13,6 +13,7 @@ import type { DayEvent, MonthlyLogEntry } from '../../simulation/types';
 // date, so the two stay the same calendar day regardless of the test runner's timezone/time-of-day.
 const TODAY = todayLocalISO();
 const FUTURE = toLocalISO(new Date(Date.now() + 45 * 86400000));   // ~month 2
+const YESTERDAY = toLocalISO(new Date(new Date().setDate(new Date().getDate() - 1)));
 const BASELINE = 0.5;
 
 let seq = 0;
@@ -331,61 +332,61 @@ describe('P3 — dayLog rides records sync', () => {
   });
 });
 
-// §5b Readings-Unification — a local reading action re-anchors the live safety anchors (add/update/delete),
-// but a sync/merge (setDayLog) does NOT (the anchor travels cross-device via the settings channel instead).
-describe('§5b — refreshBalanceAnchors seam', () => {
+// §5b, as batch 3 has it — every change of the journal works the two balances out again: a reading logged, put right or
+// deleted here, and the merged journal a sync brings (setDayLog) alike. No device sends another its answer.
+describe('§5b — the journal sets the balances', () => {
   const cbReading = (strikeBal: number, cbBal: number, cbLiqPrice?: number, date = TODAY): DayEvent =>
     ({ id: id(), date, ts: ts(), kind: 'balanceReading', reading: { strikeBal, strikeLtv: 0.12, cbBal, cbLtv: 0.5, cbCollateral: 1.4, ...(cbLiqPrice !== undefined ? { cbLiqPrice } : {}) } });
 
   beforeEach(() => {
     useStore.setState({
-      hasCbLoan: true,
+      hasCbLoan: true, planEvents: [],
       advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null,
       cbLoanBalance: 0, cbLoanBalanceAsOf: null,
       cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
     } as never);
   });
 
-  it('addDayEvent(balanceReading) re-anchors advisorActualBlocBalance / cbLoanBalance / cbLiquidationPrice + stamps asOf=today', () => {
+  it('addDayEvent(balanceReading) sets advisorActualBlocBalance / cbLoanBalance, dated its day — never a liquidation price an older entry holds', () => {
     useStore.getState().addDayEvent(cbReading(5000, 40000, 61000));
     const s = useStore.getState();
     expect(s.advisorActualBlocBalance).toBe(5000);
     expect(s.cbLoanBalance).toBe(40000);
-    expect(s.cbLiquidationPrice).toBe(61000);
     expect(s.advisorActualBlocBalanceAsOf).toBe(TODAY);
     expect(s.cbLoanBalanceAsOf).toBe(TODAY);
-    expect(s.cbLiquidationPriceAsOf).toBe(TODAY);
+    expect([s.cbLiquidationPrice, s.cbLiquidationPriceAsOf]).toEqual([0, null]);   // worked out by every screen (batch 3)
   });
 
-  it('a reading WITHOUT cbLiqPrice leaves cbLiquidationPrice + its asOf untouched (honest freshness)', () => {
+  it('a liquidation price typed before batch 3 is put away with the first entry (0, no date); the balance is set as ever', () => {
     useStore.setState({ cbLiquidationPrice: 55000, cbLiquidationPriceAsOf: '2025-01-01' } as never);
     useStore.getState().addDayEvent(cbReading(5000, 40000 /* no liq */));
     const s = useStore.getState();
-    expect(s.cbLoanBalance).toBe(40000);            // balance still re-anchors
-    expect(s.cbLiquidationPrice).toBe(55000);       // liq untouched
-    expect(s.cbLiquidationPriceAsOf).toBe('2025-01-01');
+    expect(s.cbLoanBalance).toBe(40000);
+    expect([s.cbLiquidationPrice, s.cbLiquidationPriceAsOf]).toEqual([0, null]);   // before batch 3: 55,000 of 2025 stayed, and the screens showed it
   });
 
-  it('setDayLog (merge) folds cbCollateralBtc but does NOT move the balance anchors', () => {
+  it('setDayLog (merge) folds cbCollateralBtc AND the balances: a reading that comes by a sync sets them here too', () => {
+    // Before batch 3 it did not: this device went on showing its own 9,000 until the other device's balance came as a plan edit.
     useStore.setState({ advisorActualBlocBalance: 9000, advisorActualBlocBalanceAsOf: TODAY, cbCollateralBtc: 1.48 } as never);
-    // A merged reading arriving via the records channel — balance anchors must stay put (no seam on merge).
-    useStore.getState().setDayLog([cbReading(1234, 5678, 61000)]);
+    useStore.getState().setDayLog([{ ...cbReading(1234, 5678, 61000), ts: Date.now() }]);   // read since: the 9,000 is a balance typed before the plan had a log
     const s = useStore.getState();
     expect(s.cbCollateralBtc).toBeCloseTo(1.4);   // derived from the merged reading's cbCollateral (the fold)
-    expect(s.advisorActualBlocBalance).toBe(9000); // anchor NOT jolted by the merge
-    expect(s.cbLoanBalance).toBe(0);
+    expect([s.advisorActualBlocBalance, s.advisorActualBlocBalanceAsOf]).toEqual([1234, TODAY]);
+    expect([s.cbLoanBalance, s.cbLoanBalanceAsOf]).toEqual([5678, TODAY]);
+    expect([s.planEvents, s.cbLiquidationPrice]).toEqual([[], 0]);   // a merge writes nothing
   });
 
   it('deleting the anchor-source reading falls back to the date-latest survivor', () => {
-    const older = cbReading(3000, 30000, 60000, TODAY);
+    const older = cbReading(3000, 30000, 60000, YESTERDAY);
     useStore.getState().addDayEvent(older);
-    const newer = cbReading(5000, 40000, 61000, FUTURE);   // later date → becomes the source
+    const newer = cbReading(5000, 40000, 61000, TODAY);   // later date → becomes the source
     useStore.getState().addDayEvent(newer);
     expect(useStore.getState().advisorActualBlocBalance).toBe(5000);
     useStore.getState().deleteDayEvent(newer.id);
     // Falls back to the older (only surviving) reading, not the deleted value.
     expect(useStore.getState().advisorActualBlocBalance).toBe(3000);
     expect(useStore.getState().cbLoanBalance).toBe(30000);
+    expect(useStore.getState().cbLoanBalanceAsOf).toBe(YESTERDAY);
   });
 });
 
@@ -560,7 +561,7 @@ describe('a past-dated reading never states Strike collateral', () => {
   const sheet: SheetState = {
     type: 'setBalance', amount: null, collateralDir: 'deposit', collateralTarget: 'strike', debtTarget: 'strike',
     strikeBal: 3000, strikeLtv: 10, strikeCollateral: null, pledgeToStrike: false,
-    cbBal: null, cbLtv: null, cbCollateral: null, cbLiqPriceReading: null, buyUsd: null,
+    cbBal: null, cbLtv: null, cbCollateral: null, buyUsd: null,
   };
 
   it('⭐ current collateral is untouched and the past month records no btcHeld', () => {

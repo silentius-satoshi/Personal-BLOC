@@ -68,8 +68,7 @@ A pre-change backup still validates.
 ⚠ **TWO PRE-EXISTING DEFECTS — characterised, NOT fixed (each has a test pinning current behaviour):**
 1. **The stale Coinbase prefill erases accrued interest.**
    - A today-dated EventSheet pre-fills the reading's CB balance from the last reading and requires it.
-   - `deriveReadingAnchors`' early return needs value AND date to match, so an unedited save re-anchors the old
-     balance under today's date.
+   - Saved unedited, it is the newest reading that states the balance: the old balance, under today's date.
    - `accruedCbBalance` then restarts its clock and the interest since the prior reading vanishes. It needs no borrow.
    - `unreconciledCbFlows(dayLog)` is the first signal the app has ever had that a reading's CB balance is stale: CB
      flows after the latest CB-bearing reading, ordered by (date, then `orderTs`) — `deriveStrikeCollateral`'s rule, copied.
@@ -306,80 +305,114 @@ Playbook's figures now come from the plan's run (`usePlanMonth` — PlanMonthCar
   DELETE would tombstone the month and suppress its own future rollups). `MonthlyLogOverlay` same rule (viewer
   for all; edit gated to manual; a `useEffect` forces `editing:false` for daily). `deleteLogEntry` remains only
   for legacy `manual` entries. New **`unconfirmMonth`** store action.
-- **§5b DONE (see the dedicated section below):** readings-unification — a `balanceReading` logged via the
-  Daily FAB now re-anchors the live SafetyDashboard gauges in realtime; the SafetyDashboard / Quick-Setup
-  editors emit a journaled reading; `reading.cbLiqPrice` + the EventSheet liq field re-anchor the CB
-  liquidation. **R2 RESOLVED:** a CB balance reading re-anchors `cbLoanBalance` with a fresh `asOf` (the
-  confirm-sheet auto-accrual is restored via the reading seam).
+- **§5b DONE, and since Batch 3 one rule (the next section):** a `balanceReading` logged via the Daily FAB sets the
+  balances the Dashboard shows, at once and on every device; the Safety card's and Quick Setup's editors log a
+  journaled reading. **R2 RESOLVED:** a Coinbase balance read today starts its interest from today.
 
 ---
 
-## Logging Consolidation §5b — Readings-Unification (the journal drives the live safety anchors; store stays v19)
+## What sets a loan's balance (Batch 3, BL96–BL97 — one rule on every device; store stays v21, NO bump)
 
-Closes the last split from the consolidation arc: a `balanceReading` used to update only the monthly rollup,
-never the three live **anchors** the SafetyDashboard reads (`advisorActualBlocBalance`, `cbLoanBalance`,
-`cbLiquidationPrice`). Now a reading **writes** them. This delivers the owner's ask (log real balances → gauges
-move in realtime) and restores the **R2** CB-accrual freshness. Most fragile surface — the seam is
-**local-action-only**; cross-device travel stays on the plan channel (plan events since 4c; `settings:v1` before).
+(It took the place of "Logging Consolidation §5b — Readings-Unification", where a reading WROTE the balance, once, on the device that
+logged it, and the answer travelled as a plan event. Spec `pbloc-spec-batch-3-v1`, its §9 the plan's review.)
 
-- **The model (write-at-log-time, "last action wins"):** the anchors are **synced settings with 11 writers**, so
-  they can't be pure derived caches like `cbCollateralBtc`. A reading writes them once, at add/update/delete time
-  (a local action) — since 4c through `emitPlanSets` (it fired `syncSettingsToNostr()` before) — so the anchor + its
-  `asOf` ride the **plan-events** channel as one-ts plan events, exactly like a manual re-anchor.
-- **Seam runs ONLY in `addDayEvent`/`updateDayEvent`/`deleteDayEvent`, NEVER in `setDayLog`** — a sync/merge must
-  not jolt this device's SafetyDashboard (the anchor arrives as a plan event through the fold instead). **Distinction from
-  `cbCollateralBtc`:** that continuous derive DOES run in `setDayLog` (a sum over ordered events, not a synced
-  scalar); the anchor derive is local-action-only.
-- **Pure `deriveReadingAnchors(dayLog, current, removed?)`** (`logUtils.ts`, mirrors `deriveCbCollateral`) — picks
-  the **DATE-latest** surviving `balanceReading` (ties → the latest `orderTs` = `at ?? ts`, then the later in the list —
-  Hotfix 1; select-by-DATE, not `ts`, so editing an old reading — which bumps `ts` under LWW — can't resurrect it) and
-  returns ONLY the anchor fields to write, each
-  `asOf ← reading.date`: `strikeBal→advisorActualBlocBalance`, `cbBal→cbLoanBalance`, `cbLiqPrice→cbLiquidationPrice`.
-  **Guard:** apply only if `reading.date ≥ anchor.asOf` (null asOf → always apply). **Idempotent** (already anchored
-  to this exact reading → empty patch → no redundant publish). The store wrapper `refreshBalanceAnchors(ctx?)`
-  applies the patch + syncs; `readingCtx(before)` builds the delete-fallback proxy from the pre-mutation reading.
-- **Delete/date-move fallback (date + value proxy):** when the mutated reading's `oldDate == anchor.asOf` **AND**
-  its pre-mutation value `== the current anchor value` (proxy for "this reading WAS the source"), that anchor
-  re-points to the date-latest **survivor** unconditionally (falls off the deleted value); no survivor → unchanged
-  (never nulled). **Date + value, not date alone** — a **knob-set** anchor (Settings/Advisor/CoinbaseLoan-sidebar
-  direct-set, `asOf=today`, no emitted reading) plus deleting an *unrelated* same-day reading gives
-  `oldDate==asOf`; the value match spares any knob-set anchor whose value differs. **Documented residual:** a knob
-  value that coincidentally equals a deleted same-day reading's value still misfires — vanishingly rare +
-  self-correcting (next reading re-anchors). The **emit-converted** surfaces are immune (their write IS the
-  same-date `ts`-latest reading → the re-point lands back on it).
-- **New synced field `advisorActualBlocBalanceAsOf: string | null`** (default null; in `buildSettingsPayload` +
-  `SETTINGS_FIELDS` + `migrateState` default + both seed-resets; **no version bump**, merge-default). Gives the
-  Strike balance an `asOf` for the guard (CB already had `cbLoanBalanceAsOf`/`cbLiquidationPriceAsOf`).
-  `setAdvisorActualBlocBalance` now stamps it `= todayLocalISO()` (manual freshness → guarded from stale readings).
-  SETTINGS_FIELDS count **37 → 38**.
-- **`emitBalanceReading(overrides)`** (store action) — the emit-conversion for the SafetyDashboard inline editors
-  (Strike box `saveStrike` / CB box `saveReanchor`) + the SimpleModeView **Quick-Setup** ("position modal"): a
-  manual re-anchor becomes a journaled `balanceReading` (one write path). Synthesizes the un-edited half from
-  current derived state (`computeStrikeLtv`, `accruedCbBalance`→`cbLtv` via `cbMetrics`, `cbCollateralBtc`). The
-  **CB half is included ONLY when a CB field is overridden** (CB box) — a Strike-only re-anchor (Strike box /
-  Quick Setup) emits a Strike-only reading so it never re-bases the CB balance or fake-freshens the CB freshness
-  label. CB-box emit re-bases `cbLoanBalance` to `accruedCbBalance` + `asOf=today` (this is the **R2** restore).
-  **v20 (C-P3): a `strikeCollateral?` override** makes the emit a COLLATERAL anchor — the reading carries
-  `strikeCollateral` AND `strikeLtv` is computed against the **NEW** collateral (not `getCurrentBtcHeld()`); absent
-  → byte-identical to today (no `strikeCollateral` key; a debt re-anchor). Only the collateral inputs
-  (Settings/Advisor "current BTC" + Quick-Setup "BTC held" when changed) pass it — the SafetyDashboard Strike/CB
-  debt re-anchors NEVER do, so a debt re-anchor can't hijack the collateral anchor. The CB-half gate is unchanged
-  (keyed on `cbBal`/`cbLiqPrice`).
-  ⚠ **Conscious consequence:** a `balanceReading` is monthly-meaningful → an emit re-rolls the current month and
-  marks it `source:'daily'` (consistent with "one Ledger").
-- **`reading.cbLiqPrice?`** (types.ts) — optional CB liq price on a reading; **anchor input, NOT a monthly stock**
-  (`rollupMonth` never puts it in the entry, like `cbCollateral`). EventSheet's reading section gains a **"New
-  Coinbase liquidation price (optional)"** field (via `SheetState.cbLiqPriceReading`, distinct from the
-  collateral-move `cbLiqPrice`; **prefill EMPTY**, `subtext` "last: $X — leave blank to keep it"). Blank/0 →
-  omitted → the seam leaves `cbLiquidationPrice` + its `asOf` stale (honest freshness); positive → re-anchors to
-  the reading's date. Hidden for CB-collateral moves (they keep their own liq field — mutually exclusive, no
-  double-write).
-- **R2 RESOLVED** (was the interim regression): a CB balance reading (FAB) or CB-box re-anchor now re-bases
-  `cbLoanBalance` to accrued + fresh `asOf`; CB freshness no longer depends on a separate manual re-anchor.
-- Tests: `src/simulation/__tests__/readingAnchors.test.ts` (guard, select-by-date, delete-fallback + knob-set
-  immunity, cbLiqPrice omit/present, Strike-only); `dailyModeStore.test.ts` §5b block (add re-anchors; `setDayLog`
-  merge folds `cbCollateralBtc` but not the anchors; delete-fallback; `advisorActualBlocBalanceAsOf` synced);
-  `eventSheet.test.ts` (`reading.cbLiqPrice` omitted when blank/0, present when entered, never on a collateral move).
+**In plain words.** The journal and the plan's log reach every device and merge the same in any order. Each device works each loan's
+balance out from those two, and sends nobody an answer. Until Batch 3 each device sent its answer and the last one sent stood, even over a
+newer entry: of 40,000 invented histories of one, two and three devices, 8,531 ended with a wrong balance or date. Now none does.
+
+🔴 **THE RULE** — `simulation/balances.ts`, pure, `settleBalance`; the Strike and the Coinbase balance each on its own:
+1. The newest READING that states it (`newestReading`): by date, then `orderTs`, an exact tie by the larger id.
+2. Unless one was TYPED (`typedWord`) for a later day, or for that same day later on than the reading was first logged.
+3. With nothing left that says one, the last figure stays, with NO date — "not anchored yet": no interest is counted from a day nobody read.
+   The last figure is the last word of the log whose day has come; else what an Undo's mark says; else a word still to come; else what is shown.
+
+**What a reading states** (`reading.carried`, read only through `statedFigure`). A reading always holds Strike's balance, and one with a
+Coinbase balance holds its coins too, so a save of one figure used to state the others as if they had been read that day. Now the reading names
+what it only copied, and that sets nothing: no balance, no coins, no date, no answer to `unreconciledCbFlows`. No list = it states all it holds (every
+entry from before Batch 3, and one logged in the sheet). ⚠ One thing it does give (v1.1): with the last entry that stated Coinbase's coins deleted, the newest that still
+carries them stands in (`deriveCbCollateral`). A device set up later held only a new plan's sample, 1.48 ₿, and worked out a cushion from it. `statedCbCollateral` stays null, so the
+Safety card asks for them. `emitBalanceReading` writes the list; an edit in the sheet keeps it, less what was changed
+(`rebuildEditedReading`). A box that holds a balance beside other figures states it only where it was CHANGED there (`SimpleMode/balanceBoxes.ts`'s
+`changedHere`: the Safety card's Strike box, Quick Setup); saved for its credit line alone, it logs nothing. The Coinbase box holds one figure: Save states it.
+
+**Dated ahead** (`readingHorizon`: today and two days on, for a device in another time zone may be a day ahead). A reading, a typed balance or a move
+of coins (Strike's, Coinbase's, cold; with its other half and the reading saved with it) dated later sets nothing until its day, and hides nothing: the one
+before it stays in force. The sheet says so (`aheadNote`), and the Journal lists every entry dated past today under "Dated ahead" (`datedAhead`), each
+with its edit and its Delete — before, a mistyped date put an entry where no screen could reach it. The sheet's prefill passes one by too, and takes a figure the
+newest reading only carried from the entry that states it (`latestReadingForPrefill`): a Save left as it is would say the older figure as read today.
+
+**When it is worked out** — these, and no other way:
+
+| When | By | A word in the log | Sent |
+|---|---|---|---|
+| A journal action: add, edit, delete, undo (never a dollars-only buy edit) | `refreshBalances(set, get, was)` | what `wordsOwed` says is owed | the plan, if a word was written |
+| A balance typed: Settings, the CB Loan tab, the Advisor tab, onboarding | `emitPlanSets` | the typed one (`hand`), and one from before Batch 3 said again as such; no note | the plan, as any edit |
+| The plan pulled | `applyPlanFold` | none | nothing |
+| The journal pulled | `setDayLog`, then `setLastRecordsSyncAt` | none | nothing |
+| A restore, its Undo | `applyPlanBackup`, `undoRestore` (`docs/claude/backup.md`, R4 and R5) | the backup’s; the Undo’s mark, and no note either | the plan (a restore: the journal too) |
+| The app opened; the local day turned | `persistConfig`'s rehydrate; `settleToday`, from AppShell's `useLocalDay()` | none | nothing |
+
+⚠ This reverses §5b's "never on the sync path", on purpose: nothing is said for a pull, so no device can answer another. A viewer's app works nothing
+out: it shows the owner's figures as they came. A device with no key never pulls, so the opening and the day's turn are what let a day come there (D7).
+⚠ The day's turn sets nothing where nothing moved: a set saves the whole plan to the disk, and a page left open in another tab since the morning would
+save its older copy over what was logged since — for good, on a device with no key.
+
+**The log's words** (`PlanEvent.by`; `store/balanceWords.ts`'s `eventsOf` makes every one: the figure and its date, two events at one time under one mark):
+- `hand` — a person typed it.
+- `reading` — a NOTE of what the journal gave. Only an app from before Batch 3 goes by it (it reads the log's last word); here it tells the last figure, no more.
+  ⚠ Written by a journal action and a restore, never by a balance typed or an Undo: what those say is what stands, and a note on the loan they are not of passed over a
+  balance another phone had typed there before its own update, and not sent yet (found 2026-12-29, on Undo cards made by the version before's own code).
+- `none` — an Undo's mark: the backup's words it names (`of`: each by the tail of its id, its time and its mark) were never said (`planEvents/fold.ts`'s `takenBack`).
+- none at all — a word from before Batch 3. It counts as typed only while it is the last word of its figure, has a date and no reading of the journal gives it. (With no
+  date it was never typed, for the app dates whatever is: it is a last figure whose reading is gone, or the sample a new plan starts with, $60,000 at Coinbase.) The first
+  journal action settles which it was, on the journal AS IT WAS before that action (`wordsOwed`'s `was`): a typed one is said again as `hand`, a millisecond on, under the mark it had
+  — its own time, never now — and one a reading gave is noted, a millisecond on too while it still stands. (Noted now, after no more than a buy, it passed over a balance typed on
+  another device before its own update and not sent yet: found 2026-12-29.) The note has an id of its own: a device without the journal yet says that same word again as typed, and
+  one id never holds two contents. ⚠ It is settled by this plan's own words too, without a restored backup's: one of those, typed later, may stand over a balance typed before the
+  update, and that one must still be there once the restore is undone (D5; found 2026-12-29: a buy's note had passed over it). ⚠ On the journal this device holds: an entry logged while a sync is bringing the plan's log, its
+  journal still to come, takes a reading's note for a typed one, and that stands until a later balance (known, and left: rule 5 settles it at the first).
+- A balance shown with a date, no word of it in the log at all and no reading that gives it (typed on a phone with no key before the plan had a log) is such a word too, said
+  after that day's readings (`heardOf`). ⚠ Which it is, is judged by the journal it was worked out from (`was`, where a pull brings another): a phone may hold the journal and
+  not the plan yet, and there a reading's figure, once that reading was corrected elsewhere, would pass for a typed one and stay.
+- `file: true` — a restored backup's; a note that repeats one names it (`of`) and goes with it.
+
+**Said now is never behind** (`saidNow`; D4). A clock can run behind another device's, and a day can have turned there and not here. What is said now — a typed balance,
+a new reading, Coinbase's coins — takes the later of today and the day of what it answers, and a time just past the newest of that day. A date picked on the calendar
+is kept, and only the time is found (`saidTogether`: one save, one moment, for a flow, its other half and the reading). And no further: a balance goes past the words of its own
+figure, never past the whole log (`stampedEvents`, `eventsOf`) — one setting changed on a clock a month ahead would put every balance typed after it a month on, over each
+reading of its day still to come — and a time no clock says is passed over (`wholeMs`: only a file made by hand, restored before Batch 3, could have left one).
+
+**The log's tidy-up never changes an answer** (`neverDropped`, read by `planEvents/compact.ts`): kept whatever its age are an Undo's mark, until a later one names all it
+does, the last word and the last typed one — each with every later one that an Undo could take back or that waits for its day. ⚠ And the log must still fit in the one
+event it is sent as: thirty-six restores, with nothing typed on the device since, held more than that by themselves. So with no history left to drop, the oldest of those
+that say nothing as things stand go (`spare`): never the balance that stands, the last one no Undo can take back, nor a field's latest.
+
+**Coinbase's liquidation price is not a balance.** It was the third figure a reading set (`reading.cbLiqPrice`, "New Coinbase liquidation price"), so an old typed one rode on and
+was dated by new readings. It is worked out now: the debt with its interest ÷ (coins × 86%), `cbMetrics().liqPrice`. An old entry may still hold one: nothing reads it, and an
+edit drops it. The stored pair goes to 0 and null at the first journal action (`refreshBalances`), so an older app works it out too. ⚠ It is as good as the coins: the sheet
+carries a move at Coinbase into them (`autoCbCollateral`), and the Safety card asks for them while the journal says none (`statedCbCollateral` null: what the store holds may
+then be a new plan's sample).
+
+**`emitBalanceReading(overrides)`** — how the Safety card's boxes, Quick Setup, onboarding and the collateral fields (Settings, the Advisor tab) log a reading: one write path, a journaled
+`balanceReading`. Nothing given, nothing logged. It fills the figures not given from what the app shows and names them as carried; the Coinbase half only when its
+balance is given. A `strikeCollateral` makes it a coins reading, its LTV on the NEW coins (v20, C-P3). ⚠ A reading is monthly-meaningful: it re-rolls the month and marks it `source:'daily'`.
+
+**The date's own field.** `advisorActualBlocBalanceAsOf` and `cbLoanBalanceAsOf` are synced with their figures and written only with them: the setters for a date alone are gone.
+
+**Named limits.**
+- A device not updated yet goes by the log's last word, and still sends one at every action: in 10,000 mixed runs it ended wrong 954 times and the updated one beside it 445. Update
+  every device first.
+- What an older app had already lost stays lost until the next balance.
+- A balance typed on a device before its update, and not sent yet, is passed over by an entry on one already updated that itself changes that balance (a deletion, a correction, a
+  reading for an earlier day): what the journal gives then is said now, after it, and a word without `by` counts only while it is the last (rule 5). The update played device by
+  device, 4,000 stories: 215 of 7,808 balances ended without the one typed last, where the version before loses 620 in the same stories. So: update every device, and let each one
+  sync, before anything is logged on any of them.
+- A balance saved from the Safety card before Batch 3 holds the other loan's figure as if it had been read. Correct such an entry, and the other loan can move to that old figure; the next balance puts it right.
+- Typed, then that morning's entry corrected: the typed one stands — the reading keeps the time it was first logged.
+- Two devices that each delete what the other still had, before they have heard of each other: the last figure is whichever was said last (they always agree).
+
+Tests: `balances.test.ts` (the rule), `balancesStore.test.ts` (every way in, through the store), `balancesRestore.test.ts` (the restore and its Undo), `balancesBench.test.ts` (random histories, judged by what was read
+and typed), `sheetBalances.test.ts` and `datedAhead.test.tsx` (the sheet, the group), `workedOut.test.tsx` (the price), `e2e/balances.spec.ts`; `readingAnchors.test.ts` keeps §5b's questions, with today's answers.
 
 ---
 

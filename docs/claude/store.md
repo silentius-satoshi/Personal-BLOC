@@ -69,14 +69,14 @@ cbCollateralBtc:     number;                       // default 1.48 — derived c
 strikeCollateralBtc: number;                       // default 0 (v20 Collateral-Truth) — derived cache (deriveStrikeCollateral over dayLog); reading-anchored current Strike collateral (= getCurrentBtcHeld). NOT synced (rides partialize ...rest); converges cross-device via the dayLog (rides the journal sync — 5b: monthly pages, and records:v1 while it fits). Refreshed in the 3 dayLog mutators + setDayLog + onRehydrate
 cbAprPct:            number;                       // default 4.77
 cbMonthlyPayment:    number;                       // default 0. INERT since the plan of record's Run 4 (D3): no component reads or writes it — the CB Loan tab's projection, its sidebar's MONTHLY PAYMENT, Settings' "Monthly payment" and the Advisor sidebar's "Min. payment" are gone (invariant 6 — the key stays)
-cbLiquidationPrice:  number;                       // default 0 (0 = not set; guard before calling compute fn)
+cbLiquidationPrice:  number;                       // default 0. INERT since Batch 3: no screen or engine reads it — the price is worked out (cbMetrics().liqPrice: the debt with its interest ÷ (coins × 86%)); the first journal action puts an old typed one to 0 (invariant 6 — the key stays, synced)
 cbPaymentStrategy:   'monthly' | 'ltvTriggered';  // default 'monthly'. INERT since the plan of record's Run 4 (D3): no component reads or writes it — the Emergency Console and the crash day run on hasCbLoan, the liqsim tab is always "Emergency", and Settings lost its pills; the demo seed still writes 'ltvTriggered' (invariant 6 — the key stays)
 cbLtvTriggerPct:     number;                       // default 75 (percent, e.g. 75 = 75%)
 cbLtvTargetPct:      number;                       // default 65 (percent, pay down to this LTV)
 cbRotateBackPct:     number;                       // default 55 (percent, reverse-rotation gate; synced in SETTINGS_FIELDS/payload like trigger/target). INERT since the plan of record's Run 3: no screen runs runAdvisor, and Settings no longer edits it (invariant 6 — the key stays)
 cbEmergencyCeilingPct: number;                     // retained for sync compatibility — no UI consumer since the crash playbook (Run 2); default 30, clamped 20–50 in the setter; synced
-cbLoanBalanceAsOf:      string | null;             // v13 — ISO date cbLoanBalance was last re-anchored (interest accrues daily from here); synced
-cbLiquidationPriceAsOf: string | null;             // v13 — ISO date cbLiquidationPrice was last re-entered (drifts up with interest); synced
+cbLoanBalanceAsOf:      string | null;             // v13 — ISO date cbLoanBalance was read or typed for (interest accrues daily from here); null = nothing left says one (Batch 3); synced, written only with the balance (no setter of its own)
+cbLiquidationPriceAsOf: string | null;             // v13 — INERT since Batch 3, with cbLiquidationPrice (null); synced
 strikeLiquidationLtvPct: number;                   // v13 — Strike partial-liquidation LTV, default 85 (published terms); synced
 ```
 
@@ -145,7 +145,7 @@ raw. Both seed resets clear it (`clearViewerData`,
 2 leaves the goal as it is (`applyPlanBackup` writes only the keys a file carries — the six's precedent); one from this
 build is refused by an older build. **The counts** (since BL15 — § BL15 below; +1 with the sharing piece's `removedViewers`): 48 settings keys (`SETTINGS_FIELDS` =
 `buildSettingsPayload`'s), 43 plan-event fields + the 5 prefs, 108 persisted blob keys (109 with build 4's `fireInputs`, 110 with
-BL48's `viewerColdMovedByMonth`, 112 with Restore's `restoreUndo` and `restoreFollows`, 113 with `removedViewers`, 114 with `viewerCopiesOwed` — the viewers' copies wait for a look that can see the list, device-local, never synced; one more once a device chooses venue colours), 42 trusted settings keys (48 − the 6 strips).
+BL48's `viewerColdMovedByMonth`, 112 with Restore's `restoreUndo` and `restoreFollows`, 113 with `removedViewers`, 114 with `viewerCopiesOwed` — the viewers' copies wait for a look that can see the list, device-local, never synced; 113 again since Batch 3 took `restoreFollows` out; one more once a device chooses venue colours), 42 trusted settings keys (48 − the 6 strips).
 - **Its one editor** is Settings → Your plan (`YourPlanSection`'s `GoalField`, owner-only under `!viewerMode`): "Your
   goal — net coins", saved when the field is left or Enter is pressed, never per keystroke (`parseGoalInput`: empty
   or a typed 0 clears; an amount above zero sets — a point or a comma for the decimal, since an iPhone's decimal keypad in a
@@ -168,32 +168,20 @@ BL48's `viewerColdMovedByMonth`, 112 with Restore's `restoreUndo` and `restoreFo
 
 ### The last restore's Undo record — `restoreUndo` (Restore, BL74; `syncSlice`; device-local, NO bump)
 ```typescript
-restoreUndo:   RestoreUndo | null;   // { at, exportedAt, pubkey, units } — what the last restore changed; null = nothing to undo
+restoreUndo:   RestoreUndo | null;   // { at, exportedAt, pubkey, units, words? } — what the last restore changed; null = nothing to undo
 ```
 ONE store key, in the blob via `partializeState`'s `...rest` (encrypted at rest with it when that is on): in none of
 `SETTINGS_FIELDS`, `VIEWER_SETTINGS_FIELDS`, `PREFS_FIELDS`, `PLAN_EVENT_FIELDS`, nor any payload — it never syncs, is
-in no backup, never reaches a viewer. Written by `applyPlanBackup` only (a device in use — never a signed-in one that had not loaded its plan — and a setting
-changed — else null; an earlier record is replaced); used up by `undoRestore`, cleared by `dismissRestoreUndo` and by
+in no backup, never reaches a viewer. Written by `applyPlanBackup` only (a device in use — never a signed-in one that had not loaded its plan — where
+something would go back — else null; an earlier record is replaced); used up by `undoRestore`, cleared by `dismissRestoreUndo` and by
 the two in-place resets of the plan (`clearViewerData`, `resetPlanToSeeds`); dropped unused under another key. Its `units` hold the
-plan's settings as they were and as the restore wrote them — plan data, device-only like the rest of the blob. The
+plan's settings as they were and as the restore wrote them — plan data, device-only like the rest of the blob; its `words`
+(Batch 3) are the ids of the words the restore put in the plan's log on the dated figures, which its Undo takes back by name. The
 rules and the Undo itself: `docs/claude/backup.md` § Plan Import / Restore.
 
-```typescript
-restoreFollows: {   // what the last restore left: its balances are settled again once a sync has brought the others' words and journal
-  pubkey: string | null; at: number; heard: number;
-  left: Partial<Record<string, { pair: [unknown, unknown]; said: number; rested: boolean; stands: boolean }>>;
-} | null;
-```
-Beside it, and as device-local (v1.9; its shape v1.10's): it holds balances, as `restoreUndo` does — never synced, sent or
-logged. `left` — each of the three balances as the restore left it: `pair` (figure, date), when it was `said` (by the backup's
-device, where it is the backup's), whether it `rested` on a reading, and whether it `stands` over one for an earlier day; `at`
-— the stamp this device's next plan event would have had: a word said since is left alone; `heard` — the backup's device's
-last contact with the others (also what a phone restored and not in touch since hands on: `exportPlan`'s `figureTimes`);
-`pubkey` — the key it was made under (void under another; one made before there was a key stands). Written by
-`applyPlanBackup` (in its one commit; again after a bring-back) and by `followJournal` as it answers; read at
-`setLastRecordsSyncAt` and `applyPlanFold` (backup.md, R4: THEN THE REST COMES IN). A later restore writes it anew, and
-follows on what the earlier one left (where it still reads so); an Undo leaves it, but for the balances it puts back; null
-again at the two in-place resets. The blob has 112 keys with the two (`characterization.test.ts`).
+`restoreFollows`, the record beside it that let a restored phone settle its balances again at each later sync, is gone (Batch 3): the
+balances are worked out from the journal and the log, so nothing is left to settle. `partializeState` names it, so an old blob drops it on
+its first write.
 
 ### FIRE's own inputs — `fireInputs` (batch 1 build 4; `planInputsSlice`; device-local, NO bump)
 ```typescript
@@ -327,7 +315,7 @@ and the v20 back-solve drove the baseline negative on a real install.
   - The `rerollMonth` new-month seed carries no `btcHeld`.
   - The two monthly editors write it only when their "Strike collateral" field has a value (`strikeColFragment`). That
     field applies to manual months only; daily months are read-only in those editors.
-  - A Strike-only re-anchor records nothing.
+  - A Strike-only reading of the balance records nothing.
 - ⚠ **Readers were LISTED, not assumed.** Making the field optional forces only the sites that use it as a number.
   - LedgerFace renders "—".
   - `buildLedgerCsv` emits an empty cell.
@@ -340,7 +328,7 @@ and the v20 back-solve drove the baseline negative on a real install.
 - **Onboarding records collateral as a reading.** `handleDone` calls `emitBalanceReading({ strikeCollateral })` AFTER
   `setAdvisorStartDate`. A fresh install's `strikeCollateralBtc` is 0, so `getCurrentBtcHeld()` used to be 0 for every
   new owner. Side effect: the current month gets an unconfirmed daily entry on day one.
-  ⚠ The reading is dated **TODAY** (`emitBalanceReading` hard-codes it). A BACKDATED strategy start therefore records
+  ⚠ The reading is dated **TODAY** (`emitBalanceReading` takes no date: it is said now — Batch 3's `saidNow`). A BACKDATED strategy start therefore records
   the collateral in the month containing today, and the earlier months have NO row. **By design:** the owner typed a
   CURRENT position, and the app does not infer a historical one. Never add a dated `emitBalanceReading` for this. The
   owner can state history themselves — collateral through the monthly correction path, balances through a backdated
@@ -425,9 +413,9 @@ current    = (last.btcHeld ?? baseline) + pendingCollateralAdjustment   // ⚠ R
 
 | Surface | Role |
 |---|---|
-| Settings "Current BTC collateral" | REALITY — editable (C-P3): a `save="button"` field (BL35) — its Save, or Enter, emits ONE `emitBalanceReading({ strikeCollateral })` (a journaled reading re-anchors `getCurrentBtcHeld`; `strikeBal` defaults to the live drawn balance); typing, or a click in and out, emits nothing. (The read-only "Initial BTC collateral" line was REMOVED in spec v3 — it fed nothing and could not be corrected.) |
+| Settings "Current BTC collateral" | REALITY — editable (C-P3): a `save="button"` field (BL35) — its Save, or Enter, emits ONE `emitBalanceReading({ strikeCollateral })` (a journaled reading re-anchors `getCurrentBtcHeld`; it carries the drawn balance along and says so, so the balance keeps its date — Batch 3); typing, or a click in and out, emits nothing. (The read-only "Initial BTC collateral" line was REMOVED in spec v3 — it fed nothing and could not be corrected.) |
 | Advisor "CURRENT BTC HELD" | REALITY — the same: a `save="button"` field whose Save emits ONE `emitBalanceReading({ strikeCollateral })` (C-P3, BL35) |
-| Simple Mode Quick Setup "BTC held" | REALITY — editable `ModalField` (C-P3); `handleSaveSetup` keeps `emitBalanceReading({ strikeBal })` for the debt field and MERGES `strikeCollateral` into that SAME emission only when the collateral changed (never two emissions) |
+| Simple Mode Quick Setup "BTC held" | REALITY — editable `ModalField` (C-P3); `handleSaveSetup` logs ONE `emitBalanceReading` of what was changed there, the debt and the coins (`changedHere`, Batch 3): nothing changed, nothing logged; never two emissions |
 | Simple Mode displays (and the Liq Sim, until the plan of record's Run 4 deleted it) | REALITY — `getCurrentBtcHeld` = reading-anchored `deriveStrikeCollateral` |
 | Smart BLOC tab (InputsPanel, TierCards, MonthBreakdown, useSimulation) | SANDBOX — `sandboxCollateralBtc ?? current`, ephemeral, no write-back |
 | Settings "Spendable BTC (dry powder)" | NOT collateral — read-only live figure from the Strike API (`strikeBtcAvailable`); see Strike Dry-Powder note below |

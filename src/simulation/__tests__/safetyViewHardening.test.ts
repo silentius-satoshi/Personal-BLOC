@@ -8,7 +8,6 @@ const SV: SafetyViewInputs = {
   advisorActualBlocBalance: 50_000, creditLine: 100_000, currentBtcHeld: 1, btcPrice: 100_000,
   strikeLiquidationLtvPct: 85, hasCbLoan: true, cbLoanBalance: 100_000, cbAprPct: 10,
   cbLoanBalanceAsOf: '2026-01-01', cbCollateralBtc: 2, cbLtvTriggerPct: 70,
-  cbLiquidationPrice: 50_000, cbLiquidationPriceAsOf: null,
 };
 
 const SNAP: SafeSnapshot = {
@@ -22,11 +21,6 @@ function clock() { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-10-26T12:
 afterEach(() => { vi.useRealTimers(); });
 
 describe('safetyView hardening', () => {
-  it('HS-04 · cbMetrics.ts — an entered liquidation price with a null as-of is left alone (never aged from the balance date)', () => {
-    clock();
-    expect(deriveSafetyView(SV).cbLiqPrice).toBe(50_000);
-  });
-
   it('HS-05 · Viewer V2 — the trusted viewer\'s Coinbase balance is the owner\'s accrued balance', () => {
     clock();
     const days = (Date.parse('2026-10-26T12:00:00Z') - Date.parse('2026-01-01')) / 86_400_000;
@@ -60,12 +54,11 @@ describe('safetyView hardening', () => {
     expect(v.strikeLevel).toBe('act');
   });
 
-  it('HS-10 · cbMetrics.ts — Safety\'s CB bar reds at the entered liq price\'s fraction × 0.93, not Morpho\'s 86%', () => {
+  it('HS-10 · cbMetrics.ts — Safety\'s CB bar reds at Morpho\'s 86% × 0.93, on every plan (Batch 3: no typed price moves the line)', () => {
     clock();
-    // debt 100_000 / (2 BTC × 60_000) = 0.8333; entered liq price 50_000 → cbLiqFrac 100_000 / (2 × 50_000) = 1
-    const v = deriveSafetyView({ ...SV, btcPrice: 60_000, cbLoanBalanceAsOf: null });
-    expect(v.cbLiqFrac).toBe(1);
-    expect(v.cbLevel).toBe('watch'); // 0.833 < 1.0 × 0.93, >= 0.70
+    const at = (btcPrice: number) => deriveSafetyView({ ...SV, btcPrice, cbLoanBalanceAsOf: null });
+    expect([at(60_000).cbLiqFrac, at(60_000).cbLevel]).toEqual([0.86, 'act']);   // 100_000 / (2 BTC × 60_000) = 0.833 ≥ 0.86 × 0.93 = 0.7998
+    expect(at(62_600).cbLevel).toBe('watch');   // 0.7987 < 0.7998, >= 0.70
   });
 
   it('HS-11 · Viewer V2 — the safe viewer\'s CB level bands at the sealed cbLiqFrac × 0.93', () => {

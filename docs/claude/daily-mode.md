@@ -12,8 +12,9 @@ store, no UI, no sync.
   date (ISO yyyy-mm-dd), ts (ms) }`. `draw`/`paydown`/`minPayment` carry `amount` (USD); `buy` carries `amount`
   (BTC) + optional `usd`; `deposit`/`withdraw` carry `amount` (BTC magnitude) + `target: 'strike' | 'cb'`;
   `cbCollateralReading` carries `cbCollateral` (BTC); `balanceReading` carries a nested `reading { strikeBal,
-  strikeLtv, cbBal?, cbLtv?, cbCollateral?, cbLiqPrice?, price? }` (`cbLiqPrice?` = §5b anchor input, re-anchors
-  `cbLiquidationPrice`; NOT a monthly stock — never in the rollup entry). (`minPayment` = the Strike monthly minimum paid from
+  strikeLtv, cbBal?, cbLtv?, cbCollateral?, cbLiqPrice?, price?, carried? }` (`cbLiqPrice?` = a liquidation price typed into an
+  entry before Batch 3: read by nothing now; `carried?` = the figures it only copied, which set nothing — `docs/claude/journal.md`,
+  "What sets a loan's balance"). (`minPayment` = the Strike monthly minimum paid from
   income — Logging Consolidation §2b; **balance-neutral**, rolls up to `strikeMinPaid` only.)
 - **LD5 — stocks are READINGS:** balances/LTVs are read off Strike/Coinbase (the `balanceReading` event), never
   chained. (P1-era: btcHeld was store-owned via a chain — SUPERSEDED: a reading's `strikeCollateral` anchors current
@@ -72,15 +73,15 @@ via dayLog records sync in P3).
   remain in the month and the entry is `source:'daily'`, `deleteLogEntry(month)` instead of a stale placeholder.
   **5d:** with `dollarsOnly` (a dollars-only buy edit on a current entry) the month gets only its Income → BTC
   rewritten — its `confirmed` and every other figure stay; every other edit, and an entry the lag check sees lagging,
-  re-rolls and reopens (LD4). Every dollars-only edit — its entry current or not — skips `refreshBalanceAnchors` (a
-  buy feeds no reading); every other edit still runs it.
+  re-rolls and reopens (LD4). Every dollars-only edit — its entry current or not — skips `refreshBalances` (a
+  buy says no balance); every other edit still runs it.
 - **Seam 1 (collateral)** — after the upsert (which graduated any prior pending into this month's `collateralAdjustment`),
   and ONLY when `collateralDelta !== 0`: `adjustCurrentCollateral(getCurrentBtcHeld() − thisMonth's existingAdj +
   collateralDelta)`. Subtracting `existingAdj` (the just-graduated amount) before adding the WHOLE-month net
   `target:'strike'` delta prevents double-counting earlier same-month deposits. `target:'cb'` contributes 0 (journal-only).
 - **Seam 2 (cbCollateral clock)** — `deriveCbCollateral(dayLog, cache)` (logUtils) = latest `cbCollateral`-bearing event
   by date, then `orderTs` (Hotfix 1, audit A2-1: by ts alone, an older reading edited, restored or backfilled became the
-  current one) across `balanceReading` + `cbCollateralReading`, fallback to the cache (never undefined). `setCbCollateralBtc(v)`
+  current one) across `balanceReading` + `cbCollateralReading`; none states it: the newest that carries it (Batch 3 v1.1), then the cache (never undefined). `setCbCollateralBtc(v)`
   now **emits a `cbCollateralReading`** (clock path) + sets the field — NO `syncSettingsToNostr`. The cache is recomputed
   in `migrate` AND `onRehydrateStorage` (every reload).
 - **M2 guard** (centralized in `upsertLogEntry`): a write with `entry.source !== 'daily'` against an existing
@@ -116,7 +117,9 @@ discipline verbatim.
   the version in the merge, the journal's pages and `monthEntryCurrent`. `at` is optional (absent = ts): no store bump.
   An edited Strike move carries its own reading (the one its Save wrote: same date, same place, states collateral —
   `ownReadingAfterEdit`) by the change, in whole sats, so the sheet's "Strike held after" holds while that reading is
-  the anchor (a later reading's total stands); a delete or an Undo moves no reading.
+  the anchor (a later reading's total stands); a delete or an Undo moves no reading. Batch 3: a Coinbase move's reading follows too,
+  but only where it holds the move (what the journal said before it, moved by it): entries from before the sheet worked Coinbase's
+  coins out may still state the coins as they were, and moving those would make a figure nobody read.
 - **State (`useStore.ts`):** `deletedDayEvents: Record<string, number>` (event id → deletedAt ms, default `{}`)
   + raw `setDeletedDayEvents` (plain `set`, non-emitting, mirrors `setDeletedMonths`). **Persisted-not-synced**
   (NOT in `partializeState`'s omit → rides the rest; NOT in `SETTINGS_FIELDS`). 90-day GC happens in `mergeRecords`.
@@ -124,7 +127,8 @@ discipline verbatim.
   deriveCbCollateral(events, s.cbCollateralBtc) }))` — NO rollup, NO per-event derive; derives `cbCollateralBtc`
   ONCE from the merged array. The Seam-2 invariant (`dayLog ⇒ cbCollateralBtc`) becomes **structural at the
   setter**, so the hydrate path (`sync.ts`) stays actions-only — it calls `setDayLog`, no `deriveCbCollateral`
-  import, no `setState`.
+  import, no `setState`. Batch 3: it works the two loans' balances out in the same `set` (`dailyRouting`'s `settled`), and says
+  nothing for it — a pull sends nobody an answer.
 - **`deleteDayEvent` records a tombstone:** the same `set` adds `deletedDayEvents: { ...s.deletedDayEvents,
   [id]: nextJournalStamp(before.ts) }` + `recordsDirty: true` (A3-6 — past the event's own stamp, on any clock).
 - **All THREE dayLog mutators publish explicitly:** `addDayEvent`/`updateDayEvent`/`deleteDayEvent` each set
@@ -378,12 +382,12 @@ rollup, SafetyDashboard, and Monthly view are all unaffected.
 - **M3 optional-reading gate (past dates):** the reading section still renders (you CAN fill it if you know the
   past balances) but its label becomes "Current balances · optional for past dates" + a `.note` explains the
   provisional consequence. `canSave` relaxes for past FLOW types only: `((isPast && type !== 'setBalance') ||
-  readingComplete(state, hasCbLoan)) && (!showAmount || amountValid) && (!cbCollateralNeedsLiq || cbLiqOk)` — a
+  readingComplete(state, hasCbLoan)) && (!showAmount || amountValid)` — a
   reading-only `setBalance` past event STILL requires the reading (nothing else to write). `handleSave` passes
   `effectiveDate` to `buildEventsFromSheet`, then when `isPast && !readingComplete(...)` filters out the
   `balanceReading` event so only the flow is written → the store marks the month provisional via carry-forward.
-  The CB-collateral liq-price write + its `AsOf = todayISO()` stay unchanged (the anchor is "now," not the
-  backfill date). **Bugfix (pre-fill):** the open `useEffect` now leaves the five reading fields NULL when
+  (Until Batch 3 a Coinbase collateral move asked for the new liquidation price here too: it is worked out now.)
+  **Bugfix (pre-fill):** the open `useEffect` now leaves the five reading fields NULL when
   the target date is past (was: unconditionally seeded from the latest `balanceReading`, making
   `readingComplete()` true → the `handleSave` skip-filter never fired → "skip" silently wrote today's balances
   onto the past date and never marked the month provisional). Empty = skip → provisional; fill = write the
@@ -393,6 +397,16 @@ rollup, SafetyDashboard, and Monthly view are all unaffected.
   `selectedDay > today` (future) with a "Can't log a future date" title; the FAB stays `!viewerMode`-gated, so
   backfill inherits the read-only-viewer block. `DailyModeView.module.css` adds a `.fab:disabled` rule (0.4
   opacity, `not-allowed` cursor, no hover lift).
+- **Dated ahead (Batch 3, AHEAD-ENTRY).** No day to come can be PICKED for an entry, but one can hold such a date: a clock
+  that ran ahead, a file made by hand, another time zone — and an entry saved here that answers a balance dated tomorrow is
+  dated with it (`saidNow`): the sheet's "adds to …" says the day it writes to. The calendar reaches the plan's months up to this one, so no screen
+  could show it to correct or delete it. `dailyView.ts`'s `datedAhead` lists every entry dated past today, the soonest first,
+  and the Journal draws them under "Dated ahead" (`data-testid="dated-ahead"`), only when there is one: each a `LogRow` — the
+  day's log's own row, a tap opens it in the sheet — with its Delete beside it and a swipe's undo (each Delete its own five seconds: the Snackbar is keyed on the entry). A Coinbase collateral reading
+  has no editor: Delete alone. A viewer, and a device whose plan hasn't loaded, get no Delete. The date itself can't be edited, in
+  no entry. In the sheet, one dated more than two days ahead says that it waits (`aheadNote`: "This date is in the future. The
+  balance counts from that day." — "The coins count…" of a move to or from Strike or cold storage). On a phone the row's figure
+  drops to a line of its own, so that Delete stays in the card at 320 px. Pins: `datedAhead.test.tsx`, `e2e/balances.spec.ts` (DATED AHEAD).
 
 ---
 
@@ -415,15 +429,17 @@ emission + withdraw editability. Builds on P4c-2.
   = currentBtcHeld − origEffect + dirSign·amount`; the edit-backout `origEffect` is KIND-AWARE — a withdraw
   edit already reduced holdings, so back out `−amount` — the double-count seam, now direction-aware) + a
   `(+x)/(−x)` delta hint. D3 CB coupling BOTH ways: the cb-branch `.note` reframes on withdraw ("Removing
-  collateral raises your liquidation price — enter the new value from your Loan Center"); the liq-price field +
-  its Save write (`setCbLiquidationPrice`/`AsOf`) already cover both directions (the
-  `type==='collateral' && effectiveTarget==='cb'` gate is direction-agnostic). D4 withdraw is now EDITABLE:
+  collateral raises your liquidation price."); the liquidation-price field it had beside it is gone (Batch 3: the price is
+  worked out). ⚠ So the coins must follow the move: "Coinbase collateral (BTC)" shows what the journal says Coinbase holds, with
+  the move in it (`autoCbCollateral`), until the owner types it. Left at the last reading's figure, a withdrawal saved with nothing
+  else touched moved neither the price nor the cushion. On a past day the balances are optional, and a move logged without them
+  changes no coins: the note adds "It shows once you log your Coinbase balances." D4 withdraw is now EDITABLE:
   `isEditableKind` includes `'withdraw'`; the edit-prefill + `handleSave` edit path each gain a `'withdraw'`
-  case mirroring `'deposit'`; `canSave`'s deposit branch + the cb re-anchor broadened to
+  case mirroring `'deposit'`; `canSave`'s deposit branch broadened to
   `(kind==='deposit' || kind==='withdraw')`. The `amountLabel` reads "Collateral removed (BTC)" on withdraw.
   D5 a SOFT, non-blocking LTV warning (`.warnNote`, amber): on a withdraw a conservative post-withdraw LTV
   estimate (Strike → `advisorActualBlocBalance / ((currentBtcHeld − amt)×price)`, warn >0.5; CB →
-  `cbLoanBalance / ((cbCollateralBtc − amt)×price)`, warn >0.6) shows "approaching your limit" but NEVER gates
+  `currentCbBalance / ((collateralAvailable − amt)×price)` — what is owed today, interest in, and an edit's own withdrawal given back first (Batch 3) — warn >0.6) shows "approaching your limit" but NEVER gates
   `canSave`. `EventSheet.module.css` adds `.warnNote`.
 
 ---
@@ -512,6 +528,11 @@ UNTOUCHED; display-only reads, no computed value changed):
   (between `cushionRow` and the freshness rows) INTO the `editing &&` tap-to-edit expansion — at the top, before
   "Read both from your Coinbase Loan Center" + the editable fields. At rest the CB card shows only bar +
   cushionRow + freshness (minimal); tapping reveals the distance context + detail + inputs.
+- **Batch 3 — one figure in the Coinbase box.** The liquidation price left it (it is worked out), so the box holds the balance
+  alone: it starts from what is owed today, its interest in (`cbLoanCards.ts`'s `cbFieldStart` — but one read or typed today starts
+  as it was put in, or each further Save that day would add the day's interest again), with "As of Dec 3, with interest since."
+  under it (`cbBalanceAsOfLine`), and Save states it. The Strike box states the balance only where it was changed there
+  (`changedHere`): saved for its credit line alone, it logs nothing.
 
 ### SafetyDashboard minimalist tidy (Option 1, display-only)
 
@@ -533,9 +554,9 @@ caption distillation, and always-visible-vs-expansion placement moved. Renders i
   the `cbBadge`/`cbFillColor` badge) + a `.chevron` `›` expand affordance; the small "tap to update" hint
   stays. The two-part cushion row collapsed to a SINGLE distilled `.cushion` caption `"X.X% to liquidation"`
   (the price-drop framing already lives in the expansion's `cbDistance`); the dead `ltvGapToTrigger` local
-  was removed. The `!neverAnchored` `freshRow` + `staleWarn` MOVED into the `editing &&` editBox (top, above
-  `cbDistance`), keeping their exact gates; the `neverAnchored` `anchorNudge` stays at the glance (first-time
-  setup). CB edit-box contents otherwise unchanged.
+  was removed. The as-of line MOVED into the `editing &&` editBox; the `anchorNudge` stays at the glance (first-time
+  setup). (Batch 3: the as-of line stands under the balance's field, the warning of a stale liquidation price went with
+  the typed one, and the nudge asks for the coins too where no entry says them.) CB edit-box contents otherwise unchanged.
 - **CSS (additive):** `.barHeaderLeft`/`.barValue`/`.chevron` in `SafetyDashboard.module.css`; captions reuse
   `.cushionRow`/`.cushion`/`.ltvNow`, flip hint reuses `.flipHint`, badge `.badge`, edit `.editLink`.
 

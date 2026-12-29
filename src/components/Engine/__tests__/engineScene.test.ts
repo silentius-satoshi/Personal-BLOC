@@ -25,7 +25,7 @@ import {
 const INPUTS: SafetyViewInputs = {
   advisorActualBlocBalance: 10_000, creditLine: 25_000, currentBtcHeld: 0.5, btcPrice: 100_000,
   strikeLiquidationLtvPct: 85, hasCbLoan: true, cbLoanBalance: 50_000, cbAprPct: 10, cbLoanBalanceAsOf: null,
-  cbCollateralBtc: 1, cbLtvTriggerPct: 75, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
+  cbCollateralBtc: 1, cbLtvTriggerPct: 75,
   cbLimitAtSupport: 0.45, supportToday: 60_000,
 };
 const ROW: EngineMonthRow = {
@@ -173,8 +173,7 @@ describe('⭐ the month is THIS MONTH\'s', () => {
 
 describe('⭐ RED LINE — Coinbase\'s line by next month, off the plan\'s own month', () => {
   it('⭐ RED LINE — over a sweep of plans, the way it moves is the plan\'s next month\'s, and the reason is true of that month', () => {
-    // mutation: the direction off the two loans' total (v2's); an entered liquidation price met with a worked-out one; the
-    // coins' share given to the debt → red
+    // mutation: the direction off the two loans' total (v2's); the coins' share given to the debt → red
     const why: Record<string, number> = {};
     let backwards = 0; let n = 0;
     const support = supportToday('2026-12-23');
@@ -229,8 +228,6 @@ describe('⭐ RED LINE — Coinbase\'s line by next month, off the plan\'s own m
     const month: EngineMonthRow = { ...ROW, cbDebt: 50_416.67, cbCollateralBtc: 1 };
     expect(engineScene(facts({ month }), 390, null).redLine!.byUsd, 'RED LINE the month\'s interest').toBeCloseTo(416.67 / 0.86, 2);
     expect(engineScene(facts({ month }), 390, 20_000).redLine, 'RED LINE a tried price moves no loan').toEqual(engineScene(facts({ month }), 390, null).redLine);
-    // an entered liquidation price moves the drawn line, never the change: like is compared with like
-    expect(engineScene(facts({ month }, { cbLiquidationPrice: 60_000 }), 390, null).redLine!.byUsd).toBeCloseTo(416.67 / 0.86, 2);
     expect(engineScene(facts({ month: null }), 390, null).redLine).toBeNull();
     expect(engineScene(facts({ month }, { hasCbLoan: false }), 390, null).redLine).toBeNull();
     expect(engineScene(facts({ month: { ...month, postLiquidation: true } }), 390, null).redLine).toBeNull();
@@ -390,7 +387,7 @@ describe('⭐ the picture', () => {
     expect([...seen].sort(), 'RAIL premise: all three levels').toEqual(['act', 'safe', 'watch']);
     expect(engineScene(facts({}, { hasCbLoan: false }), 390, null).rail, 'RAIL no loan: none').toBe(null);
     expect(engineScene(facts({}, { cbLoanBalance: 0 }), 390, null).rail, 'RAIL nothing owed: none').toBe(null);
-    expect(engineScene(facts({}, { cbCollateralBtc: 0, cbLiquidationPrice: 60_000 }), 390, null).rail, 'RAIL no coins behind it: none').toBe(null);
+    expect(engineScene(facts({}, { cbCollateralBtc: 0 }), 390, null).rail, 'RAIL no coins behind it: none').toBe(null);
   });
 
   it('⭐ ROUGH — the motor turns as fast as the last half hour was rough: its high over its low, the live price counted, nothing older', () => {

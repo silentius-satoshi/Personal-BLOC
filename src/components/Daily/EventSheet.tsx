@@ -2,19 +2,20 @@ import { useState, useEffect } from 'react';
 import { DraggableSheet } from '../ui/DraggableSheet';
 import { useStore } from '../../store/useStore';
 import { usePlanMissing, LOGGING_PAUSED } from '../../hooks/usePlanLoad';
-import { bucketEventToMonth, flowVenue, unreconciledCbFlows } from '../../simulation/logUtils';
+import { bucketEventToMonth, flowVenue, statedCbCollateral, unreconciledCbFlows } from '../../simulation/logUtils';
 import { accruedCbBalance } from '../../simulation/cbMetrics';
 import { cbBorrowFee } from '../../simulation/runCoinbaseLoan';
 import { fmtUSDCents, toCents, todayLocalISO } from '../../utils/format';
 import { NumberInput } from '../ui/NumberInput';
 import {
-  readingComplete, buildEventsFromSheet, autoStrikeCollateral, readingCollateralPolicy, COLLATERAL_TARGET_RULES, collateralAvailableFor,
+  readingComplete, buildEventsFromSheet, autoStrikeCollateral, autoCbCollateral, readingCollateralPolicy, COLLATERAL_TARGET_RULES, collateralAvailableFor,
   totalHoldingsAfter, DEBT_TARGET_RULES, rebuildEditedFlow, staleCbBalanceNote, buyUsdGuess, impliedBtcPrice, rebuildEditedBuy,
-  rebuildEditedReading, latestReadingForPrefill, pastBalancesNote, deleteConfirmText, COLLATERAL_FEEDS_MONTH, type SheetType, type SheetState, type CollateralTarget,
-  type DebtTarget,
+  rebuildEditedReading, latestReadingForPrefill, pastBalancesNote, deleteConfirmText, COLLATERAL_FEEDS_MONTH, saidTogether, moveDone, waitsForItsDay, aheadNote,
+  type SheetType, type SheetState, type CollateralTarget, type DebtTarget,
 } from './eventSheetModel';
 import { minPaymentStatus } from '../../simulation/simpleModePlan';
 import { fmtDayOrdinal } from '../Almanac/planMonthView';
+import { planCbCollateralOf } from '../Almanac/planRun';
 import { getCurrentStrategyMonth } from '../../simulation/runAdvisor';
 import type { DayEvent, DayEventKind } from '../../simulation/types';
 import styles from './EventSheet.module.css';
@@ -33,10 +34,10 @@ export function isEditableKind(k: DayEventKind): boolean {
   return k === 'draw' || k === 'paydown' || k === 'minPayment' || k === 'buy' || k === 'deposit' || k === 'withdraw' || k === 'balanceReading';
 }
 
-// ISO yyyy-mm-dd → "Mon D" (local, no UTC shift). Replicated from DailyModeView (not exported there).
+// ISO yyyy-mm-dd → "Mon D" (local, no UTC shift), with the year where it isn't this one (an entry dated ahead opens here too).
 function fmtDay(iso: string): string {
   const [y, m, d] = iso.split('-').map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(y === new Date().getFullYear() ? {} : { year: 'numeric' }) });
 }
 
 const newId = () =>
@@ -69,16 +70,16 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
   const currentBtcHeld     = useStore((s) => s.getCurrentBtcHeld());
   const currentColdBtc     = useStore((s) => s.getCurrentColdBtc());   // the LIVE cold total — cap + readout for a cold move
   const cbCollateralBtc        = useStore((s) => s.cbCollateralBtc);          // D5 withdraw warning
+  const cbHeldBtc              = useStore((s) => planCbCollateralOf(s));      // Coinbase's coins as the Dashboard's total counts them: none with the loan off (N4)
   const cbLoanBalance          = useStore((s) => s.cbLoanBalance);            // D5 withdraw warning + CB borrow fee basis
-  const cbAprPct               = useStore((s) => s.cbAprPct);                 // CB borrow fee basis (accrual)
-  const cbLoanBalanceAsOf      = useStore((s) => s.cbLoanBalanceAsOf);        // CB borrow fee basis (accrual)
+  const cbAprPct               = useStore((s) => s.cbAprPct);                 // …both on the figure owed today (accrual)
+  const cbLoanBalanceAsOf      = useStore((s) => s.cbLoanBalanceAsOf);
   const advisorActualBlocBalance = useStore((s) => s.advisorActualBlocBalance); // D5 withdraw warning
   const addDayEvent           = useStore((s) => s.addDayEvent);
   const updateDayEvent        = useStore((s) => s.updateDayEvent);
   const deleteDayEvent        = useStore((s) => s.deleteDayEvent);
   const dayLog                = useStore((s) => s.dayLog);
-  const cbLiquidationPrice    = useStore((s) => s.cbLiquidationPrice);
-  const setCbLiquidationPrice = useStore((s) => s.setCbLiquidationPrice);
+  const planEvents            = useStore((s) => s.planEvents);
   // §2b — Strike minimum payment context
   const blocMinPaymentSource = useStore((s) => s.blocMinPaymentSource);
   const blocMinPaymentDueDay = useStore((s) => s.blocMinPaymentDueDay);
@@ -110,8 +111,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
   const [cbBal, setCbBal]                   = useState<number | null>(null);
   const [cbLtv, setCbLtv]                   = useState<number | null>(null);
   const [cbCollateral, setCbCollateral]     = useState<number | null>(null);
-  const [cbLiqPrice, setCbLiqPrice]         = useState<number | null>(null);   // collateral-move liq (existing)
-  const [cbLiqPriceReading, setCbLiqPriceReading] = useState<number | null>(null);   // §5b — optional liq on a reading-bearing NON-collateral event (prefill empty; blank/0 → keep the anchor)
+  const [cbCollTouched, setCbCollTouched]   = useState(false);   // typed → a move at Coinbase no longer moves it (autoCbCollateral)
   const [confirmDelete, setConfirmDelete]   = useState(false);
   const [touched, setTouched]               = useState(false);   // P1 dirty-guard — flips only on real user input
 
@@ -146,14 +146,12 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
           setCollateralDir('deposit');
           setCollTarget(editEvent.target);
           setAmount(editEvent.amount);
-          setCbLiqPrice(editEvent.target === 'cb' ? (cbLiquidationPrice > 0 ? cbLiquidationPrice : null) : null);
           break;
         case 'withdraw':
           setType('collateral');
           setCollateralDir('withdraw');
           setCollTarget(editEvent.target);
           setAmount(editEvent.amount);
-          setCbLiqPrice(editEvent.target === 'cb' ? (cbLiquidationPrice > 0 ? cbLiquidationPrice : null) : null);
           break;
         case 'balanceReading':
           setType('setBalance');
@@ -164,7 +162,6 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
           setCbBal(editEvent.reading.cbBal ?? null);
           setCbLtv(editEvent.reading.cbLtv != null ? editEvent.reading.cbLtv * 100 : null);
           setCbCollateral(editEvent.reading.cbCollateral ?? null);
-          setCbLiqPriceReading(editEvent.reading.cbLiqPrice ?? null);   // §5b — seed the reading's liq (preserved on re-save)
           break;
       }
       return;
@@ -179,6 +176,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
     setBuyUsd(null);               // 5d — the track effect below prefills the guess once a BTC amount is typed
     setBuyUsdTouched(false);
     setStrikeCollTouched(false);   // v20 — the track effect sets strikeCollateral from getCurrentBtcHeld ± move
+    setCbCollTouched(false);
 
     // P4c-2 — recompute past-ness here (effectiveDate/isPast are declared after this effect closes).
     const effDate = targetDate ?? todayLocalISO();
@@ -210,8 +208,6 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
         setCbCollateral(null);
       }
     }
-    setCbLiqPrice(cbLiquidationPrice > 0 ? cbLiquidationPrice : null);
-    setCbLiqPriceReading(null);   // §5b — always empty on open (Q2: never auto-submit the old liq → no fake freshness)
   }, [open, editEvent?.id, targetDate, initialType]);
 
   // Effective collateral target. ⚠ Collapse ONLY 'cb' without a loan — cold (self-custody) is selectable whether or
@@ -258,7 +254,14 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
     ? bucketEventToMonth(editEvent.date, advisorStartDate)
     : bucketEventToMonth(effectiveDate, advisorStartDate);
 
-  const state: SheetState = { type, amount, collateralDir, collateralTarget, debtTarget, strikeBal, strikeLtv, strikeCollateral, pledgeToStrike, cbBal, cbLtv, cbCollateral, cbLiqPriceReading, buyUsd };
+  // Coinbase's coins after the move being logged, until the owner types them. Today's add alone: the journal says what is held now, not on a past day.
+  const cbCoins = isEdit || isPast || cbCollTouched ? cbCollateral
+    : autoCbCollateral(cbCollateral, statedCbCollateral(dayLog), { type, collateralDir, effectiveTarget, amount });
+  const state: SheetState = { type, amount, collateralDir, collateralTarget, debtTarget, strikeBal, strikeLtv, strikeCollateral, pledgeToStrike, cbBal, cbLtv, cbCollateral: cbCoins, buyUsd };
+
+  // AHEAD-ENTRY — an entry that waits for its day says so. Coinbase's coins come from a reading, never from the move.
+  const ahead = !waitsForItsDay(editEvent ? editEvent.date : effectiveDate, Date.now()) ? null
+    : type === 'setBalance' ? 'balance' : type === 'collateral' && effectiveTarget !== 'cb' ? 'coins' : null;
 
   const showAmount = type !== 'setBalance';
   const amountValid = amount !== null && amount > 0;
@@ -287,12 +290,11 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
     ? editEvent.reading.cbBal != null
     : hasCbLoan;
 
-  const cbLiqOk = cbLiqPrice !== null && cbLiqPrice > 0;
-  const cbCollateralNeedsLiq = type === 'collateral' && targetRules.needsLiqPrice;
-  const originalWithdrawAmount = isEdit && editEvent?.kind === 'withdraw' ? editEvent.amount : 0;
+  // What the move being edited has already done to the total shown (none while it waits for its day, D3): backed out below.
+  const origEffect = moveDone(editEvent, Date.now());
   // The withdraw cap is the TARGET venue's balance (cold used to fall into the Strike arm → capped at Strike collateral).
   const collateralAvailable = collateralAvailableFor(
-    effectiveTarget, { strike: currentBtcHeld, cb: cbCollateralBtc, cold: currentColdBtc }, originalWithdrawAmount,
+    effectiveTarget, { strike: currentBtcHeld, cb: cbCollateralBtc, cold: currentColdBtc }, Math.max(0, -origEffect),
   );
   const withdrawTooLarge = type === 'collateral' && collateralDir === 'withdraw' && amountValid
     && (amount ?? 0) > collateralAvailable + 1e-9;
@@ -300,9 +302,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
   let canSave: boolean;
   if (isEdit && editEvent) {
     if      (editEvent.kind === 'balanceReading') canSave = readingComplete(state, showCbReading, collPolicy.required);   // N1 — none saves without one
-    else if (editEvent.kind === 'deposit' || editEvent.kind === 'withdraw')
-                                                   // only a CB move needs a liq price (was `target === 'strike' || …` → a cold edit could never save)
-                                                   canSave = amountValid && (!COLLATERAL_TARGET_RULES[editEvent.target].needsLiqPrice || cbLiqOk) && !withdrawTooLarge;
+    else if (editEvent.kind === 'deposit' || editEvent.kind === 'withdraw') canSave = amountValid && !withdrawTooLarge;
     else if (editEvent.kind === 'buy')            canSave = amountValid && buyUsdValid;   // 5d — the dollars too
     else                                          canSave = amountValid;   // draw / paydown
   } else if (type === 'minPayment') {
@@ -317,7 +317,6 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
        || (isPast && type !== 'setBalance') || readingComplete(state, hasCbLoan, collPolicy.required);
      canSave = readingOk
        && (!showAmount || amountValid)
-       && (!cbCollateralNeedsLiq || cbLiqOk)
        && (type !== 'buy' || buyUsdValid)   // 5d — a buy needs its dollars
        && !withdrawTooLarge;
   }
@@ -328,22 +327,19 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
   // D2 — direction-aware "Strike held after" readout. The edit-backout is kind-aware: a deposit edit ADDED
   // to currentBtcHeld, a withdraw edit SUBTRACTED — back out the original effect before applying the new one.
   const dirSign = collateralDir === 'withdraw' ? -1 : 1;
-  const origEffect = isEdit && editEvent && (editEvent.kind === 'deposit' || editEvent.kind === 'withdraw')
-    ? (editEvent.kind === 'withdraw' ? -editEvent.amount : editEvent.amount)
-    : 0;
   const strikeAfter = currentBtcHeld - origEffect + dirSign * (amount ?? 0);
-  // Cold readout — the same kind-aware edit back-out. holdingsAfter is the Dashboard's Strike + Coinbase + cold sum,
-  // shown BEFORE save because a transfer between venues is two entries (see totalHoldingsAfter).
+  // Cold readout — the same kind-aware edit back-out. holdingsAfter is the Dashboard's Strike + Coinbase + cold sum
+  // (Coinbase's only while that loan is on), shown BEFORE save because a transfer between venues is two entries (see totalHoldingsAfter).
   const coldAfter = Math.max(0, currentColdBtc - origEffect + dirSign * (amount ?? 0));
-  const holdingsAfter = totalHoldingsAfter(currentBtcHeld, cbCollateralBtc, currentColdBtc - origEffect, collateralDir, amount);
+  const holdingsAfter = totalHoldingsAfter(currentBtcHeld, cbHeldBtc, currentColdBtc - origEffect, collateralDir, amount);
 
   // D5 — soft, non-blocking heads-up. Conservative post-withdraw LTV estimate from live figures; NEVER gates Save.
   let withdrawWarnLtv: number | null = null;
   if (type === 'collateral' && collateralDir === 'withdraw' && amountValid && targetRules.ltvWarnVenue !== null) {   // cold: pledged to nobody, no LTV
     const amt = amount ?? 0;
     if (targetRules.ltvWarnVenue === 'cb') {
-      const postColl = cbCollateralBtc - amt;                                  // CB: 65% trigger / 86% LLTV
-      const est = postColl > 0 ? cbLoanBalance / (postColl * btcPrice) : Infinity;
+      const postColl = collateralAvailable - amt;                              // CB: 65% trigger / 86% LLTV — an edit's own withdrawal given back first, as in the cap
+      const est = postColl > 0 ? currentCbBalance / (postColl * btcPrice) : Infinity;   // owed today, interest in (N18)
       if (est > 0.6) withdrawWarnLtv = est;
     } else {
       const postColl = currentBtcHeld - amt;                                   // Strike: 50% max-draw ceiling
@@ -351,6 +347,13 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
       if (est > 0.5) withdrawWarnLtv = est;
     }
   }
+
+  const build = () => buildEventsFromSheet(
+    { ...state, collateralTarget: effectiveTarget, debtTarget: effectiveDebtTarget },
+    hasCbLoan, btcPrice, effectiveDate, Date.now(), newId, collPolicy.fallback, currentCbBalance,
+  );
+  // The day Save writes to: today, or the day after where its balances answer a reading dated then (D4). The caption says that one.
+  const saveDay = isEdit || effectiveDate !== today ? effectiveDate : saidTogether(build(), dayLog, planEvents, Date.now())[0].date;
 
   function pickType(t: SheetType) {
     setType(t);
@@ -375,16 +378,14 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
     setCbBal(null);
     setCbLtv(null);
     setCbCollateral(null);
-    setCbLiqPrice(null);
-    setCbLiqPriceReading(null);
+    setCbCollTouched(false);
     setConfirmDelete(false);
   }
 
   function handleSave() {
     // EDIT mode — reconstruct the SINGLE event preserving id/date — ts is bumped by updateDayEvent as the
     // merge version clock (a preserved ts would tie with, and lose to, the stale remote copy). Then
-    // updateDayEvent (Option A: no second event, no LD6 re-enforcement). CB-deposit edits also re-anchor the
-    // coupled liq-price scalar.
+    // updateDayEvent (Option A: no second event, no LD6 re-enforcement).
     if (isEdit && editEvent) {
       const { id, date, ts } = editEvent;
       let updated: DayEvent;
@@ -419,27 +420,19 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
           reset(); onClose(); return;   // cbCollateralReading — not editable via the sheet
       }
       updateDayEvent(updated);
-      if ((editEvent.kind === 'deposit' || editEvent.kind === 'withdraw') && editEvent.target === 'cb' && cbLiqPrice !== null) {
-        setCbLiquidationPrice(cbLiqPrice);   // pairs its own AsOf stamp (cbLoanSlice) — one emit, no tear
-      }
       reset();
       onClose();
       return;
     }
 
-    const events = buildEventsFromSheet(
-      { type, amount, collateralDir, collateralTarget: effectiveTarget, debtTarget: effectiveDebtTarget, strikeBal, strikeLtv, strikeCollateral, pledgeToStrike, cbBal, cbLtv, cbCollateral, cbLiqPriceReading, buyUsd },
-      hasCbLoan, btcPrice, effectiveDate, Date.now(), newId, collPolicy.fallback, currentCbBalance,
-    );
+    const events = build();
     // P4c-2 — a past-dated flow with the reading skipped writes ONLY the flow (no false balanceReading);
     // the store carry-forwards prior stocks + marks the month provisional (logUtils rollupMonth).
     const toWrite = (isPast && !readingComplete(state, hasCbLoan, collPolicy.required))
       ? events.filter((e) => e.kind !== 'balanceReading')
       : events;
-    toWrite.forEach((e) => addDayEvent(e));
-    if (type === 'collateral' && effectiveTarget === 'cb' && cbLiqPrice !== null) {
-      setCbLiquidationPrice(cbLiqPrice);   // pairs its own AsOf stamp (cbLoanSlice) — one emit, no tear
-    }
+    const now = useStore.getState();   // Batch 3 (D4) — one save, one moment, never behind what its balances answer
+    saidTogether(toWrite, now.dayLog, now.planEvents, Date.now(), effectiveDate === today ? undefined : effectiveDate).forEach((e) => addDayEvent(e));
     reset();
     onClose();
   }
@@ -496,8 +489,9 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
               ? `${fmtDay(editEvent.date)} · Month ${month}`
               : isPast
                 ? `backfilling ${fmtDay(effectiveDate)} · Month ${month}`
-                : `adds to ${fmtDay(effectiveDate)} · Month ${month}`}
+                : `adds to ${fmtDay(saveDay)} · Month ${bucketEventToMonth(saveDay, advisorStartDate)}`}
           </div>
+          {ahead && <div className={styles.note} data-testid="ahead-note">{aheadNote(ahead)}</div>}
         </div>
 
         {/* Type-pills — hidden in edit mode (the type is locked to the event's kind); Strike-minimum is income-mode only */}
@@ -665,17 +659,9 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
                 </div>
                 <div className={styles.note}>
                   {collateralDir === 'withdraw'
-                    ? 'Removing collateral raises your liquidation price — enter the new value from your Loan Center.'
+                    ? `Removing collateral raises your liquidation price.${isPast ? ' It shows once you log your Coinbase balances.' : ''}`
                     : 'Logged as activity. Effect on dry powder & projections is not modeled yet (Feature B).'}
                 </div>
-                <NumberInput
-                  label="New liquidation price"
-                  value={cbLiqPrice ?? 0}
-                  onChange={setCbLiqPrice}
-                  min={0}
-                  prefix="$"
-                  save="live"
-                />
               </>
             ) : effectiveTarget === 'cold' ? (
               <>
@@ -800,20 +786,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
                 {!isEdit && staleCbNote && <div className={styles.warnNote}>{staleCbNote}</div>}
                 <NumberInput label="Coinbase LTV" value={cbLtv ?? 0} onChange={setCbLtv} min={0} suffix="%" save="live" />
                 {cbLtvWarn && <span className={styles.warn}>Coinbase LTV over 100% — double-check the value.</span>}
-                <NumberInput label="Coinbase collateral (BTC)" value={cbCollateral ?? 0} onChange={setCbCollateral} min={0} prefix="₿" decimals={8} save="live" />
-                {/* §5b — optional liq price on a reading (collateral moves have their own liq field → hidden here).
-                    Blank/0 (untouched) keeps the current anchor + its freshness; a value re-anchors to the reading's date. */}
-                {type !== 'collateral' && (
-                  <NumberInput
-                    label="New Coinbase liquidation price (optional)"
-                    value={cbLiqPriceReading ?? 0}
-                    onChange={setCbLiqPriceReading}
-                    min={0}
-                    prefix="$"
-                    subtext={cbLiquidationPrice > 0 ? `last: ${fmtUSDCents(cbLiquidationPrice)} — leave blank to keep it` : 'leave blank to keep the current value'}
-                    save="live"
-                  />
-                )}
+                <NumberInput label="Coinbase collateral (BTC)" value={cbCoins ?? 0} onChange={(v) => { setCbCollateral(v); setCbCollTouched(true); }} min={0} prefix="₿" decimals={8} save="live" />
               </>
             )}
           </div>

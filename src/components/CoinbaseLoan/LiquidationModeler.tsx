@@ -3,24 +3,24 @@ import { computeLiquidationAnalysis, CB_LIF } from '../../simulation/runCoinbase
 import { fmtUSD, fmtLtvPct } from '../../utils/format';
 import styles from './LiquidationModeler.module.css';
 
+/** Batch 3 — all on ONE debt: what is owed today, interest in, and the seizure price worked out from it (`cbMetrics().liqPrice`). */
 interface LiquidationModelerProps {
   loanBalance:      number;
   collateralBtc:    number;
   btcPrice:         number;
   liquidationPrice: number;
-  isEstimated:      boolean;   // true = computed fallback (no Coinbase figure entered); false = entered oracle price
 }
 
 const REPAY_LABELS = ['25% REPAID', '50% REPAID', '75% REPAID', '100% REPAID ← full wipe'] as const;
 
-export function LiquidationModeler({ loanBalance, collateralBtc, btcPrice, liquidationPrice, isEstimated }: LiquidationModelerProps) {
+export function LiquidationModeler({ loanBalance, collateralBtc, btcPrice, liquidationPrice }: LiquidationModelerProps) {
   const [showDetail, setShowDetail] = useState(false);
 
   if (liquidationPrice === 0 || btcPrice === 0) {
     return (
       <div className={styles.emptyCard}>
         <span className={styles.emptyTitle}>LIQUIDATION MATH</span>
-        <span className={styles.emptyHint}>Enter your Coinbase liquidation price in the sidebar to see scenarios.</span>
+        <span className={styles.emptyHint}>Enter your loan balance and BTC collateral in the sidebar to see scenarios.</span>
       </div>
     );
   }
@@ -36,13 +36,6 @@ export function LiquidationModeler({ loanBalance, collateralBtc, btcPrice, liqui
         <span className={styles.lifPill}>LIF {analysis.lifPct.toFixed(2)}%</span>
       </div>
 
-      {/* Estimated-price nudge — only when running on the computed fallback */}
-      {isEstimated && (
-        <p className={styles.estimateBanner}>
-          ~estimated price — enter your Coinbase liquidation price in the sidebar for exact scenarios
-        </p>
-      )}
-
       {/* Context line */}
       {analysis.isAlreadyLiquidatable ? (
         <p className={styles.contextWarning}>
@@ -50,7 +43,7 @@ export function LiquidationModeler({ loanBalance, collateralBtc, btcPrice, liqui
         </p>
       ) : (
         <p className={styles.contextLine}>
-          At {isEstimated ? 'the estimated' : 'your Coinbase'} liquidation price of {fmtUSD(liquidationPrice)} — a {dropPct}% drop from current
+          At your liquidation price of ~{fmtUSD(liquidationPrice)} — a {dropPct}% drop from current
         </p>
       )}
 
@@ -132,9 +125,7 @@ export function LiquidationModeler({ loanBalance, collateralBtc, btcPrice, liqui
 
       {/* Footnote */}
       <p className={styles.footnote}>
-        {isEstimated
-          ? <>~estimated from balance ÷ (collateral × 86%) — enter your Coinbase price for the exact figure.</>
-          : <>Liquidation price supplied by Coinbase.</>}{' '}
+        Liquidation price worked out from your balance and coins: balance ÷ (collateral × 86%).{' '}
         Effective price used: {fmtUSD(analysis.effectivePrice)}.{' '}
         CB_LIF = {CB_LIF.toFixed(5)} (Morpho formula at 86% LLTV).
       </p>

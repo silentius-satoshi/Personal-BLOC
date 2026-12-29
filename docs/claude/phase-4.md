@@ -41,14 +41,15 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
   | `personal-bloc:settings:v1` | write-through BRIDGE (fold output) | published-not-read-as-authority on a migrated device; **RETIRED at 4e** — nothing publishes or reads it |
   | `personal-bloc:records:v1` | unchanged | unchanged |
 
-  - **Emit layer (`syncSlice.ts`):** `emitPlanSets(pairs, said?)` (`said`: the restore's Undo alone, v1.7) — ONE atomic set of the scalar writes + appended
-    events (all sharing ONE ts via `nextPlanEventTs(maxPlanTs(log))` → AsOf pairs can never tear) + `planDirty`,
+  - **Emit layer (`syncSlice.ts`):** `emitPlanSets(pairs, more?)` (Batch 3 — `past`: a balance typed now is said no earlier than this; `marks`: the restore's Undo alone) — ONE atomic set of the scalar writes + appended
+    events (all sharing ONE ts via `nextPlanEventTs(maxPlanTs(log))` → AsOf pairs can never tear; since Batch 3 a balance and its date go
+    past their own figure's words alone, `stampedEvents`) + `planDirty`,
     then a dynamic-import `schedulePlanPublish` kick. Auth-UNGATED (pre-auth edits accumulate; publish is fully
     gated in the engine). `applyPlanFold(folded)` = the pull-side RAW derived-scalar apply (no event/dirty).
     `emitPrefs(patch)` = set + `prefsDirty` + `schedulePrefsPublish`. **All 39 `syncSettingsToNostr()` callers
     converted** (grep-empty outside `syncSlice`'s retained definition; the 2 test hits exercise that retained
-    definition). Clarifications: `setCbLoanBalance`/`setCbLiquidationPrice` are plan-SINGLE (their AsOf fields
-    have their own setters); only `setAdvisorActualBlocBalance` is a true paired-AsOf; plain `setNostrRelays`
+    definition). Clarifications: every dated figure's setter writes the figure and its date together (`setCbLoanBalance`,
+    `setAdvisorActualBlocBalance`, `setColdStorageBtc`; the setters for a date alone, and the typed liquidation price's, left at Batch 3); plain `setNostrRelays`
     stays RAW (boot discovery); `setBackupVerifiedAt` null-branch stays RAW, its pre-auth stamp is field-only
     (NO event; **residual: a fresh key verified pre-auth never syncs the attestation as an event — healed by any
     authed re-verify; gate semantics unaffected** — 4e widens it, F14, below), its authed stamp emits. **5a:** the
@@ -76,12 +77,16 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     real boot path does this, local state + the bridge stay correct.
   - **`applyPlanBackup`:** the APPLY_FIELDS loop fuses plan scalars + appended events into its ONE atomic set
     (planDirty + recordsDirty, NO settingsDirty; `backupVerifiedAt` stays APPLY_FIELDS-excluded). Since Restore (BL74)
-    the settings it writes are `planRestore`'s (`docs/claude/backup.md`), still one set — and one ts, but for the figures
-    with their own date: each pair goes out with a time of its own (v1.7, `stampedEvents`, `planRestore`'s `said`; the bring-back's
-    balances and the Undo's too), so a newer one another device entered still wins the fold. After a restore the balances
-    said before it are settled again, by the restore's own rules, when a pull has brought the others' words and the journal in
-    (v1.9, v1.10; `restoreFollows`): `setLastRecordsSyncAt` can then write a plan event of its own, and `applyPlanFold` — else a raw set — can ask for a journal pull. The first
-    reader of an event's `device` that decides anything by it.
+    the settings it writes are `planRestore`'s (`docs/claude/backup.md`), still one set and one ts. The dated figures are none
+    of them (Batch 3): the backup's own words join the log at the time each was said (`fileWords`, `eventsOf`), and the balances are
+    worked out from the log and the journal, as after a sync.
+  - **Batch 3 — the two loans' balances are the one thing the fold does not decide.** Each is worked out from the log's words AND
+    the journal (`simulation/balances.ts`; `docs/claude/journal.md`, "What sets a loan's balance"), so `applyPlanFold` writes the folded
+    fields and then `settled`'s two balances, and says nothing for it. The events of the dated figures carry three optional parts, on those
+    fields alone: `by` (`hand`, `reading`, `none`), `file` (a restored backup's word) and `of` (the words an Undo's mark takes back, or the one a
+    note repeats). `foldPlanEvents` passes by what a mark names (`takenBack`), for cold storage's sake, which the fold does decide.
+    `checkPlanParity` and `planLogGaps` leave the two balances out: the log's last word is no longer their truth. An app from before Batch 3
+    reads the log's last word, and so needs the note (`by: 'reading'`) each journal action leaves where that word isn't what the journal gives.
   - **DevPanel:** a PLAN EVENTS section (event count raw/compacted, planDirty/prefsDirty, sync ages, parity)
     + `plan events`/`prefs` PAYLOAD SIZES rows. Metadata-only.
   - ⚠ **NOTHING deleted at 4c:** `syncSettingsToNostr` (caller-less), `settingsDirty`, Fix C/D, the three
@@ -174,7 +179,8 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
   - **The budget** (`PLAN_LOG_BUDGET_BYTES` 32,768): after the burst and 90-day rules the history is trimmed OLDEST FIRST
     until the payload `{"events":[…]}` (the log + 11 bytes) fits — a full padding step under 40,960 B, so the plan goes
     out near 44 KB at most. A latest is never trimmed; if the latests alone are over (hundreds of viewers), every latest
-    stays and all the history goes.
+    stays and all the history goes. Batch 3: nor are the words of a dated figure that could still come to stand, while there is
+    room for them (`neverDropped`; its `spare` ones go last).
   - **The emit compacts** (`syncSlice.ts`): `emitPlanSets` stores `compactPlanEvents([...log, ...newEvents], Date.now())`
     in its one atomic set — a drag never grows the stored log, on every device, including one that never publishes. The
     max-ts event is a latest, so the next emit's ts still advances. The pull (union) and the restore (`applyPlanBackup`)
@@ -297,7 +303,7 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     current entry: a partial pull can leave an entry lagging its events, and then the edit takes the full path and
     reopens (LD4). The lag check can't see a deletion of a non-buy, an entry-only change such as an un-sign, or an event
     other than a buy older than the entry's last save (spec §7) — the month's next other edit puts it right. No
-    dollars-only edit re-anchors the balances (a buy feeds no reading); every other edit still does.
+    dollars-only edit works the balances out again (a buy says no balance); every other edit still does.
   - **Display (D3-A):** the implied price under the field ("≈ $102,880.00 per ₿ · today $100,000.00"); Daily's log row reads
     "₿ 0.012 · $1,234.56", without the "~" (to the cent since the plan of record's Run 2.1).
   - **What doesn't change:** no stored field, no store bump, no sync change; the backup; every engine and safety figure;

@@ -37,6 +37,16 @@ describe('4e — plan-log coverage', () => {
     expect(gaps(), 'COVERAGE emitted').toEqual([]);
   });
 
+  it('COVERAGE, PARITY — a loan\'s balance is neither a gap nor out of step: it is worked out from the journal too (Batch 3)', () => {
+    // mutations: the balances back among the gaps → red; the parity row back on comparing them with the log's last word → red
+    const live = { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-12-01', cbLoanBalance: 9000, expenses: 3600 };
+    expect(planLogGaps([], live, { advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null, cbLoanBalance: 0, expenses: 3500 }), 'COVERAGE the balances').toEqual(['expenses']);
+    const src = readFileSync(join(__dirname, '..', '..', '..', 'components', 'Settings', 'DevPanel.tsx'), 'utf8');
+    expect(src, 'PARITY the row, as the engine\'s own check').toMatch(/Object\.keys\(folded\)\.filter\(\(k\) => !isBalanceField\(k\) && JSON\.stringify\(folded\[k\]\) !== JSON\.stringify\(full\[k\]\)\)/);
+    const engine = readFileSync(join(__dirname, '..', '..', 'nostr', 'syncEngine.ts'), 'utf8');
+    expect(engine, 'PARITY the engine\'s').toMatch(/for \(const \[k, v\] of Object\.entries\(folded\)\) \{\s+if \(isBalanceField\(k\)\) continue;/);
+  });
+
   it('COVERAGE — DevPanel reads it against the seed state', () => {
     const src = readFileSync(join(__dirname, '..', '..', '..', 'components', 'Settings', 'DevPanel.tsx'), 'utf8');
     expect(src, 'COVERAGE row').toMatch(/planLogGaps\(planEvents, useStore\.getState\(\) as unknown as Record<string, unknown>, useStore\.getInitialState\(\) as unknown as Record<string, unknown>\)/);

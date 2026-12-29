@@ -2,7 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { useStore } from '../useStore';
 import { buyDollarsOnlyEdit } from '../dailyRouting';
 import { collateralCorrection } from '../../components/Advisor/monthlyLogForm';
-import { bucketEventToMonth, deriveReadingAnchors } from '../../simulation/logUtils';
+import { bucketEventToMonth } from '../../simulation/logUtils';
+import { newestReading } from '../../simulation/balances';
 import { todayLocalISO, toLocalISO } from '../../utils/format';
 import type { DayEvent, MonthlyLogEntry } from '../../simulation/types';
 
@@ -32,9 +33,10 @@ const stored = (evId: string) => st().dayLog.find((e) => e.id === evId) as Buy;
 beforeEach(() => {
   useStore.setState({
     monthlyLog: [], deletedMonths: {}, dayLog: [], deletedDayEvents: {},
+    planEvents: [],   // a balance typed in one test is a word of the log: it would stand in the next; and so would its date
     recordsDirty: false,
     advisorActualBtcHeld: 0.5,
-    advisorActualBlocBalance: 0,
+    advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null, cbLoanBalanceAsOf: null,
     advisorStartDate: TODAY,
     hasCbLoan: false,
     cbCollateralBtc: 1.48,
@@ -65,34 +67,24 @@ function signedMonthWithOwnFigures(): Buy {
   return b;
 }
 
-/** The live balance anchors — what §5b's re-anchor reads besides the readings. */
-const anchors = () => {
+/** The two balances, each with its date. */
+const balances = () => {
   const s = st();
-  return {
-    advisorActualBlocBalance: s.advisorActualBlocBalance, advisorActualBlocBalanceAsOf: s.advisorActualBlocBalanceAsOf,
-    cbLoanBalance: s.cbLoanBalance, cbLoanBalanceAsOf: s.cbLoanBalanceAsOf,
-    cbLiquidationPrice: s.cbLiquidationPrice, cbLiquidationPriceAsOf: s.cbLiquidationPriceAsOf,
-  };
+  return [s.advisorActualBlocBalance, s.advisorActualBlocBalanceAsOf, s.cbLoanBalance, s.cbLoanBalanceAsOf];
 };
 
-/** A signed month 1 with a Coinbase loan, whose same-day reading says $5,000 (Strike), $40,000 and a $39,000 liquidation
- *  price (Coinbase); then the owner types $6,000, $45,000 and $42,000 in Settings — knob-set anchors (asOf today, no
- *  reading), out of step with the reading. */
+/** A signed month 1 with a Coinbase loan, whose reading of that day says $5,000 (Strike) and $40,000 (Coinbase); then the
+ *  owner types $6,000 and $45,000 in Settings, later that day — words of the plan's log, out of step with the reading. */
 function signedMonthWithTypedBalances(): Buy {
   useStore.setState({ hasCbLoan: true } as never);
   const b = buy(0.01, 650);
   st().addDayEvent(b);
-  st().addDayEvent(reading(5000, 0.5, { cbBal: 40000, cbLtv: 0.4, cbCollateral: 1.2, cbLiqPrice: 39000 }));
+  st().addDayEvent(reading(5000, 0.5, { cbBal: 40000, cbLtv: 0.4, cbCollateral: 1.2 }));
   st().confirmMonth(1);
   st().setAdvisorActualBlocBalance(6000);   // Settings → Strike → "Amount Drawn"
   st().setCbLoanBalance(45000);             // Settings → Coinbase → "Loan balance"
-  st().setCbLiquidationPrice(42000);        // Settings → Coinbase → "Liquidation price"
-  // premise: a re-anchor would put the reading's three figures back over the typed ones
-  expect(deriveReadingAnchors(st().dayLog, anchors())).toEqual({
-    advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: TODAY,
-    cbLoanBalance: 40000, cbLoanBalanceAsOf: TODAY,
-    cbLiquidationPrice: 39000, cbLiquidationPriceAsOf: TODAY,
-  });
+  // premise: the journal's reading says other figures, for the same day
+  expect((['advisorActualBlocBalance', 'cbLoanBalance'] as const).map((f) => newestReading(st().dayLog, f, Date.now())?.value)).toEqual([5000, 40000]);
   return b;
 }
 
@@ -195,17 +187,17 @@ describe('5d — a dollars-only edit keeps a signed month signed (BL13)', () => 
     expect(month1()!.btcBought).toBeCloseTo(0.03, 12);
   });
 
-  it('SIGNOFF lagging entry — the balances stay: on the full path too, a dollars-only edit never re-anchors the balances', () => {
-    const b = signedMonthWithTypedBalances();   // premise inside: a re-anchor would put the reading's three figures back
-    const typed = anchors();
+  it('SIGNOFF lagging entry — the balances stay: on the full path too, a dollars-only edit moves neither balance, and says nothing in the plan\'s log', () => {
+    const b = signedMonthWithTypedBalances();   // premise inside: the reading says other figures
+    const typed = balances(), log = st().planEvents;
     const lateDraw: DayEvent = { id: id(), date: TODAY, ts: Date.now() + 60_000, kind: 'draw', amount: 1000 };
     st().setDayLog([...st().dayLog, lateDraw]);   // the pull's raw setter: a draw without its month's entry
     expect(month1()).toMatchObject({ confirmed: true, expensesActual: 0 });   // premise: the stored entry lags
     edit({ ...b, usd: 700 });
     expect(month1()).toMatchObject({ confirmed: false, expensesActual: 1000, income: 700 });   // the full path, as before
-    // Mutation: the skip tied to the lag check (round 4's line) → the re-anchor runs on this path → 5,000 / 40,000 / 39,000 → red
-    expect(anchors()).toEqual(typed);
-    expect([st().advisorActualBlocBalance, st().cbLoanBalance, st().cbLiquidationPrice]).toEqual([6000, 45000, 42000]);
+    expect(balances()).toEqual(typed);
+    expect(typed).toEqual([6000, TODAY, 45000, TODAY]);
+    expect(st().planEvents).toBe(log);
   });
 
   it('SIGNOFF rule: only a buy whose BTC and date are unchanged is a dollars-only edit', () => {
@@ -223,14 +215,13 @@ describe('5d — a dollars-only edit keeps a signed month signed (BL13)', () => 
   });
 });
 
-// 5d skips §5b's re-anchor on a dollars-only edit (`if (!dollarsRule)`); every other edit still runs it, as on `main`.
-// The add, delete and merge paths are pinned in dailyModeStore.test; this pins the edit path's run side. (Whether a BTC
-// or date edit of a buy re-anchors is left as on `main` and unpinned: pinning it would pin §12's older same-day bug.)
-describe('5d — every other edit still re-anchors the balances', () => {
+// 5d leaves the balances alone on a dollars-only edit (`if (!dollarsRule)`); every other edit works them out again. The add,
+// delete and merge paths are pinned in dailyModeStore.test; this pins the edit path's run side.
+describe('5d — every other edit still sets the balances', () => {
   it('ANCHOR other edits: editing today\'s reading still moves the balance to it', () => {
     const r = reading(5000, 0.5) as Extract<DayEvent, { kind: 'balanceReading' }>;
     st().addDayEvent(r);
-    expect(st().advisorActualBlocBalance).toBe(5000);   // premise: the add anchored it
+    expect(st().advisorActualBlocBalance).toBe(5000);   // premise: the add set it
     edit({ ...r, reading: { ...r.reading, strikeBal: 5500 } });
     // Mutation: the call removed from updateDayEvent → the balance stays 5,000 → red
     expect(st().advisorActualBlocBalance).toBe(5500);
@@ -288,8 +279,8 @@ describe('5d — KILL2: a dollars-only edit changes nothing else in the store', 
       },
     },
     {
-      name: 'balances typed in Settings on the day of a reading (Strike\'s, and Coinbase\'s balance and liquidation price)', usd: 700,
-      setup: () => ({ b: signedMonthWithTypedBalances(), month: 1 }),   // premise inside: a re-anchor would move all three
+      name: 'balances typed in Settings on the day of a reading (Strike\'s and Coinbase\'s)', usd: 700,
+      setup: () => ({ b: signedMonthWithTypedBalances(), month: 1 }),   // premise inside: the reading says other figures
     },
     {
       name: 'two signed months, the edit in the second', usd: 1350.55,

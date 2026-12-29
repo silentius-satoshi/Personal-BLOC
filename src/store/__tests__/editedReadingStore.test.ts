@@ -36,7 +36,7 @@ const id = () => `n1-${n++}`;
 const SHEET: SheetState = {
   type: 'collateral', amount: null, collateralDir: 'deposit', collateralTarget: 'strike', debtTarget: 'strike',
   strikeBal: 10_000, strikeLtv: 10, strikeCollateral: null, pledgeToStrike: false,
-  cbBal: null, cbLtv: null, cbCollateral: null, cbLiqPriceReading: null, buyUsd: null,
+  cbBal: null, cbLtv: null, cbCollateral: null, buyUsd: null,
 };
 const pastDeposit = (date: string, ts: number, amount: number): DayEvent[] =>
   buildEventsFromSheet({ ...SHEET, amount }, false, 100_000, date, ts, id, readingCollateralPolicy(true, held()).fallback, 0);
@@ -45,7 +45,7 @@ const pastDeposit = (date: string, ts: number, amount: number): DayEvent[] =>
 // rebuild.
 const sheetEdit = (ev: Reading, strikeBal: number, collateral: number | null): DayEvent => rebuildEditedReading(ev, {
   strikeBal, strikeLtv: ev.reading.strikeLtv * 100, strikeCollateral: collateral,
-  cbBal: null, cbLtv: null, cbCollateral: null, cbLiqPriceReading: null,
+  cbBal: null, cbLtv: null, cbCollateral: null,
 }, 100_000);
 
 describe('N1 — an edit keeps a reading\'s Strike collateral as recorded (the real store)', () => {

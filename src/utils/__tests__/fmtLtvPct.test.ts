@@ -116,7 +116,7 @@ describe('⭐ Sweep 3 — open-coded LTVs through fmtLtvPct (A4-4, A4-5, A4-6)',
     const base: SafetyViewInputs = {
       advisorActualBlocBalance: 1_000, creditLine: 10_000, currentBtcHeld: 0, btcPrice: 100_000,
       strikeLiquidationLtvPct: 85, hasCbLoan: false, cbLoanBalance: 0, cbAprPct: 0, cbLoanBalanceAsOf: null,
-      cbCollateralBtc: 0, cbLtvTriggerPct: 75, cbLiquidationPrice: 0,
+      cbCollateralBtc: 0, cbLtvTriggerPct: 75,
     };
     const d = diffScenarios(base, base);
     expect(d.strikeLtv.from, 'SCENARIO premise: the engine emits ∞').toBe(Number.POSITIVE_INFINITY);

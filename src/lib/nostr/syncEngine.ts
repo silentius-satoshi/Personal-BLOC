@@ -11,6 +11,7 @@ import { lookFirst, lookAgain, planUnseen, planOnlyTo, relaysHold, relaysLog, to
 import { clockAheadLog } from './clockAhead';
 import { importNip65RelayList, DEFAULT_RELAYS } from './relays';
 import { foldPlanEvents } from '../planEvents/fold';
+import { isBalanceField } from '../../simulation/balances';
 import { compactPlanEvents } from '../planEvents/compact';
 import type { PlanEvent } from '../planEvents/types';
 import { PREFS_FIELDS } from '../../store/settingsFields';
@@ -440,6 +441,7 @@ export function checkPlanParity(): PlanParity {
   const folded = foldPlanEvents(useStore.getState().planEvents);
   const diverged: string[] = [];
   for (const [k, v] of Object.entries(folded)) {
+    if (isBalanceField(k)) continue;   // Batch 3 — worked out from the journal too, never the log's last word alone (simulation/balances.ts)
     if (JSON.stringify(v) !== JSON.stringify(s[k])) diverged.push(k);
   }
   lastPlanParity = { ok: diverged.length === 0, diverged };

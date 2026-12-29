@@ -3,8 +3,10 @@
 // non-seed value that the log never carried comes back as its SEED there. Parity can't see it (it compares fold-present
 // keys only); before 4e the settings:v1 bridge carried such a field. Names only (DevPanel's metadata rule). Expected on
 // an owner device: none — or backupVerifiedAt (a pre-auth stamp rides no channel, F14) or nostrRelays (discovered
-// relays stay device-local). Anything else: re-save that field once so it emits.
+// relays stay device-local). Anything else: re-save that field once so it emits. The two loans' balances are none of it
+// (Batch 3): a new device works them out from the journal too (simulation/balances).
 import { PLAN_EVENT_FIELDS } from '../../store/settingsFields';
+import { isBalanceField } from '../../simulation/balances';
 import { foldPlanEvents } from './fold';
 import type { PlanEvent } from './types';
 
@@ -14,5 +16,5 @@ export function planLogGaps(
   seed: Record<string, unknown>,
 ): string[] {
   const folded = foldPlanEvents(events) as Record<string, unknown>;
-  return PLAN_EVENT_FIELDS.filter((f) => !(f in folded) && JSON.stringify(live[f]) !== JSON.stringify(seed[f]));
+  return PLAN_EVENT_FIELDS.filter((f) => !(f in folded) && !isBalanceField(f) && JSON.stringify(live[f]) !== JSON.stringify(seed[f]));
 }

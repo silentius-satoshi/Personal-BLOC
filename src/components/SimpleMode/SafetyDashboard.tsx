@@ -7,10 +7,13 @@ import {
 } from '../../simulation/safetyView';
 import { supportToday } from '../../simulation/powerLaw';
 import { strikeAvailableCredit } from '../../simulation/strikeCredit';
+import { statedCbCollateral } from '../../simulation/logUtils';
 import { useMorphoRate, MORPHO_WINDOW } from '../../hooks/useMorphoRate';
 import { PriceChart } from './PriceChart';
 import { NumberInput } from '../ui/NumberInput';
 import { ALL_IN, fmtBufferPct, fmtUSDCents, fmtLtvPct, todayLocalISO } from '../../utils/format';
+import { cbBalanceAsOfLine, cbFieldStart } from '../CoinbaseLoan/cbLoanCards';
+import { changedHere } from './balanceBoxes';
 import styles from './SafetyDashboard.module.css';
 import { useShownPrice } from '../../hooks/useShownPrice';
 
@@ -20,17 +23,8 @@ interface SafetyDashboardProps {
   moveBringsCbWithin?: boolean;
 }
 
-function daysSince(asOf: string | null): number | null {
-  if (!asOf) return null;
-  return Math.floor(Math.max(0, (Date.now() - Date.parse(asOf)) / 86_400_000));
-}
-
-function freshnessLabel(kind: 'balance' | 'liq price', asOf: string | null): { text: string; stale: boolean } {
-  const d = daysSince(asOf);
-  if (d === null) return { text: `${kind} not anchored yet`, stale: true };
-  if (d === 0)    return { text: `${kind} updated today`, stale: false };
-  return { text: `${kind} as of ${d} day${d === 1 ? '' : 's'} ago`, stale: d > 30 };
-}
+/** A balance over 30 days old is said in amber: its interest is worked out, but the rate moves and a payment may be missing. */
+const isStale = (asOf: string | null): boolean => asOf !== null && Date.now() - Date.parse(asOf) > 31 * 86_400_000;
 
 export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardProps = {}) {
   // BL72 — the card's figures ride the live price, as the Engine's do (the owner's look of 2026-12-09): the Engine's rule,
@@ -39,14 +33,12 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   const btcPrice               = useShownPrice();
   const hasCbLoan              = useStore((s) => s.hasCbLoan);
   const setHasCbLoan           = useStore((s) => s.setHasCbLoan);
-  const cbLoanBalance          = useStore((s) => s.cbLoanBalance);
   const cbAprPct               = useStore((s) => s.cbAprPct);
   const setCbAprPct            = useStore((s) => s.setCbAprPct);
   const { rate: morphoRate, loading: morphoLoading } = useMorphoRate();   // Morpho's average (MORPHO_WINDOW), cbBTC/USDC on Base — reference only
-  const cbLiquidationPrice     = useStore((s) => s.cbLiquidationPrice);
   const cbLtvTriggerPct        = useStore((s) => s.cbLtvTriggerPct);
+  const cbLoanBalance          = useStore((s) => s.cbLoanBalance);
   const cbLoanBalanceAsOf      = useStore((s) => s.cbLoanBalanceAsOf);
-  const cbLiquidationPriceAsOf = useStore((s) => s.cbLiquidationPriceAsOf);
   const emitBalanceReading     = useStore((s) => s.emitBalanceReading);   // §5b — re-anchor by emitting a journaled reading
 
   const advisorActualBlocBalance    = useStore((s) => s.advisorActualBlocBalance);
@@ -57,14 +49,15 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   const currentBtcHeld           = useStore((s) => s.getCurrentBtcHeld());   // reading-anchored Strike collateral — readout only
 
   const viewerMode = useStore((s) => s.viewerMode);   // read-only viewer → inline editors disabled (view-flip still allowed)
+  const coinsSaid = useStore((s) => s.viewerMode || statedCbCollateral(s.dayLog) !== null);   // else the cushion is worked out from a new plan's sample coins
   const [strikeView, setStrikeView] = useState<'capacity' | 'liquidation'>('capacity');
   const [editing, setEditing]       = useState(false);
-  const [draftBal, setDraftBal]     = useState(cbLoanBalance);
-  const [draftLiq, setDraftLiq]     = useState(cbLiquidationPrice);
+  const [draftBal, setDraftBal]     = useState(0);   // seeded on open, from what is owed today
 
-  // Strike inline editor — own state (CB's editing/draftBal/draftLiq are CB-specific)
+  // Strike inline editor — own state (CB's editing/draftBal are CB-specific)
   const [strikeEditing, setStrikeEditing]   = useState(false);
   const [draftStrikeBal, setDraftStrikeBal] = useState(advisorActualBlocBalance);
+  const [strikeShown, setStrikeShown]       = useState({ strikeBal: advisorActualBlocBalance });   // what the box opened with: only a change is said (D2)
   const [draftCreditLine, setDraftCreditLine] = useState(creditLine);
   const [draftLiqLtv, setDraftLiqLtv]       = useState(strikeLiquidationLtvPct);
 
@@ -73,7 +66,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
 
   // ── Safety math — single source of truth (deriveSafetyView, shared with the viewer home) ──────
   // selectSafetyViewInputs is the ONE store→inputs mapping (no drift). useShallow re-renders only when
-  // one of the 14 mapped values changes (incl. getCurrentBtcHeld() + cbCollateralBtc, and since the plan of record's
+  // one of the 12 mapped values changes (incl. getCurrentBtcHeld() + cbCollateralBtc, and since the plan of record's
   // Run 4 the plan's Coinbase limit at support) → value-identical
   // reactivity, incl. recompute-on-price-tick, without listing every field a second time here.
   // D7 (Run 4) — today's support, keyed on the day (an open screen re-reads it at midnight); the at-support reading runs on
@@ -119,22 +112,19 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   // limit — the worse reading wins, amber at most. ONE pure rule: ownerSafetyVerdict. ──
   const { state, copy: stateCopy } = ownerSafetyVerdict(view, hasCbLoan);
 
-  const balFresh = freshnessLabel('balance', cbLoanBalanceAsOf);
-  const liqFresh = freshnessLabel('liq price', cbLiquidationPriceAsOf);
-
   const saveReanchor = () => {
-    // §5b — emit a journaled reading (the seam re-anchors cbLoanBalance + cbLiquidationPrice + both asOf=today).
-    emitBalanceReading({ cbBal: draftBal, cbLiqPrice: draftLiq });
+    // §5b — emit a journaled reading: Coinbase's balance, read today. The box holds that one figure, so Save says it, changed or not (D2).
+    emitBalanceReading({ cbBal: draftBal });
     setEditing(false);
   };
 
   // Whole-CB-card tap-to-anchor (mirrors the Strike card's whole-container tap).
   const toggleEdit = () => {
     if (viewerMode) return;   // read-only viewer — no anchoring
-    if (!editing) { setDraftBal(cbLoanBalance); setDraftLiq(cbLiquidationPrice); }   // seed drafts on open
+    if (!editing) setDraftBal(cbFieldStart(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf));   // CB-FIELDS — starts from what is owed today, interest in
     setEditing((v) => !v);
   };
-  const neverAnchored = !cbLoanBalanceAsOf && !cbLiquidationPriceAsOf;
+  const asOfLine = cbBalanceAsOfLine(cbLoanBalanceAsOf);
 
   // Strike card: body tap flips the view; the edit control opens a view-aware inline editor.
   const flipStrike = () => setStrikeView((v) => (v === 'capacity' ? 'liquidation' : 'capacity'));
@@ -142,15 +132,16 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
     if (viewerMode) return;   // read-only viewer — no inline edit
     if (!strikeEditing) {
       setDraftStrikeBal(advisorActualBlocBalance);
+      setStrikeShown({ strikeBal: advisorActualBlocBalance });
       setDraftCreditLine(creditLine);
       setDraftLiqLtv(strikeLiquidationLtvPct);
     }
     setStrikeEditing((v) => !v);
   };
   const saveStrike = () => {
-    // §5b — emit a journaled reading (the seam re-anchors advisorActualBlocBalance + asOf=today); creditLine /
-    // strikeLiquidationLtvPct are not reading fields → keep their direct setters.
-    emitBalanceReading({ strikeBal: draftStrikeBal });
+    // §5b — emit a journaled reading of the balance, where it was changed here (D2: saved for its credit line alone, the box
+    // says nothing of it); creditLine / strikeLiquidationLtvPct are not reading fields → keep their direct setters.
+    emitBalanceReading(changedHere({ strikeBal: draftStrikeBal }, strikeShown));
     if (strikeView === 'capacity') setCreditLine(draftCreditLine);
     else setStrikeLiquidationLtvPct(draftLiqLtv);
     setStrikeEditing(false);
@@ -269,23 +260,12 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
             {ownerAtSupportLine(cbAtSupport, moveBringsCbWithin)}
           </p>
         )}
-        {neverAnchored && (
-          <p className={styles.anchorNudge}>Tap to anchor your Coinbase balance &amp; liquidation price for accurate cushion.</p>
+        {(asOfLine === null || !coinsSaid) && (
+          <p className={styles.anchorNudge}>{asOfLine === null ? 'Tap to anchor your Coinbase balance' : 'Set your Coinbase collateral in Settings'} for an accurate cushion.</p>
         )}
 
         {editing && (
           <div className={styles.editBox} onClick={(e) => e.stopPropagation()}>
-            {!neverAnchored && (
-              <>
-                <div className={styles.freshRow}>
-                  <span className={balFresh.stale ? styles.freshStale : styles.fresh}>{balFresh.text}</span>
-                  <span className={liqFresh.stale ? styles.freshStale : styles.fresh}>{liqFresh.text}</span>
-                </div>
-                {liqFresh.stale && (
-                  <p className={styles.staleWarn}>liq price may be low — the buffer is smaller than shown</p>
-                )}
-              </>
-            )}
             {activeLiqPrice > 0 && (
               <div className={styles.cbDistance} style={{ borderColor: cbFillColor }}>
                 <div className={styles.cbDistanceMain} style={{ color: cbFillColor }}>
@@ -308,9 +288,11 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
                 </span>
               </div>
             </div>
-            <span className={styles.editHint}>Read both from your Coinbase Loan Center, then save.</span>
+            <span className={styles.editHint}>Read it from your Coinbase Loan Center, then save.</span>
             <NumberInput label="CB loan balance" value={draftBal} onChange={setDraftBal} prefix="$" min={0} step={100} save="live" />
-            <NumberInput label="Liquidation price (Coinbase)" value={draftLiq} onChange={setDraftLiq} prefix="$" min={0} step={1000} save="live" />
+            {asOfLine !== null && (
+              <span className={isStale(cbLoanBalanceAsOf) ? styles.freshStale : styles.fresh}>{asOfLine}</span>
+            )}
             {morphoRate.borrowApy !== null ? (
               <>
                 <span className={styles.editHint}>

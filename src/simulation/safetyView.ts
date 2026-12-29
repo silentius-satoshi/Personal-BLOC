@@ -1,4 +1,4 @@
-import { cbMetrics, accruedCbBalance, accruedCbLiquidationPrice, barLevel, cbBarLevel, worseLevel, type SafetyLevel } from './cbMetrics';
+import { cbMetrics, accruedCbBalance, barLevel, cbBarLevel, worseLevel, type SafetyLevel } from './cbMetrics';
 import { computeStrikeLtv, strikeAvailableCredit, STRIKE_MAX_DRAW_LTV } from './strikeCredit';
 import { CB_LLTV } from './runCoinbaseLoan';
 import { ceilingHeadroomUsd } from './supportPolicy';
@@ -80,8 +80,6 @@ export interface SafetyViewInputs {
   cbLoanBalanceAsOf: string | null;
   cbCollateralBtc: number;
   cbLtvTriggerPct: number;
-  cbLiquidationPrice: number;
-  cbLiquidationPriceAsOf?: string | null;
   /** D7 (the plan of record's Run 4) — the plan's Coinbase limit at support, a fraction (`planCbLimitOf`). */
   cbLimitAtSupport?: number;
   /** D7 — today's support price (powerLaw's `supportToday`); a clock read, so the CALLER supplies it. Absent → no at-support
@@ -205,7 +203,7 @@ export interface SafetyView {
   cbLevel: SafetyLevel; // 'safe' when !hasCbLoan
   // CB display intermediates — additive for the owner dashboard (the viewer ignores them).
   accruedBalance: number; // accrued CB debt (0 when !hasCbLoan)
-  cbLiqPrice: number; // effective liquidation price: entered cbLiquidationPrice, else computed m.liqPrice (0 when !hasCbLoan)
+  cbLiqPrice: number; // the liquidation price, always worked out: what is owed ÷ (coins × 86%), cbMetrics' (0 when !hasCbLoan)
   cbLiqFrac: number; // effective liquidation LTV fraction (CB_LLTV when !hasCbLoan)
   /** D7 (Run 4) — Coinbase at today's support against the plan's limit; null with no loan, no debt or no support. */
   cbAtSupport: CbAtSupport | null;
@@ -224,8 +222,6 @@ export function deriveSafetyView(inputs: SafetyViewInputs): SafetyView {
     cbLoanBalanceAsOf,
     cbCollateralBtc,
     cbLtvTriggerPct,
-    cbLiquidationPrice,
-    cbLiquidationPriceAsOf = null,
     cbLimitAtSupport,
     supportToday: support,
   } = inputs;
@@ -252,14 +248,9 @@ export function deriveSafetyView(inputs: SafetyViewInputs): SafetyView {
   if (hasCbLoan) {
     accruedBalance = accruedCbBalance(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf);
     const m = cbMetrics(accruedBalance, cbCollateralBtc, btcPrice, cbLtvTriggerPct);
-    cbLiqPrice = cbLiquidationPrice > 0
-      ? accruedCbLiquidationPrice(cbLiquidationPrice, cbAprPct, cbLiquidationPriceAsOf)
-      : m.liqPrice;
+    cbLiqPrice = m.liqPrice;   // Batch 3 — worked out, never typed: no reader of the stored one is left
     cbLtv = m.ltv;
-    cbLiqFrac =
-      cbLiqPrice > 0 && cbCollateralBtc > 0
-        ? accruedBalance / (cbCollateralBtc * cbLiqPrice)
-        : CB_LLTV;
+    cbLiqFrac = CB_LLTV;
     cbLevel = cbBarLevel(cbLtv, cbLtvTriggerPct, cbLiqFrac);
   }
   const cbAtSupport = cbAtSupportOf({
@@ -290,8 +281,6 @@ export function selectSafetyViewInputs(s: StoreState): SafetyViewInputs {
     cbLoanBalanceAsOf: s.cbLoanBalanceAsOf,
     cbCollateralBtc: s.cbCollateralBtc,
     cbLtvTriggerPct: s.cbLtvTriggerPct,
-    cbLiquidationPrice: s.cbLiquidationPrice,
-    cbLiquidationPriceAsOf: s.cbLiquidationPriceAsOf,
     cbLimitAtSupport: planCbLimitOf(s),   // D7 — pure: the plan's six fields, through the clamp
   };
 }

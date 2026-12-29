@@ -44,11 +44,11 @@ There is also exactly one mapping from stored state to inputs — `selectSafetyV
 
 ## Liquidation distance, in plain dollars
 
-An LTV percentage is abstract. The dashboard translates it: for each loan it shows the liquidation *price* — the bitcoin price at which your LTV hits the lender's line — and the distance to it as a fall the market would have to make. Strike's is your debt divided by (collateral × liquidation LTV); Coinbase's comes from `cbMetrics`, or from the liquidation price you copied off Coinbase's own screen if you entered one (an entered figure beats a computed one — readings are ground truth). The sentence on screen reads the way you'd say it out loud: *bitcoin would have to fall 58% from here.* That number is the one worth knowing cold.
+An LTV percentage is abstract. The dashboard translates it: for each loan it shows the liquidation *price* — the bitcoin price at which your LTV hits the lender's line — and the distance to it as a fall the market would have to make. Strike's is your debt divided by (collateral × liquidation LTV); Coinbase's is your debt with its interest to date divided by (collateral × 86%), always worked out and never typed. (You could once copy Coinbase's own figure in. But a liquidation price moves with every dollar of interest, so a copied one was old by the next day.) The sentence on screen reads the way you'd say it out loud: *bitcoin would have to fall 58% from here.* That number is the one worth knowing cold.
 
 ## Readings drive the gauges
 
-The gauges are live, but not because a server watches your accounts — nothing does. When you log a day in the journal, the required balance reading (chapter 6) writes the safety anchors: your Strike balance, your Coinbase balance, your entered liquidation price, each stamped with the reading's date, each guarded so a stale reading never overwrites a fresher one. The live price feed then moves the LTVs in realtime between readings. Feeds inform; readings anchor. Log a paydown at breakfast and the red bar retreats before you've finished your coffee — not because the app talked to your lender, but because you told it the truth and it did the arithmetic.
+The gauges are live, but not because a server watches your accounts — nothing does. When you log a day in the journal, the required balance reading (chapter 6) sets your Strike balance and your Coinbase balance, each with the day you read it — the newest reading of each, unless you typed one later. The live price feed then moves the LTVs in realtime between readings. Feeds inform; readings anchor. Log a paydown at breakfast and the red bar retreats before you've finished your coffee — not because the app talked to your lender, but because you told it the truth and it did the arithmetic.
 
 ## The crash lens
 
@@ -70,7 +70,7 @@ The dashboard tells you where you stand. When the answer is Act, the next chapte
 
 - **Files:** `src/simulation/safetyView.ts` (`deriveSafetyView`, `selectSafetyViewInputs`, `deriveViewerOverall`, `LEVEL_COLOR`, `CREDIT_WARN_USED`, `CREDIT_ACT_USED`), `src/simulation/cbMetrics.ts` (`cbMetrics`, `accruedCbBalance`, `barLevel`, `cbBarLevel`, `worseLevel`, `CB_ACT_LTV_FACTOR`), `src/simulation/strikeCredit.ts` (`computeStrikeLtv`, `strikeAvailableCredit`), `src/simulation/runCoinbaseLoan.ts` (`CB_LLTV`), `src/components/SafetyDashboard.tsx`
 - **Numbers:** credit warn 0.75 / act 0.90 · Strike bands at liq × 0.76 / × 0.82 (0.646 / 0.697 at the default 85% liquidation LTV) · Strike terms 65 / 70 (72h cure) / 85 (at once) · CB green below trigger (default 75), red at cbLiqFrac × 0.93 (`CB_ACT_LTV_FACTOR`) · `CB_LLTV` 0.86, instant, ~4.4% penalty · crash lens price × 0.2 (crash LTV = live LTV × 5)
-- **Tests:** `src/simulation/__tests__/safetyView.test.ts` (19 cases: band edges, zero-guards, hasCbLoan gating, overall composition), `cbMetrics.test.ts` (metrics, accrual, entered-vs-computed liquidation price, `barLevel`/`worseLevel`)
+- **Tests:** `src/simulation/__tests__/safetyView.test.ts` (19 cases: band edges, zero-guards, hasCbLoan gating, overall composition), `cbMetrics.test.ts` (metrics, accrual, the worked-out liquidation price, `barLevel`/`worseLevel`), `src/components/CoinbaseLoan/__tests__/workedOut.test.tsx` (no screen reads a stored one)
 
 *Related chapters: ch06 (readings anchor the gauges), ch10 (what Act means), ch11 (the crash test), ch14 (the viewer's gauges).*
 

@@ -14,6 +14,7 @@ import { usePlanMissing, usePlanPull } from '../../hooks/usePlanLoad';
 import type { PlanPull } from '../../lib/nostr/planLoad';
 import { fetchRelayInfo, probeRelaySizes, type RelayInfo, type ProbeResult } from '../../lib/nostr/relayLimits';
 import { planLogGaps } from '../../lib/planEvents/coverage';
+import { isBalanceField } from '../../simulation/balances';
 import { getDeviceLabel } from '../../lib/nostr/deviceTag';
 import { blobIsPlaintext, migrateEncryptedToPlaintext } from '../../lib/store/storeMigration';
 import { isStoreUnlocked } from '../../lib/store/storeCrypto';
@@ -481,7 +482,7 @@ export function DevPanel() {
   const planParityDiverged = (() => {
     const folded = foldPlanEvents(planEvents) as Record<string, unknown>;
     const full = useStore.getState() as unknown as Record<string, unknown>;
-    return Object.keys(folded).filter((k) => JSON.stringify(folded[k]) !== JSON.stringify(full[k]));
+    return Object.keys(folded).filter((k) => !isBalanceField(k) && JSON.stringify(folded[k]) !== JSON.stringify(full[k]));   // a loan's balance is worked out from the journal too (Batch 3)
   })();
   // Phase 4e — coverage: plan fields held here at a non-seed value that the log never carried (a new device or an
   // escape-hatch reset would show their seed). Names only; the seed is the store's pre-hydration initial state. A viewer

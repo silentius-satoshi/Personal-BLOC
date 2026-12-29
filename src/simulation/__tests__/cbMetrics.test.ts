@@ -98,26 +98,6 @@ describe('accruedCbBalance', () => {
   });
 });
 
-describe('activeLiqPrice authority + cushion', () => {
-  // activeLiqPrice = entered when > 0, else computed cbMetrics.liqPrice (the dashboard/CoinbaseLoanMain rule)
-  const pickActive = (entered: number, computed: number) => entered > 0 ? entered : computed;
-
-  it('entered > 0 → uses entered; entered = 0 → uses computed liqPrice', () => {
-    const m = cbMetrics(BAL, COLL, PRICE, TRIG);
-    expect(pickActive(50_000, m.liqPrice)).toBe(50_000);
-    expect(pickActive(0, m.liqPrice)).toBeCloseTo(m.liqPrice, 6);
-  });
-
-  it('cushion uses activeLiqPrice → differs from the computed-only cushion when entered diverges', () => {
-    const m = cbMetrics(BAL, COLL, PRICE, TRIG);
-    const entered = 52_000;                                  // higher than the ~47.1k formula price
-    const cushionActive   = (PRICE - pickActive(entered, m.liqPrice)) / PRICE;
-    const cushionComputed = (PRICE - m.liqPrice) / PRICE;
-    expect(cushionActive).not.toBeCloseTo(cushionComputed, 3);
-    expect(cushionActive).toBeLessThan(cushionComputed);     // higher entered liq price = smaller cushion
-  });
-});
-
 describe('safety state selection (barLevel / worseLevel)', () => {
   it('barLevel classifies by ascending thresholds', () => {
     expect(barLevel(0.40, 0.75, 0.80)).toBe('safe');

@@ -1,8 +1,10 @@
 // Pure builders for the Daily Mode event sheet (P4b-1, the write path). Standalone — NO React/store/UI.
 // The sheet's local field-state (SheetState) → DayEvent[] (buildEventsFromSheet) and the Save gate
 // (readingComplete). Kept pure so the LD6 atomic flow+reading write + the LTV fraction conversion are unit-tested.
-import type { DayEvent } from '../../simulation/types';
-import { bucketEventToMonth, flowVenue, orderTs, priorStocksForMonth, type UnreconciledCbFlows } from '../../simulation/logUtils';
+import type { DayEvent, ReadingFigure } from '../../simulation/types';
+import type { PlanEvent } from '../../lib/planEvents/types';
+import { bucketEventToMonth, flowVenue, orderTs, priorStocksForMonth, readingHorizon, READING_FIGURES, statedCbCollateral, statedFigure, type UnreconciledCbFlows } from '../../simulation/logUtils';
+import { saidNow } from '../../simulation/balances';
 import { cbBorrowFee } from '../../simulation/runCoinbaseLoan';
 import { fmtUSDCents } from '../../utils/format';
 
@@ -67,15 +69,12 @@ export type CollateralTarget = 'strike' | 'cb' | 'cold';
  * reads this table instead, so the branches are three-way by construction and a forgotten target is a compile error.
  *  - needsReading:  the move is written WITH a balanceReading (LD6). Lenders have a statement; cold does not, and a
  *                   cold move changes neither lender's balance, so demanding their balances would be pure friction.
- *  - needsLiqPrice: a Coinbase move re-anchors the CB liquidation price.
  *  - ltvWarnVenue:  whose LTV a withdraw can push toward its limit (D5). Cold is pledged to nobody.
  */
-export const COLLATERAL_TARGET_RULES: Record<CollateralTarget, {
-  needsReading: boolean; needsLiqPrice: boolean; ltvWarnVenue: 'strike' | 'cb' | null;
-}> = {
-  strike: { needsReading: true,  needsLiqPrice: false, ltvWarnVenue: 'strike' },
-  cb:     { needsReading: true,  needsLiqPrice: true,  ltvWarnVenue: 'cb' },
-  cold:   { needsReading: false, needsLiqPrice: false, ltvWarnVenue: null },
+export const COLLATERAL_TARGET_RULES: Record<CollateralTarget, { needsReading: boolean; ltvWarnVenue: 'strike' | 'cb' | null }> = {
+  strike: { needsReading: true,  ltvWarnVenue: 'strike' },
+  cb:     { needsReading: true,  ltvWarnVenue: 'cb' },
+  cold:   { needsReading: false, ltvWarnVenue: null },
 };
 
 /** Sweep 2b v1.1 — whether a collateral move feeds its month's rollup, as the store decides (`isMonthlyMeaningful`,
@@ -137,7 +136,6 @@ export interface SheetState {
   cbBal: number | null;
   cbLtv: number | null;               // PERCENT
   cbCollateral: number | null;        // BTC
-  cbLiqPriceReading: number | null;   // §5b — optional CB liq price on a reading-bearing NON-collateral event; null = leave the anchor untouched (distinct from the collateral-move liq field)
   buyUsd: number | null;              // 5d (BL13) — buy-only: "Dollars spent (incl. fee)" as typed; null → the app's guess (buyUsdGuess)
 }
 
@@ -180,11 +178,12 @@ export function rebuildEditedBuy(ev: Extract<DayEvent, { kind: 'buy' }>, amount:
  * today's total on an earlier date, and once that reading was the latest-dated to state collateral, every Strike move
  * dated after it counted twice. The rest as before: id/date/ts kept (updateDayEvent bumps ts), the balances as typed
  * (LTV percent ÷100 → fraction), today's price, the Coinbase fields only on a reading that has them (the reading's own,
- * not the loan switch), its liquidation price only when positive.
+ * not the loan switch). Batch 3 (D2): what the reading only carried stays on its list, less what was changed here — a figure
+ * corrected is read from then on. A liquidation price typed into an entry before Batch 3 goes with the edit: it is worked out.
  */
 export function rebuildEditedReading(
   ev: Extract<DayEvent, { kind: 'balanceReading' }>,
-  s: Pick<SheetState, 'strikeBal' | 'strikeLtv' | 'strikeCollateral' | 'cbBal' | 'cbLtv' | 'cbCollateral' | 'cbLiqPriceReading'>,
+  s: Pick<SheetState, 'strikeBal' | 'strikeLtv' | 'strikeCollateral' | 'cbBal' | 'cbLtv' | 'cbCollateral'>,
   btcPrice: number,
 ): DayEvent {
   const { id, date, ts } = ev;
@@ -199,9 +198,35 @@ export function rebuildEditedReading(
     reading.cbBal = s.cbBal ?? 0;
     reading.cbLtv = (s.cbLtv ?? 0) / 100;
     reading.cbCollateral = s.cbCollateral ?? 0;
-    if (s.cbLiqPriceReading !== null && s.cbLiqPriceReading > 0) reading.cbLiqPrice = s.cbLiqPriceReading;   // §5b — kept or edited
   }
+  const carried = (ev.reading.carried ?? []).filter((f) => reading[f] === ev.reading[f]);
+  if (carried.length > 0) reading.carried = carried;
   return { id, date, ts, kind: 'balanceReading', reading };
+}
+
+/**
+ * Batch 3 (D4) — one save, one moment. What it writes shares its day and its time (a flow, its other half and the reading: LD6), and is never behind what the
+ * reading answers (`saidNow`): a clock that runs behind another device's, or a day that has yet to turn here, can't put a balance read now under an older one.
+ * `day` — a day picked on the calendar: it is kept, and the time alone is found.
+ */
+export function saidTogether(events: DayEvent[], dayLog: readonly DayEvent[], log: readonly PlanEvent[], now: number, day?: string): DayEvent[] {
+  const states = events.flatMap((e) => (e.kind === 'balanceReading' ? READING_FIGURES.filter((f) => statedFigure(e, f) !== undefined) : []));
+  const at = saidNow(dayLog, log, states, now, { day });
+  return events.map((e) => ({ ...e, ...at }));
+}
+
+/** Batch 3 (rule 3) — an entry of this date sets nothing yet: it is dated more than two days ahead. */
+export const waitsForItsDay = (date: string, now: number): boolean => date > readingHorizon(now);
+/** …and what the sheet says of one (AHEAD-ENTRY): of a balance, and — since moves wait too (D3) — of coins moved to or from Strike or cold storage. */
+export const aheadNote = (what: 'balance' | 'coins'): string => `This date is in the future. The ${what === 'balance' ? 'balance counts' : 'coins count'} from that day.`;
+
+/**
+ * Batch 3 (D3) — what the move being edited has already done to the total the app shows: +, − or nothing, for one dated more than two days ahead waits for its
+ * day. The sheet backs it out before it shows the total with the figure typed (and gives a withdrawal back to its cap).
+ */
+export function moveDone(ev: DayEvent | undefined, now: number): number {
+  if (ev === undefined || (ev.kind !== 'deposit' && ev.kind !== 'withdraw') || waitsForItsDay(ev.date, now)) return 0;
+  return ev.kind === 'withdraw' ? -ev.amount : ev.amount;
 }
 
 /**
@@ -209,15 +234,23 @@ export function rebuildEditedReading(
  * (orderTs). By ts alone, a reading backfilled to an earlier date, or an older one just edited or restored, prefilled
  * the sheet — and a Save left unedited re-stated its old balances, and its Coinbase collateral, under today's date.
  * A tie (same date and place) keeps the first in the list, as the ts rule's strict `>` did. The rule is logUtils', copied
- * (its ordering rules are copied on purpose, never shared).
+ * (its ordering rules are copied on purpose, never shared). Batch 3 (rule 3): nor from one that waits for its day — a Save
+ * would state its figures as today's. (D2): and what the latest only carried comes from the latest that states it, with that
+ * one's LTV — a Save would state the older figure as read today, over one read since.
  */
-export function latestReadingForPrefill(dayLog: DayEvent[]): Extract<DayEvent, { kind: 'balanceReading' }> | null {
-  let best: Extract<DayEvent, { kind: 'balanceReading' }> | null = null;
-  for (const e of dayLog) {
-    if (e.kind !== 'balanceReading') continue;
-    if (best === null || e.date > best.date || (e.date === best.date && orderTs(e) > orderTs(best))) best = e;
-  }
-  return best;
+export function latestReadingForPrefill(dayLog: DayEvent[], now: number = Date.now()): Extract<DayEvent, { kind: 'balanceReading' }> | null {
+  const latest = (states?: ReadingFigure): Extract<DayEvent, { kind: 'balanceReading' }> | null => {
+    let best: Extract<DayEvent, { kind: 'balanceReading' }> | null = null;
+    for (const e of dayLog) {
+      if (e.kind !== 'balanceReading' || waitsForItsDay(e.date, now) || (states && statedFigure(e, states) === undefined)) continue;
+      if (best === null || e.date > best.date || (e.date === best.date && orderTs(e) > orderTs(best))) best = e;
+    }
+    return best;
+  };
+  const last = latest(), from = (f: ReadingFigure) => (last?.reading.carried?.includes(f) ? latest(f)?.reading : undefined);
+  if (!last?.reading.carried) return last;
+  const strike = from('strikeBal'), cb = from('cbBal'), coins = last.reading.carried.includes('cbCollateral') ? statedCbCollateral(dayLog, now) : null;
+  return { ...last, reading: { ...last.reading, ...(strike ? { strikeBal: strike.strikeBal, strikeLtv: strike.strikeLtv } : {}), ...(cb ? { cbBal: cb.cbBal, cbLtv: cb.cbLtv } : {}), ...(coins !== null ? { cbCollateral: coins } : {}) } };
 }
 
 /**
@@ -274,6 +307,19 @@ export function autoStrikeCollateral(
 }
 
 /**
+ * Batch 3 — Coinbase's coins after a move there: what the journal says it holds (`held`, `statedCbCollateral`) with the move in it, in whole sats. The
+ * liquidation price is worked out from them, so a withdrawal saved with the coins as they were would leave it, and the cushion, where they stood; until
+ * this piece the sheet asked for the new price. Any other entry, and a journal that says none, keep what the field shows (`shown`).
+ */
+export function autoCbCollateral(
+  shown: number | null, held: number | null,
+  s: { type: SheetType; collateralDir: 'deposit' | 'withdraw'; effectiveTarget: CollateralTarget; amount: number | null },
+): number | null {
+  if (held === null || s.type !== 'collateral' || s.effectiveTarget !== 'cb') return shown;
+  return Math.max(0, Math.round((held + (s.collateralDir === 'withdraw' ? -1 : 1) * (s.amount ?? 0)) * 1e8) / 1e8);
+}
+
+/**
  * SheetState → the DayEvent[] to write (LD6: a flow writes the flow AND a balanceReading atomically).
  *  - setBalance  → [balanceReading]
  *  - draw/paydown → [{kind}, balanceReading]            (amount = USD) — Strike
@@ -299,7 +345,7 @@ export function buildEventsFromSheet(
   const strikeCollateral = s.strikeCollateral ?? currentStrikeCollateral;   // null → not stated (a past-dated add)
   const reading: {
     strikeBal: number; strikeLtv: number; strikeCollateral?: number;
-    cbBal?: number; cbLtv?: number; cbCollateral?: number; cbLiqPrice?: number; price?: number;
+    cbBal?: number; cbLtv?: number; cbCollateral?: number; price?: number;
   } = {
     strikeBal: s.strikeBal ?? 0,
     strikeLtv: (s.strikeLtv ?? 0) / 100,   // percent → fraction
@@ -311,10 +357,6 @@ export function buildEventsFromSheet(
     reading.cbBal = s.cbBal ?? 0;
     reading.cbLtv = (s.cbLtv ?? 0) / 100;  // percent → fraction
     reading.cbCollateral = s.cbCollateral ?? 0;
-    // §5b — an OPTIONAL liq price re-anchors cbLiquidationPrice (only on reading-bearing non-collateral
-    // events; collateral moves keep their own liq field). Blank/0 (untouched) → omitted → the seam leaves the
-    // anchor + its asOf stale (honest freshness). Only a positive value re-anchors.
-    if (s.type !== 'collateral' && s.cbLiqPriceReading !== null && s.cbLiqPriceReading > 0) reading.cbLiqPrice = s.cbLiqPriceReading;
   }
 
   const readingEvent: DayEvent = { id: idFn(), date: today, ts, kind: 'balanceReading', reading };

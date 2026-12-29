@@ -72,23 +72,20 @@ describe('buildPlanBackup — plan-only scope', () => {
       word('coldStorageBtc', 150, 0.5), word('coldStorageBtcAsOf', 150, 150),
       word('income', 400, 4000),
     ] } as never);
-    const { figureTimes, ...rest } = buildPlanBackup(useStore.getState()).plan;
+    const { figureTimes, words, ...rest } = buildPlanBackup(useStore.getState()).plan;
     expect(figureTimes, 'WHEN EACH BALANCE WAS SAID; the contact to the end of its second, which the copy\'s own stamp rounds down').toEqual({
       said: { advisorActualBlocBalance: 300, cbLoanBalance: 250, coldStorageBtc: 150 }, heard: 1_700_000_001_000,
     });
     expect(Object.keys(rest).sort(), 'WHEN EACH BALANCE WAS SAID the rest of the plan as before').toEqual(['records', 'settings']);
+    // Batch 3 — the words themselves go too: a restore here reads those, and the times are for an app from before it.
+    expect(new Set(words?.map((e) => e.field)), 'WHEN EACH BALANCE WAS SAID the words: the dated figures\' alone').toEqual(new Set(
+      ['advisorActualBlocBalance', 'advisorActualBlocBalanceAsOf', 'cbLoanBalance', 'cbLoanBalanceAsOf', 'coldStorageBtc', 'coldStorageBtcAsOf']));
     // An addition, not a new format: the same version, and the validator takes the file with it and without it.
     const file = JSON.parse(JSON.stringify(buildPlanBackup(useStore.getState())));
-    const before = structuredClone(file); delete before.plan.figureTimes;
+    const before = structuredClone(file); delete before.plan.figureTimes; delete before.plan.words;
     expect([file.schemaVersion, validatePlanBackup(file).ok, validatePlanBackup(before).ok], 'WHEN EACH BALANCE WAS SAID both are read').toEqual([1, true, true]);
     useStore.setState({ planEvents: [], lastPlanEventsSyncAt: null } as never);
-    expect(buildPlanBackup(useStore.getState()).plan.figureTimes, 'WHEN EACH BALANCE WAS SAID an empty log, and never in contact').toEqual({ said: {}, heard: 0 });
-    // …but one that was itself restored, and not in touch since, hands on what its backup's device had heard (v1.10).
-    useStore.setState({ restoreFollows: { pubkey: null, at: 900, heard: 700, left: {} } } as never);
-    expect(buildPlanBackup(useStore.getState()).plan.figureTimes?.heard, 'WHEN EACH BALANCE WAS SAID itself restored').toBe(700);
-    useStore.setState({ lastPlanEventsSyncAt: 1_700_000_000 } as never);
-    expect(buildPlanBackup(useStore.getState()).plan.figureTimes?.heard, 'WHEN EACH BALANCE WAS SAID in touch since').toBe(1_700_000_001_000);
-    useStore.setState({ restoreFollows: null } as never);
+    expect(buildPlanBackup(useStore.getState()).plan, 'WHEN EACH BALANCE WAS SAID an empty log, and never in contact').toMatchObject({ figureTimes: { said: {}, heard: 0 }, words: [] });
   });
 
   it('excludes device-local/session fields (naturally absent — not in buildSettingsPayload/the records set)', () => {

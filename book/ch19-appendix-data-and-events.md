@@ -24,8 +24,9 @@ type DayEvent =
       strikeCollateral?: number;              // reading-anchored Strike collateral ₿
       cbBal?: number; cbLtv?: number;         // required at runtime iff hasCbLoan
       cbCollateral?: number;                  //   " — feeds the derived cbCollateralBtc clock
-      cbLiqPrice?: number;                    // anchor input only; never a monthly stock
+      cbLiqPrice?: number;                    // in old entries only: nothing reads it (it is worked out)
       price?: number;                         // optional spot at reading time
+      carried?: string[];                     // what this reading only copied: it sets nothing
     } };
 // every variant also carries { id: string; date: string; ts: number; at?: number }
 ```

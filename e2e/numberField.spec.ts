@@ -8,9 +8,11 @@ import { headerBack, STORE_VERSION } from './helpers';
  * its collateral, it logged a collateral reading in the journal; it re-dated the cold total; and on a price field it
  * switched the live price to manual (frozen) — and typing saved every partial figure on the way, a journal reading per
  * keystroke on the collateral. Now a figure read off Strike or Coinbase saves on its Save (or Enter), a plan setting on
- * leaving. Hermetic: round synthetic figures — $50,000 and $70,000 entered 2026-08-13 at 6.27% on 1 ₿, a manual
- * $100,000, 0.5 ₿ cold entered 2026-10-05 plus one 0.1 ₿ move — live prices aborted (PRICE stubs them at $100,000), the
- * price history stubbed, a fixed day 60 days after the entry. Every assertion has a tag.
+ * leaving. Batch 3 took the liquidation price's field away: it is worked out — $50,000 with 60 days' interest ÷ (1 ₿ × 86%) =
+ * $58,7xx — and the $70,000 typed before, still in the seed, is shown nowhere. Hermetic: round synthetic figures — $50,000
+ * entered 2026-08-13 at 6.27% on 1 ₿, a manual $100,000, 0.5 ₿ cold entered 2026-10-05 plus one 0.1 ₿ move — live prices
+ * aborted (PRICE stubs them at $100,000), the price history stubbed, a fixed day 60 days after the entry. Every assertion
+ * has a tag.
  */
 const HISTORY = JSON.stringify({ values: [{ x: 1230940800, y: 0.1 }, { x: 1600000000, y: 10000 }, { x: 1780000000, y: 90000 }] });
 const ENTERED = Date.UTC(2026, 9, 5, 12);
@@ -86,24 +88,26 @@ async function backToDashboard(page: Page): Promise<void> {
 }
 
 test.describe('number fields — BL34–BL35', () => {
-  test('COINBASE — a click into the balance, the collateral and the liquidation price and out saves nothing: the Dashboard keeps their interest', async ({ page }) => {
+  test('COINBASE — a click into the balance and the collateral and out saves nothing: the Dashboard keeps the interest; a liquidation price typed before is shown nowhere, and has no field', async ({ page }) => {
     await start(page);
     const line = cbLine(page);
-    // PREMISE — 60 days of interest at 6.27% on both figures (the stray click took them back to $50,000 and $70,000)
+    // PREMISE — 60 days of interest at 6.27% (the stray click took it back to $50,000), and the price worked out from it
     await expect(line, 'PREMISE the balance, accrued').toContainText(/\$50,5\d\d balance/, { timeout: 15_000 });
-    await expect(line, 'PREMISE the liquidation price, accrued').toContainText(/Liq at ~\$70,7\d\d/);
+    await expect(line, 'PREMISE the liquidation price, worked out from it').toContainText(/Liq at ~\$58,7\d\d/);
+    await expect(page.getByText(/\$70,\d\d\d/), 'COINBASE the price typed before, on the Dashboard').toHaveCount(0);
     const before = (await line.textContent()) ?? '';
     const log = await planLog(page);
     const logged = await journal(page);
     expect(logged, 'PREMISE the journal holds the seeded move').toEqual(['c1:deposit']);
 
     await openCoinbaseLoan(page);
-    await expect(fieldOf(page, 'Loan balance'), 'COINBASE the balance as entered').toHaveValue('50000');
-    await expect(fieldOf(page, 'Liquidation price'), 'COINBASE the liquidation price as entered').toHaveValue('70000');
+    const owed = /^505\d\d(\.\d\d?)?$/;   // what is owed today: the figure typed, with its interest (Batch 3)
+    await expect(fieldOf(page, 'Loan balance'), 'COINBASE the balance, what is owed today').toHaveValue(owed);
+    await expect(fieldOf(page, 'Liquidation price'), 'COINBASE no field for the price').toHaveCount(0);
+    await expect(page.getByText(/70,\d\d\d|^70000$/), 'COINBASE nor the figure typed before').toHaveCount(0);
     await clickInAndOut(page, 'Loan balance');
     await clickInAndOut(page, 'BTC collateral');
-    await clickInAndOut(page, 'Liquidation price');
-    await expect(fieldOf(page, 'Loan balance'), 'COINBASE the field shows its figure').toHaveValue('50000');
+    await expect(fieldOf(page, 'Loan balance'), 'COINBASE the field shows its figure').toHaveValue(owed);
     await expect(anySave(page), 'COINBASE nothing held for Save').toHaveCount(0);
     expect(await planLog(page), 'COINBASE nothing saved').toEqual(log);
     expect(await journal(page), 'COINBASE nothing logged').toEqual(logged);
@@ -237,18 +241,19 @@ test.describe('number fields — BL34–BL35', () => {
     await expect(page.getByText('Something crashed'), 'no crash').toHaveCount(0);
   });
 
-  test('DATED — the unchanged liquidation price, re-entered and saved by Enter, is dated today: the Dashboard drops the interest since', async ({ page }) => {
+  test('DATED — the unchanged balance, re-entered and saved by Enter, is dated today: the Dashboard drops the interest since, and the liquidation price follows', async ({ page }) => {
     await start(page);
     const line = cbLine(page);
-    await expect(line, 'PREMISE accrued').toContainText(/Liq at ~\$70,7\d\d/, { timeout: 15_000 });
+    await expect(line, 'PREMISE accrued').toContainText(/Liq at ~\$58,7\d\d/, { timeout: 15_000 });
     await openCoinbaseLoan(page);
-    const liq = fieldOf(page, 'Liquidation price');
-    await typeInto(liq, '70000');
-    await expect(saveOf(page, 'Liquidation price'), 'DATED offered though unchanged').toBeVisible();
-    await liq.press('Enter');
-    await expect(saveOf(page, 'Liquidation price'), 'DATED saved by Enter').toHaveCount(0);
+    const balance = fieldOf(page, 'Loan balance');
+    await typeInto(balance, '50000');
+    await expect(saveOf(page, 'Loan balance'), 'DATED offered though unchanged').toBeVisible();
+    await balance.press('Enter');
+    await expect(saveOf(page, 'Loan balance'), 'DATED saved by Enter').toHaveCount(0);
     await backToDashboard(page);
-    await expect(line, 'DATED the confirmed figure, dated today').toContainText(/Liq at ~\$70,0\d\d/);
+    await expect(line, 'DATED the confirmed figure, dated today').toContainText(/\$50,0\d\d balance/);
+    await expect(line, 'DATED and the price worked out from it').toContainText(/Liq at ~\$58,1\d\d/);
     await expect(page.getByText('Something crashed'), 'no crash').toHaveCount(0);
   });
 });

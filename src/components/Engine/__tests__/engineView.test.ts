@@ -20,7 +20,7 @@ import {
 const INPUTS: SafetyViewInputs = {
   advisorActualBlocBalance: 10_000, creditLine: 25_000, currentBtcHeld: 0.5, btcPrice: 100_000,
   strikeLiquidationLtvPct: 85, hasCbLoan: true, cbLoanBalance: 50_000, cbAprPct: 10, cbLoanBalanceAsOf: null,
-  cbCollateralBtc: 1, cbLtvTriggerPct: 75, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
+  cbCollateralBtc: 1, cbLtvTriggerPct: 75,
   cbLimitAtSupport: 0.45, supportToday: 60_000,
 };
 const NOW = Date.UTC(2026, 10, 23);

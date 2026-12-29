@@ -90,16 +90,16 @@ const SITES: Record<string, string[]> = {
   'src/components/Advisor/AdvisorSidebar.tsx': ['button', 'button'],
   'src/components/Almanac/FireFace.tsx': Array(11).fill('leave'),   // batch 1 build 4 — the FIRE face's own inputs and the shared inflation
   'src/components/Almanac/ScenarioFace.tsx': ['live'],
-  'src/components/CoinbaseLoan/CoinbaseLoanSidebar.tsx': ['leave', 'button', 'button', 'button', 'leave'],
-  'src/components/Daily/EventSheet.tsx': Array(10).fill('live'),
+  'src/components/CoinbaseLoan/CoinbaseLoanSidebar.tsx': ['leave', 'button', 'button', 'leave'],
+  'src/components/Daily/EventSheet.tsx': Array(8).fill('live'),
   'src/components/Inputs/InputsPanel.tsx': ['leave', 'leave', 'leave', 'leave', 'live'],
   'src/components/Mining/MiningInputsPanel.tsx': ['live'],
   'src/components/Settings/SettingsMain.tsx': ['leave', 'leave', 'leave', 'button', 'live', 'leave', 'leave', 'leave',
-    'button', 'button', 'button', 'button', 'leave', 'leave', 'leave', 'button'],
-  'src/components/SimpleMode/SafetyDashboard.tsx': Array(5).fill('live'),
+    'button', 'button', 'button', 'button', 'leave', 'leave', 'leave'],
+  'src/components/SimpleMode/SafetyDashboard.tsx': Array(4).fill('live'),
 };
-/** The writers a Save button guards: the four dated setters, Coinbase's collateral reading, Strike's collateral reading. */
-const DATED = /\b(setCbLoanBalance|setCbLiquidationPrice|setAdvisorActualBlocBalance|setColdStorageBtc|setCbCollateralBtc|emitBalanceReading)\b/;
+/** The writers a Save button guards: the three dated setters, Coinbase's collateral reading, Strike's collateral reading. */
+const DATED = /\b(setCbLoanBalance|setAdvisorActualBlocBalance|setColdStorageBtc|setCbCollateralBtc|emitBalanceReading)\b/;
 /** Plan settings — the synced plan's setters and the manual BTC price (`setBtcPrice`): saved on leaving, never live. */
 const PLAN = /\b(setIncome|setExpenses|setCreditLine|setBlocApr|setBlocStatementMinimum|setBlocMinPaymentDueDay|setCbAprPct|setCbLtvTriggerPct|setCbLtvTargetPct|setBtcPrice)\b/;
 
@@ -123,14 +123,14 @@ function filesWithNumberInput(dir = 'src'): string[] {
 }
 
 describe('⭐ SITES — every number field says how it saves, and the right way', () => {
-  it('⭐ SITES — the 56 fields, by file and in order: 11 with a Save button, 26 saved on leaving, 19 live', () => {
+  it('⭐ SITES — the 51 fields, by file and in order: 9 with a Save button, 26 saved on leaving, 16 live', () => {
     expect(filesWithNumberInput().sort(), 'SITES every file that renders one').toEqual(Object.keys(SITES).sort());
     const all = Object.entries(SITES).flatMap(([f, modes]) => {
       expect(sites(f).map((x) => x.mode), `SITES ${f}`).toEqual(modes);
       return modes;
     });
-    expect(all.length).toBe(56);
-    expect(['button', 'leave', 'live'].map((m) => all.filter((x) => x === m).length)).toEqual([11, 26, 19]);
+    expect(all.length).toBe(51);
+    expect(['button', 'leave', 'live'].map((m) => all.filter((x) => x === m).length)).toEqual([9, 26, 16]);
   });
 
   it("⭐ SITES — Strike's two collateral fields: the reading carries the figure saved, from the live collateral", () => {

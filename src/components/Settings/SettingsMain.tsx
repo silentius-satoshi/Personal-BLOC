@@ -45,7 +45,8 @@ import { useMorphoRate, MORPHO_WINDOW } from '../../hooks/useMorphoRate';
 import { useRelayStatus } from '../../hooks/useRelayStatus';
 import { Toggle } from '../ui/Toggle';
 import { NumberInput } from '../ui/NumberInput';
-import { CB_LLTV, CB_PLATFORM_FEE_PCT, cbNetApr } from '../../simulation/runCoinbaseLoan';
+import { CB_PLATFORM_FEE_PCT, cbNetApr } from '../../simulation/runCoinbaseLoan';
+import { accruedCbBalance } from '../../simulation/cbMetrics';
 import { disconnectNostr, reconnectNostr, signOutLocal, signOut, signOutConfirmMessage, identityForgetConfirmMessage } from '../../lib/nostr/disconnect';
 import { biometricLabel } from '../../lib/biometricLabel';
 import { DEFAULT_RELAYS, addRelay } from '../../lib/nostr/relays';
@@ -57,6 +58,7 @@ import styles from './SettingsMain.module.css';
 import YourPlanSection from './YourPlanSection';
 import { VenueColorsGroup } from './VenueColorsGroup';
 import { COLD_GROUP_LEAD, COLD_FIELD_LABEL, COLD_HOW, coldAsOfLine } from './coldStorageView';
+import { cbBalanceAsOfLine, cbFieldStart, cbLiqPriceLine } from '../CoinbaseLoan/cbLoanCards';
 import { useSimpleHere } from '../Layout/useSimpleHere';
 
 // Stable empty-array identity so useRelayStatus opens NO probe sockets unless the Network subpage is actually visible
@@ -402,10 +404,14 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
   const cbLoanBalance         = useStore((s) => s.cbLoanBalance);         const setCbLoanBalance         = useStore((s) => s.setCbLoanBalance);
   const cbCollateralBtc       = useStore((s) => s.cbCollateralBtc);       const setCbCollateralBtc       = useStore((s) => s.setCbCollateralBtc);
   const cbAprPct              = useStore((s) => s.cbAprPct);              const setCbAprPct              = useStore((s) => s.setCbAprPct);
-  const cbLiquidationPrice    = useStore((s) => s.cbLiquidationPrice);    const setCbLiquidationPrice    = useStore((s) => s.setCbLiquidationPrice);
+  const cbLoanBalanceAsOf     = useStore((s) => s.cbLoanBalanceAsOf);
   const cbLtvTriggerPct       = useStore((s) => s.cbLtvTriggerPct);       const setCbLtvTriggerPct       = useStore((s) => s.setCbLtvTriggerPct);
   const cbLtvTargetPct        = useStore((s) => s.cbLtvTargetPct);        const setCbLtvTargetPct        = useStore((s) => s.setCbLtvTargetPct);
   const cbLtvAction           = useStore((s) => s.cbLtvAction);           const setCbLtvAction           = useStore((s) => s.setCbLtvAction);
+  // CB-FIELDS — the balance field starts from what is owed today, interest in; the price is worked out from it (Batch 3).
+  const cbOwedToday = accruedCbBalance(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf);
+  const cbAsOfLine  = cbBalanceAsOfLine(cbLoanBalanceAsOf);
+  const cbLiqLine   = cbLiqPriceLine(cbOwedToday, cbCollateralBtc);
 
   const visibleCount = ALL_TABS.filter((t) => !hiddenTabs.includes(t.key)).length;
 
@@ -935,10 +941,14 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
             <>
               {/* Run 4 (D3) — no payment strategy: the plan of record repays Coinbase (the support policy), and the
                   crash-day thresholds below — the Emergency Console's — apply to every Coinbase loan. */}
-              <NumberInput label="Loan balance"   value={cbLoanBalance}   onChange={setCbLoanBalance}   prefix="$" min={0} step={1000} save="button" />
+              <div className={styles.setupFieldGroup}>
+                <NumberInput label="Loan balance"   value={cbFieldStart(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf)} onChange={setCbLoanBalance} prefix="$" min={0} step={1000} save="button" />
+                {cbAsOfLine && <span className={styles.fieldHint}>{cbAsOfLine}</span>}
+              </div>
               <div className={styles.setupFieldGroup}>
                 <NumberInput label="BTC collateral" value={cbCollateralBtc} onChange={setCbCollateralBtc} prefix="₿" min={0} step={0.001} save="button" />
                 <span className={styles.fieldHint}>BTC pledged to your Coinbase/Morpho loan.</span>
+                {cbLiqLine && <span className={styles.fieldHint}>{cbLiqLine}</span>}
               </div>
               <div className={styles.setupFieldGroup}>
                 <NumberInput label="APR"             value={cbAprPct}           onChange={setCbAprPct}           min={0} step={0.01} save="leave" />
@@ -994,20 +1004,6 @@ export function SettingsMain({ hideHeader = false, registerBack }: SettingsMainP
                   Thresholds must satisfy target &lt; trigger &lt; 86% (Morpho liquidation).
                 </span>
               )}
-              <div className={styles.setupFieldGroup}>
-                <NumberInput label="Liquidation price" value={cbLiquidationPrice} onChange={setCbLiquidationPrice} prefix="$" min={0} step={100} save="button" />
-                <span className={styles.fieldHint}>Enter the exact figure Coinbase shows in your Loan Center.</span>
-                {(() => {
-                  const implied = cbCollateralBtc > 0 ? cbLoanBalance / (cbCollateralBtc * CB_LLTV) : 0;
-                  const deviation = cbLiquidationPrice > 0 && implied > 0
-                    ? Math.abs(cbLiquidationPrice - implied) / implied : 0;
-                  return implied > 0 ? (
-                    <span className={styles.fieldHint} style={{ color: deviation > 0.02 ? 'var(--amber)' : undefined }}>
-                      Implied from balance ÷ (collateral × 86%): {fmtUSD(implied)}
-                    </span>
-                  ) : null;
-                })()}
-              </div>
             </>
           )}
         </div>

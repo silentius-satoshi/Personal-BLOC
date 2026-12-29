@@ -31,9 +31,11 @@ describe('deriveColdStorage', () => {
     expect(deriveColdStorage([sameLate], 1, ANCHOR_MS)).toBeCloseTo(1.08, 12);   // a date-only `>` would LOSE this
   });
 
-  it('with no anchor, every cold move counts on top of the scalar', () => {
+  // Batch 3 (D3) — it read 1.3 whatever the day was: a deposit dated years ahead was in cold storage already. It waits for its day now.
+  it('with no anchor, every cold move whose day has come counts on top of the scalar', () => {
     const log = [mv('deposit', 0.1, 'cold', '2020-01-01'), mv('deposit', 0.2, 'cold', '2030-01-01')];
-    expect(deriveColdStorage(log, 1, null)).toBeCloseTo(1.3, 12);
+    expect(deriveColdStorage(log, 1, null, new Date(2030, 0, 1, 12).getTime())).toBeCloseTo(1.3, 12);
+    expect(deriveColdStorage(log, 1, null, ANCHOR_MS)).toBeCloseTo(1.1, 12);
   });
 
   it('deposits add, withdraws subtract — amount is a magnitude, the sign comes from the kind', () => {

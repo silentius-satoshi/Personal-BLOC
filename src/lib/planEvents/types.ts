@@ -25,6 +25,10 @@ export interface PlanEvent {
   kind:   'set';        // v1 taxonomy is 'set' only
   field:  PlanField;
   value:  unknown;      // JSON value incl. arrays (nostrRelays, viewers)
+  // Batch 3 — on the three dated figures alone (the two loans' balances, cold storage, and their dates); absent on every other field.
+  by?:    'hand' | 'reading' | 'none';   // a balance: typed, or a note of what the journal gave; any of the three: a restore's Undo ('none'). Absent on a balance: a word from before (simulation/balances.ts)
+  file?:  true;         // a restored backup's word: its Undo can take it back, so the tidy-up keeps what was typed before it (balances.ts)
+  of?:    string[];     // the words it is about, each by its time and its mark, the tail of an id: on an Undo's mark, those it takes back, and those the plan's marks before it did; on a note, the backup's word it repeats, with which it goes (fold.ts's takenBack)
 }
 
 // The slice of store state the plan-events channel owns (the 43 PLAN_EVENT_FIELDS). Type-only.

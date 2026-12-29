@@ -482,7 +482,7 @@ export function pullJournal(
       useStore.getState().setRecordsDirty(true);   // the relays lack something this device holds → publish needed
       void publishRecordsNowImmediate();           // repair NOW, queued behind this pull (a success clears recordsDirty; the next pull finds nothing behind, so no loop)
     }
-    useStore.getState().setLastRecordsSyncAt(Math.max(found.v1?.created_at ?? 0, found.manifest?.created_at ?? 0));   // observability ONLY
+    useStore.getState().setLastRecordsSyncAt(Math.max(found.v1?.created_at ?? 0, found.manifest?.created_at ?? 0));   // when, for Settings and DevPanel; and the balances are looked at once more, for what was dated ahead (Batch 3)
     return { ok: true };
   });
 }

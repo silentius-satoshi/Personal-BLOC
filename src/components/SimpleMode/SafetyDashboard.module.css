@@ -310,13 +310,6 @@
 .cbDetailVal { font-family: var(--mono); color: var(--text-primary); }
 
 /* ── Freshness ────────────────────────────────────────────────── */
-.freshRow {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .fresh {
   font-size: 10px;
   color: var(--text-faint);
@@ -326,12 +319,6 @@
   font-size: 10px;
   color: var(--amber);
   font-weight: 600;
-}
-
-.staleWarn {
-  margin: 0;
-  font-size: 10px;
-  color: var(--amber);
 }
 
 /* ── Inline re-anchor edit ────────────────────────────────────── */

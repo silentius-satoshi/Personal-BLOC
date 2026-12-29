@@ -32,7 +32,6 @@ const BASE: SafetyViewInputs = {
   cbLoanBalanceAsOf: null,
   cbCollateralBtc: 1,
   cbLtvTriggerPct: 75,
-  cbLiquidationPrice: 0,             // 0 → computed liq price
 };
 
 const OVERLAY_KEYS: (keyof ScenarioOverlay)[] = [

@@ -1,4 +1,5 @@
 // advisorJournalSlice (Phase 1c) — advisor scalars + skip flags + monthlyLog actions. getState()→get() only.
+import { saidNow } from '../../simulation/balances';
 import type { StoreState, StoreSet, StoreGet } from '../types';
 import { upsertEntry, deriveStrikeCollateral, deriveColdStorage, bucketEventToMonth, rollupMonth, priorStocksForMonth, strikeCollateralDelta, sameRollupFields, legacyBucketEventToMonth } from '../../simulation/logUtils';
 import { todayLocalISO } from '../../utils/format';
@@ -12,7 +13,7 @@ type AdvisorJournalSlice = Pick<StoreState,
   | 'monthBucketReconcileDone' | 'advisorStartDate' | 'advisorActualBlocBalance' | 'advisorActualBlocBalanceAsOf'
   | 'advisorMonthStartBalance' | 'advisorActualBtcHeld' | 'getCurrentBtcHeld' | 'getCurrentColdBtc' | 'ndpLastPaidDate' | 'advisorSkipBlocDraw'
   | 'advisorSkipCbPayment' | 'advisorSkipBtcBuying' | 'monthlyLog' | 'showMiningInLog' | 'setAdvisorStartDate'
-  | 'setAdvisorActualBlocBalance' | 'setAdvisorActualBlocBalanceAsOf' | 'setAdvisorMonthStartBalance'
+  | 'setAdvisorActualBlocBalance' | 'setAdvisorMonthStartBalance'
   | 'setAdvisorActualBtcHeld' | 'setNdpLastPaidDate' | 'setAdvisorSkipBlocDraw' | 'setAdvisorSkipCbPayment'
   | 'setAdvisorSkipBtcBuying' | 'setMonthlyLog' | 'upsertLogEntry' | 'deleteLogEntry' | 'setShowMiningInLog'
   | 'confirmMonth' | 'unconfirmMonth' | 'reconcileMonthBuckets'
@@ -43,10 +44,12 @@ export const createAdvisorJournalSlice = (set: StoreSet, get: StoreGet): Advisor
   monthlyLog:      [],
   showMiningInLog: false,
   setAdvisorStartDate:         (v) => get().emitPlanSets([['advisorStartDate', v]]),   // 4c: emit a plan event (was syncSettingsToNostr)
-  // §5b — a manual/knob write stamps asOf=today (freshness), so a stale reading can't clobber it. THE ONLY true
-  // paired-AsOf setter: both fields ride one emitPlanSets → one shared ts (they can never tear).
-  setAdvisorActualBlocBalance: (v) => get().emitPlanSets([['advisorActualBlocBalance', v], ['advisorActualBlocBalanceAsOf', todayLocalISO()]]),
-  setAdvisorActualBlocBalanceAsOf: (v) => get().emitPlanSets([['advisorActualBlocBalanceAsOf', v]]),
+  // A typed balance and its date ride one emitPlanSets → one shared ts (they can never tear). Batch 3 — typed now: never
+  // behind a reading of it, in day or in time (saidNow).
+  setAdvisorActualBlocBalance: (v) => {
+    const { date, ts } = saidNow(get().dayLog, get().planEvents, ['strikeBal'], Date.now(), { typed: true });
+    get().emitPlanSets([['advisorActualBlocBalance', v], ['advisorActualBlocBalanceAsOf', date]], { past: ts });
+  },
   setAdvisorMonthStartBalance: (v) => get().emitPlanSets([['advisorMonthStartBalance', v]]),
   setAdvisorActualBtcHeld:     (v) => get().emitPlanSets([['advisorActualBtcHeld', v]]),
   setNdpLastPaidDate:          (v) => get().emitPlanSets([['ndpLastPaidDate', v]]),

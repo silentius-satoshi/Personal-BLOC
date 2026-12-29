@@ -161,9 +161,13 @@ Safe/Watch/Act state line. **Single source** consumed by the Simple Mode `Safety
 Loan tab (`CoinbaseLoanMain` `currentLtv`/`autoLiqPrice`, `CoinbaseLoanSidebar` implied liq) — their
 old inline formulas were removed so the figures can't disagree. `LiquidationModeler` keeps its own
 `computeLiquidationAnalysis` (distinct post-repayment *scenario* math, not the current-LTV
-duplication) but now receives `activeLiqPrice` (entered `cbLiquidationPrice` when > 0, else the
-computed `cbMetrics.liqPrice`) as its `liquidationPrice` prop. Imports `CB_LLTV` from `runCoinbaseLoan`
+duplication) and takes `cbMetrics.liqPrice` as its `liquidationPrice` prop, on the same debt — what is owed today, interest in
+(Batch 3; until then a typed `cbLiquidationPrice` stood in for it). Imports `CB_LLTV` from `runCoinbaseLoan`
 (no circular dep — runCoinbaseLoan never imports back).
+
+**Batch 3: the liquidation price is worked out, never typed** — the debt with its interest ÷ (coins × 86%) — on every screen. The
+stored `cbLiquidationPrice` is read by none (`workedOut.test.tsx`'s wall), `accruedCbLiquidationPrice` is gone, and
+`deriveSafetyView`'s `cbLiqFrac` is `CB_LLTV`, always.
 
 ---
 
@@ -527,6 +531,7 @@ anchor. The `DayEvent` deposit/withdraw `target` widened to `'strike' | 'cb' | '
     `ev.date > anchorDate || (ev.date === anchorDate && orderTs(ev) > anchorMs)`.
   - A date-only rule silently loses the commonest flow: re-type the total, then log today's move.
   - `null` (legacy) → every cold move counts.
+  - Batch 3 (D3): a cold move dated more than two days ahead (`readingHorizon`) counts from its day, as a Strike one does.
   - Hotfix 1 closed the residual it shared with strike: an edit or an Undo moves ts, and a same-day move that
     predated the anchor then counted on top of it. `orderTs` (`at ?? ts`) keeps the move where it was logged.
 - **Paired setter:** `setColdStorageBtc(v)` is ONE `emitPlanSets([[coldStorageBtc, v], [coldStorageBtcAsOf, Date.now()]])`
@@ -544,7 +549,7 @@ anchor. The `DayEvent` deposit/withdraw `target` widened to `'strike' | 'cb' | '
   - The target toggle always renders Strike | Coinbase (iff a loan) | Cold.
   - ⚠ Only `'cb'` collapses to Strike without a loan — in `EventSheet` AND in `buildEventsFromSheet`. A second copy
     of the collapse in the latter used to turn a no-loan cold deposit into a STRIKE deposit.
-  - The per-target `COLLATERAL_TARGET_RULES` (`needsReading` / `needsLiqPrice` / `ltvWarnVenue`) drive every
+  - The per-target `COLLATERAL_TARGET_RULES` (`needsReading` / `ltvWarnVenue`) drive every
     branch, so none can silently fall into the Strike arm again. The withdraw cap is `collateralAvailableFor(target, …)`.
   - A cold move is written ALONE — no `balanceReading`, no required balances.
 - 🔴 **A transfer is TWO entries.** A lone cold deposit double-counts total holdings (OwnershipBar and

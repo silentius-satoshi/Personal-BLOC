@@ -2,9 +2,12 @@
 // device: its rules R1–R5, the counts the Restore screen shows, and a seeded sweep that holds the rules over devices and
 // backups nobody wrote by hand. Each ⭐ names the rule it pins; the spec's Appendix P lists the planted bug that turns it
 // red. ⚠ SYNTHETIC figures throughout (the repo is public).
-import { describe, it, expect, vi } from 'vitest';
-import { planRestore, sameSetting, latestReading, unreadableEntry, saidAt, type RestoreDevice, type RestorePlan } from '../restorePlan';
-import { deriveReadingAnchors } from '../../../simulation/logUtils';
+import { describe, it, expect } from 'vitest';
+import { planRestore, sameSetting, unreadableEntry, saidAt, undoPutsBack, type RestoreCounts, type RestoreDevice, type RestorePlan } from '../restorePlan';
+import { orderTs } from '../../../simulation/logUtils';
+import { asOfField, BALANCE_FIGURES, DATED_FIGURES, newestReading, wordsOwed, type BalanceFigure } from '../../../simulation/balances';
+import { balanceShown, settled } from '../../../store/dailyRouting';
+import { stampBalances } from '../../../store/balanceWords';
 import { mergeRecords } from '../../../simulation/mergeRecords';
 import { APPLY_FIELDS } from '../../../store/settingsFields';
 import { CURRENT_STORE_VERSION } from '../../storeVersion';
@@ -13,7 +16,7 @@ import type { DayEvent, MonthlyLogEntry } from '../../../simulation/types';
 import type { PlanEvent } from '../../planEvents/types';
 import { toLocalISO } from '../../../utils/format';
 
-const DAY = 86_400_000;
+const H = 3_600_000, DAY = 86_400_000;
 const NOW = Date.now();
 const T = (daysAgo: number) => NOW - daysAgo * DAY;   // inside the 90 days a "deleted" note lasts, unless a test says otherwise
 const START = '2026-01-01';
@@ -29,13 +32,26 @@ const month = (n: number, date: string, at: number, extra: Partial<MonthlyLogEnt
 
 const SEED_CB = 60_000;   // the app's own starting Coinbase balance, never dated (cbLoanSlice)
 type Dev = RestoreDevice & Record<string, unknown>;
-const device = (over: Partial<Dev> = {}): Dev => ({
-  planLoaded: true, advisorStartDate: START, monthlyLog: [], deletedMonths: {}, dayLog: [], deletedDayEvents: {}, planEvents: [],
-  income: 4000, expenses: 3000,
-  advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-02-01',
-  cbLoanBalance: SEED_CB, cbLoanBalanceAsOf: null, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
-  ...over,
+const READS: Record<string, string> = { advisorActualBlocBalance: 'strikeBal', cbLoanBalance: 'cbBal' };
+/** Batch 3 — what a log holds of the dated figures its device shows, as the app writes it: a note where a reading of the journal gives the figure, else a balance
+ *  typed at that hour of its day (cold storage: at its own stamp). A figure with no date was never said. */
+const wordsFor = (shown: Record<string, unknown>, dayLog: DayEvent[], hour = 12): PlanEvent[] => DATED_FIGURES.flatMap((f) => {
+  const value = shown[f], date = shown[asOfField(f)];
+  if (value === undefined || date === null || date === undefined) return [];
+  const from = dayLog.find((e) => e.kind === 'balanceReading' && e.date === date && (e.reading as Record<string, unknown> | undefined)?.[READS[f]] === value);
+  const ts = typeof date === 'number' ? date : from ? orderTs(from) + 1 : new Date(`${date as string}T00:00:00`).getTime() + hour * H;
+  return ([[f, value], [asOfField(f), date]] as const).map(([field, v]): PlanEvent => ({ id: `${field}-${ts}-ab12`, ts, device: 'd', kind: 'set', field, value: v, by: from ? 'reading' : 'hand' }));
 });
+const device = (over: Partial<Dev> = {}): Dev => {
+  const d: Dev = {
+    planLoaded: true, advisorStartDate: START, monthlyLog: [], deletedMonths: {}, dayLog: [], deletedDayEvents: {}, planEvents: [],
+    income: 4000, expenses: 3000,
+    advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-02-01',
+    cbLoanBalance: SEED_CB, cbLoanBalanceAsOf: null, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
+    ...over,
+  };
+  return { ...d, planEvents: over.planEvents ?? wordsFor(d, d.dayLog) };
+};
 const endOf = (y: number, m: number, d: number) => new Date(y, m - 1, d + 1).getTime() - 1;   // this device's own midnight, less a millisecond
 const backup = (records: Partial<PlanBackup['plan']['records']> = {}, settings: Record<string, unknown> = {}): PlanBackup => ({
   format: 'personal-bloc-plan-backup', schemaVersion: 1, storeVersion: CURRENT_STORE_VERSION, exportedAt: new Date(T(5)).toISOString(),
@@ -43,8 +59,15 @@ const backup = (records: Partial<PlanBackup['plan']['records']> = {}, settings: 
 });
 const ids = (log: DayEvent[]) => log.map((e) => e.id).sort();
 /** The device as it is after a restore — the plan applied the way the store applies it. */
-const applied = (dev: Dev, p: RestorePlan): Dev => ({ ...dev, ...p.settings, planLoaded: true,
+const applied = (dev: Dev, p: RestorePlan): Dev => ({ ...dev, ...p.settings, ...p.figures, planLoaded: true, planEvents: p.log,
   monthlyLog: p.records.entries, deletedMonths: p.records.deletions, dayLog: p.records.dayLog, deletedDayEvents: p.records.dayLogDeletions });
+/** The balances the journal's next action would move on a device after a restore: [] when none. */
+const nextEntryMoves = (after: Dev, now: number): string[] => {
+  const shown = after as unknown as Parameters<typeof balanceShown>[0];
+  const planEvents = stampBalances(after.planEvents, wordsOwed(after.dayLog, after.dayLog, after.planEvents, balanceShown(shown), now));
+  const next = settled({ ...shown, dayLog: after.dayLog, planEvents }, now) as Record<string, unknown>;
+  return Object.keys(next).filter((k) => !sameSetting(next[k], after[k]));
+};
 
 describe('⭐ Restore — R1: the backup\'s journal is added; nothing this device holds is removed', () => {
   it('⭐ LATER ENTRY — an entry logged after the backup stays, and is counted "kept"', () => {
@@ -278,7 +301,7 @@ describe('⭐ Restore — R2: a deletion made on this device holds', () => {
   });
 });
 
-describe('⭐ Restore — R3, R4: the settings are the backup\'s; a device in use keeps its look; a dated figure keeps its newer date', () => {
+describe('⭐ Restore — R3: the settings are the backup\'s; a device in use keeps its look', () => {
   it('⭐ SETTINGS — every APPLY field the file carries, and no other key', () => {
     const p = planRestore(device(), backup({}, { income: 7000, expenses: 2500, backupVerifiedAt: 123, viewers: [], nostrRelays: ['wss://x'] }));
     expect(p.settings).toEqual({ income: 7000, expenses: 2500 });
@@ -296,168 +319,268 @@ describe('⭐ Restore — R3, R4: the settings are the backup\'s; a device in us
     expect(planRestore(device({ planLoaded: false }), backup({}, { venueColors: 'junk' })).settings, 'PREFS STAY junk colours read as absent').toEqual({});
   });
 
-  it('⭐ NEWER DATE STAYS — a balance this device dated after the file\'s stays, whether a reading set it or it was typed', () => {
-    // No reading newer than the file's: the balance was TYPED, on Mar 5.
-    const p = planRestore(
-      device({ dayLog: [reading('r-old', '2026-02-01', T(30), 5000)], advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-05' }),
-      backup({ dayLog: [reading('r-old', '2026-02-01', T(30), 5000)] }, { income: 4000, advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-02-01' }),
-    );
-    // NOT WRITTEN: the pair stands exactly as it was, so the restore sends no event that could go over a newer one
-    // another device wrote (on v1.1 the device's own values were re-written at the restore's ts, and won everywhere).
-    expect(['advisorActualBlocBalance' in p.settings, 'advisorActualBlocBalanceAsOf' in p.settings], 'NEWER DATE STAYS the pair is left as it stands — not written').toEqual([false, false]);
-    expect(p.settings, 'NEWER DATE STAYS the other settings are still the file\'s').toEqual({ income: 4000 });
-    expect(p.counts.datedKept).toBe(1);
-    expect(p.counts.settingsChanged, 'NEWER DATE STAYS so nothing changes').toBe(0);
-    expect(p.undo, 'NEWER DATE STAYS and nothing to undo').toEqual([]);
-    // Not on a device that is not in use (no plan loaded, nothing logged): there the backup becomes its plan.
-    const fresh = planRestore(device({ planLoaded: false, advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-05' }),
-      backup({}, { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-02-01' }));
-    expect([fresh.settings.advisorActualBlocBalance, fresh.counts.datedKept], 'NEWER DATE STAYS not in use: the file\'s').toEqual([5000, 0]);
-  });
-
-  it('⭐ OLDER DATE GOES — the file\'s where its date is the newer or the same; a figure the file never dated is the older', () => {
-    const dev = { advisorActualBlocBalance: 5800, advisorActualBlocBalanceAsOf: '2026-02-20' };
-    const newer = planRestore(device(dev), backup({}, { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-03-01' }));
-    expect([newer.settings.advisorActualBlocBalance, newer.settings.advisorActualBlocBalanceAsOf], 'OLDER DATE GOES the file\'s newer').toEqual([5000, '2026-03-01']);
-    const same = planRestore(device(dev), backup({}, { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-02-20' }));
-    expect(same.settings.advisorActualBlocBalance, 'OLDER DATE GOES the same day: the file\'s').toBe(5000);
-    expect([newer.counts.datedKept, same.counts.datedKept]).toEqual([0, 0]);
-    // The file never dated it (null), or carries the figure with no date at all: this device's dated figure stays.
-    for (const file of [{ advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: null }, { advisorActualBlocBalance: 5000 }]) {
-      const p = planRestore(device(dev), backup({}, file));
-      expect([p.settings, p.counts.datedKept], 'OLDER DATE GOES never dated: this device\'s stands, unwritten').toEqual([{}, 1]);
-    }
-    // …and a device that never dated its own takes the file's, dated or not.
-    const undated = planRestore(device({ advisorActualBlocBalance: 5800, advisorActualBlocBalanceAsOf: null }), backup({}, { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: null }));
-    expect(undated.settings.advisorActualBlocBalance).toBe(5000);
-  });
-
   it('⭐ DATE WITHOUT A FIGURE — the file\'s side counts only with both halves: a date alone never dates this device\'s figure', () => {
     // Measured on v1.1: a file with the date and no figure wrote its date beside this device's balance.
     const p = planRestore(device({ advisorActualBlocBalance: 5800, advisorActualBlocBalanceAsOf: '2026-02-20' }), backup({}, { income: 4100, advisorActualBlocBalanceAsOf: '2026-03-09' }));
     expect(p.settings, 'DATE WITHOUT A FIGURE dropped').toEqual({ income: 4100 });
     expect([p.counts.settingsChanged, p.counts.datedKept]).toEqual([1, 0]);
+    expect(planRestore(device(), backup({}, { coldStorageBtcAsOf: T(9) })).log.filter((e) => e.file), 'DATE WITHOUT A FIGURE no word of it').toEqual([]);
   });
 
-  it('⭐ A DATE TO COME — this device\'s date is past any day it could be today: "can\'t tell", so the file\'s figure it is', () => {
-    const NOON = Date.parse('2026-06-15T12:00:00');   // local noon: the day is the same in every zone the test runs in
-    const fileSide = { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-02-01', coldStorageBtc: 0.5, coldStorageBtcAsOf: NOON - 30 * DAY };
-    const at = (iso: string | null, ms: number | null, file: Record<string, unknown> = fileSide) => planRestore(
-      device({ advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: iso, coldStorageBtc: 0.9, coldStorageBtcAsOf: ms }), backup({}, file), NOON);
-    // Mistyped a year ahead (a day), and a stamp a year ahead: the file's pairs.
-    const ahead = at('2027-06-15', NOON + 365 * DAY);
-    expect(ahead.settings, 'A DATE TO COME the file\'s').toEqual(fileSide);
-    expect(ahead.counts.datedKept).toBe(0);
-    // Two days of slack — a device a time zone ahead dated it "tomorrow", or its clock runs a little fast: not a mistake.
-    const tomorrow = at('2026-06-16', NOON + DAY);
-    expect([tomorrow.settings, tomorrow.counts.datedKept], 'A DATE TO COME within the slack: this device\'s stands').toEqual([{}, 2]);
-    expect(at('2026-06-18', NOON + 3 * DAY).counts.datedKept, 'A DATE TO COME just past the slack').toBe(0);
-    // ON THE HORIZON — two days ahead to the day (and to the ms) is still today somewhere: not to come.
-    expect(at('2026-06-17', NOON + 2 * DAY).counts.datedKept, 'A DATE TO COME on the horizon is within the slack').toBe(2);
-    // The file never dated its figure: this device's date to come must not go on labelling the file's figure — the day
-    // the backup was made does, a stamp for a stamp (v1.3; undated, any older reading brought back took over: Claude
-    // Code's run of v1.2, its Minor 5).
-    const undatedAt = (made: number) => planRestore(
-      device({ advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2027-06-15', coldStorageBtc: 0.9, coldStorageBtcAsOf: NOON + 365 * DAY }),
-      { ...backup({}, { advisorActualBlocBalance: 5000, coldStorageBtc: 0.5 }), exportedAt: new Date(made).toISOString() }, NOON);
-    expect(undatedAt(NOON - 3 * DAY).settings, 'A DATE TO COME the file\'s figure, dated the day the backup was made').toEqual(
-      { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-06-12', coldStorageBtc: 0.5, coldStorageBtcAsOf: NOON - 3 * DAY });
-    // …and never a day still to come: a backup a fast clock dated tomorrow dates the figure today.
-    expect(undatedAt(NOON + DAY).settings, 'A DATE TO COME a backup dated ahead dates the figure today').toEqual(
-      { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-06-15', coldStorageBtc: 0.5, coldStorageBtcAsOf: NOON });
-  });
-
-  it('⭐ THE BACKUP\'S DAY IS THIS DEVICE\'S — the day a figure the file never dated takes is the local one, never UTC\'s (ui.md § Date Formatting)', () => {
-    vi.stubEnv('TZ', 'America/New_York');
-    try {
-      const made = new Date(2026, 5, 10, 21, 0).getTime();   // 9 pm on 10 June in New York — 01:00 UTC on the 11th
-      expect(new Date(made).toISOString().slice(0, 10), 'THE BACKUP\'S DAY premise: UTC has turned the day').toBe('2026-06-11');
-      const p = planRestore(device({ advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2027-06-15' }),
-        { ...backup({}, { advisorActualBlocBalance: 5000 }), exportedAt: new Date(made).toISOString() }, made + 3 * DAY);
-      expect(p.settings, 'THE BACKUP\'S DAY the evening it was made, here').toEqual({ advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-06-10' });
-    } finally { vi.unstubAllEnvs(); }
-  });
-
-  it('EVERY DATED FIGURE — Coinbase\'s balance and price (days) and cold storage (a stamp) by the same rule; a file with none is untouched', () => {
-    const p = planRestore(
-      device({ cbLoanBalance: 41000, cbLoanBalanceAsOf: '2026-03-02', cbLiquidationPrice: 52000, cbLiquidationPriceAsOf: '2026-01-02', coldStorageBtc: 0.9, coldStorageBtcAsOf: T(3) }),
-      backup({}, { cbLoanBalance: 40000, cbLoanBalanceAsOf: '2026-02-02', cbLiquidationPrice: 50000, cbLiquidationPriceAsOf: '2026-02-02', coldStorageBtc: 0.5, coldStorageBtcAsOf: T(30) }),
-    );
-    expect(p.settings, 'EVERY DATED FIGURE only the pair the file dates later is written').toEqual({ cbLiquidationPrice: 50000, cbLiquidationPriceAsOf: '2026-02-02' });
-    expect(p.counts.datedKept).toBe(2);
-    expect(planRestore(device({ cbLoanBalance: 41000, cbLoanBalanceAsOf: '2026-03-02' }), backup({}, { income: 4100 })).settings, 'a file with no dated figure: none is added').toEqual({ income: 4100 });
-  });
 });
 
-describe('⭐ Restore — R4 by when each balance was said (v1.10; Claude Code\'s lead 1)', () => {
-  const H = 3_600_000, dayOf = (t: number) => toLocalISO(new Date(t));
-  const noon = (daysAgo: number) => new Date(NOW - daysAgo * DAY).setHours(12, 0, 0, 0);
-  type Pair = [value: number, day: string, said: number];   // said: 0 — the log, or the file, does not say
-  const word = ([value, day, ts]: Pair): PlanEvent[] => (ts === 0 ? [] : [['advisorActualBlocBalance', value], ['advisorActualBlocBalanceAsOf', day]].map(([field, v]) => ({ id: `${field}-${ts}`, ts, device: 'other', kind: 'set', field, value: v }) as PlanEvent));
-  /** This device's balance against the backup's: neither rests on a reading, so R4 alone decides. */
-  const stands = (mine: Pair, theirs: Pair, heard: number, days: { here?: DayEvent[]; there?: DayEvent[]; notes?: Record<string, number> } = {}) => {
-    const file = backup({ dayLog: days.there ?? [] }, { advisorActualBlocBalance: theirs[0], advisorActualBlocBalanceAsOf: theirs[1] });
-    file.exportedAt = new Date(NOW - H).toISOString();
-    if (theirs[2] > 0 || heard > 0) file.plan.figureTimes = { said: theirs[2] > 0 ? { advisorActualBlocBalance: theirs[2] } : {}, heard };
-    const dev = device({ advisorActualBlocBalance: mine[0], advisorActualBlocBalanceAsOf: mine[1], planEvents: word(mine), dayLog: days.here ?? [], deletedDayEvents: days.notes ?? {} });
-    const p = planRestore(dev, file), after = applied(dev, p);
-    expect('advisorActualBlocBalance' in p.settings, 'a pair that stands is not written').toBe(after.advisorActualBlocBalance !== mine[0]);
-    return [after.advisorActualBlocBalance, after.advisorActualBlocBalanceAsOf, p.there.advisorActualBlocBalance?.said];
+// ── R4 (batch 3): a dated figure is not written, it is worked out ──────────────────────────────────────────────────────
+// Each story is asked of two files: one made since batch 3, which carries what its phone said of each figure, and when
+// (`plan.words`); and one from before it, which carries the figure alone, or with the time it was last said
+// (`figureTimes`). The two answers are one, but where a row says so. Many of these stories were R4's clauses and R4b: the
+// rules are gone, and what they were for is asked of the one rule.
+describe('⭐ Restore — R4: a dated figure is worked out, from what both sides said and both journals (batch 3)', () => {
+  const at = (daysAgo: number, hour = 12) => { const n = new Date(NOW); return new Date(n.getFullYear(), n.getMonth(), n.getDate() - daysAgo, hour).getTime(); };
+  const day = (daysAgo: number) => toLocalISO(new Date(at(daysAgo)));
+  /** A reading of the day `daysAgo`, first logged at that hour of it. */
+  const rd = (id: string, daysAgo: number, hour: number, strikeBal: number, cbBal?: number, more: Partial<DayEvent> = {}): DayEvent =>
+    ({ id, date: day(daysAgo), ts: at(daysAgo, hour), kind: 'balanceReading', reading: { strikeBal, strikeLtv: 0.2, ...(cbBal === undefined ? {} : { cbBal }) }, ...more } as DayEvent);
+  const S = (value: number, daysAgo: number | null) => ({ advisorActualBlocBalance: value, advisorActualBlocBalanceAsOf: daysAgo === null ? null : day(daysAgo) });
+  const C = (value: number, daysAgo: number | null) => ({ cbLoanBalance: value, cbLoanBalanceAsOf: daysAgo === null ? null : day(daysAgo) });
+  /** A backup made yesterday evening. */
+  const made = (records: Parameters<typeof backup>[0], settings: Record<string, unknown>): PlanBackup => ({ ...backup(records, settings), exportedAt: new Date(at(1, 20)).toISOString() });
+  type Is = { S?: [number, number | null]; C?: [number, number | null] };
+  /** The restore of this file on this device: what each balance ends as. For every story, too: no dated figure is among the settings it writes, the next
+   *  journal action moves nothing, and the same file again changes nothing. */
+  const ends = (what: string, dev: Dev, file: PlanBackup, is: Is, now = NOW): RestorePlan => {
+    const p = planRestore(dev, file, now), after = applied(dev, p);
+    const want = (x: [number, number | null] | undefined, f: BalanceFigure) => (x ? [x[0], x[1] === null ? null : day(x[1])] : [after[f], after[asOfField(f)]]);
+    expect({ S: [after.advisorActualBlocBalance, after.advisorActualBlocBalanceAsOf], C: [after.cbLoanBalance, after.cbLoanBalanceAsOf] }, what)
+      .toEqual({ S: want(is.S, 'advisorActualBlocBalance'), C: want(is.C, 'cbLoanBalance') });
+    expect(Object.keys(p.settings).filter((k) => (DATED_FIGURES as readonly string[]).includes(k.replace(/AsOf$/, ''))), `${what}: not written as a setting`).toEqual([]);
+    expect(nextEntryMoves(after, now), `${what}: the next entry moves nothing`).toEqual([]);
+    expect(planRestore(after, file, now).counts, `${what}: the same file again`).toMatchObject({ settingsChanged: 0, balancesSet: false });
+    return p;
   };
-  const D = noon(8), PHONE: Pair = [6400, dayOf(D), D];   // the phone's own, eight days ago at noon
-  const rows: [string, mine: Pair, theirs: Pair, heard: number, 'here' | 'the backup\'s'][] = [
-    ['one for a later day the backup\'s phone had heard of, and put behind it', [64000, dayOf(noon(6)), noon(6)], [6400, dayOf(D), noon(2)], noon(4), 'the backup\'s'],
-    ['one for a later day it had never heard of', [7000, dayOf(noon(3)), noon(3)], [6400, dayOf(D), noon(2)], noon(4), 'here'],
-    ['one for an earlier day, entered later', [6200, dayOf(noon(9)), noon(1)], PHONE, D - H, 'the backup\'s'],
-    ['one of that day, said later', [6500, dayOf(D), D + H], PHONE, D - H, 'here'],
-    ['one of that day, said before', [6500, dayOf(D), D - H], PHONE, D - 2 * H, 'the backup\'s'],
-    ['one for an old day, corrected here, then on the phone', [6300, dayOf(D), noon(3)], [6400, dayOf(D), noon(2)], noon(5), 'the backup\'s'],
-    ['…or on the phone, then here', [6300, dayOf(D), noon(1)], [6400, dayOf(D), noon(2)], noon(5), 'here'],
-    ['one said just past it: an Undo\'s — the same file restored again', [5000, dayOf(D), D + 1], PHONE, D + H, 'the backup\'s'],
-    ['a phone never in touch with another had put nothing behind it: the newer day', [7000, dayOf(noon(6)), noon(6)], [6400, dayOf(D), noon(2)], 0, 'here'],
-    ['a backup without the times: the newer day', [64000, dayOf(noon(6)), noon(6)], [6400, dayOf(D), 0], 0, 'here'],
-    ['…and the earlier one', [6200, dayOf(noon(9)), noon(1)], [6400, dayOf(D), 0], 0, 'the backup\'s'],
-    ['a log that does not say: the newer day', [64000, dayOf(noon(6)), 0], [6400, dayOf(D), noon(2)], noon(4), 'here'],
-    ['one never dated is older than any', [900, null as never, noon(1)], [6400, dayOf(D), noon(2)], noon(4), 'the backup\'s'],
-    ['…the backup\'s too: the app\'s own starting figure, which a log may have a word on', [6200, dayOf(noon(9)), noon(9)], [60_000, null as never, noon(2)], noon(4), 'here'],
-  ];
-  it('⭐ BY WHEN IT WAS SAID — a balance this device shows stands for a later day, or said later for the same — not where the backup\'s phone had heard of it and gone past it: signed in first, a new phone holds what the lost one had put right', () => {
-    for (const [what, mine, theirs, heard, want] of rows) expect(stands(mine, theirs, heard), `BY WHEN ${what}`).toEqual(want === 'here' ? [mine[0], mine[1], undefined] : [theirs[0], theirs[1], theirs[2]]);
+  const KINDS = ['a file since batch 3', 'one from before it'] as const;
+  type Story = { dev?: Partial<Dev>; there?: DayEvent[]; notes?: Record<string, number>; theirs: Record<string, unknown>; hour?: number; is: Is; before?: Is; now?: number };
+  /** Both kinds of file; `hour` — when, on its day, the backup's figure was typed; `before` — the other answer of a file from before, which can't say. */
+  const story = (what: string, s: Story, counts?: Partial<RestoreCounts>) => KINDS.map((kind, old) => {
+    const file = made({ dayLog: s.there ?? [], deletedDayEvents: s.notes ?? {} }, s.theirs);
+    if (!old) file.plan.words = wordsFor(s.theirs, s.there ?? [], s.hour);
+    const p = ends(`${what} · ${kind}`, device({ dayLog: [draw('d', day(40), at(40))], ...s.dev }), file, old && s.before ? s.before : s.is, s.now);
+    if (counts) expect(p.counts, `${what} · ${kind}: the counts`).toMatchObject(counts);
+    return p;
   });
 
-  it('⭐ …BUT NOT WHERE THE BACKUP\'S MAY BE A DELETED READING\'S, LEFT SHOWING — it stands over one for an earlier day, or said earlier for its own, on a reading of its journal, or typed since the last deletion that journal knows of; cold storage, which no reading gives, always', () => {
-    const at = (deleted: number, there: DayEvent[] = []) => {
-      const file = backup({ dayLog: there, deletedDayEvents: { gone: deleted } }, { advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: dayOf(D), coldStorageBtc: 2, coldStorageBtcAsOf: D });
-      file.plan.figureTimes = { said: { advisorActualBlocBalance: D, coldStorageBtc: D }, heard: 0 };
-      const mine = (['coldStorageBtc', 'coldStorageBtcAsOf'] as const).map((field, i) => ({ id: field, ts: noon(1), device: 'other', kind: 'set', field, value: [1, noon(9)][i] }) as PlanEvent);
-      const p = planRestore(device({ planEvents: [...word([6200, dayOf(noon(9)), noon(1)]), ...mine], advisorActualBlocBalance: 6200, advisorActualBlocBalanceAsOf: dayOf(noon(9)), coldStorageBtc: 1, coldStorageBtcAsOf: noon(9), dayLog: [draw('d', dayOf(noon(9)), noon(9))] }), file);
-      return [p.settings.advisorActualBlocBalance ?? 'here', p.settings.coldStorageBtc ?? 'here', p.there.advisorActualBlocBalance?.stands];
+  it('⭐ NEWER DATE STAYS — a balance typed here for a later day than the file\'s stays, on a device in use and on one that is not', () => {
+    const r = rd('r', 30, 12, 5000);
+    for (const p of story('NEWER DATE STAYS', { dev: { dayLog: [r], ...S(6400, 3) }, there: [r], theirs: { income: 4000, ...S(5000, 30) }, is: { S: [6400, 3] } }, { datedKept: 1, settingsChanged: 0, balancesSet: false })) {
+      expect([p.settings, p.undo], 'NEWER DATE STAYS the other settings are the file\'s; nothing to undo').toEqual([{ income: 4000 }, []]);
+    }
+    // Before batch 3 a device not in use took the file's older figure: a phone on which only the balance had been typed lost it.
+    story('NEWER DATE STAYS not in use', { dev: { planLoaded: false, dayLog: [], ...S(6400, 3) }, theirs: S(5000, 20), is: { S: [6400, 3] } }, { inUse: false, datedKept: 0 });
+  });
+
+  it('⭐ OLDER DATE GOES — the file\'s where its day is the later, or where it was typed later on the same day; a figure the file never dated is the older', () => {
+    story('OLDER DATE GOES the file\'s newer', { dev: S(5800, 10), theirs: S(5000, 5), is: { S: [5000, 5] } }, { datedKept: 0, settingsChanged: 1 });
+    story('OLDER DATE GOES the same day, typed there that evening', { dev: S(5800, 10), theirs: S(5000, 10), hour: 18, is: { S: [5000, 10] } });
+    story('OLDER DATE GOES …typed there that morning: this device\'s, but where the file can\'t say', { dev: S(5800, 10), theirs: S(5000, 10), hour: 9, is: { S: [5800, 10] }, before: { S: [5000, 10] } });
+    for (const theirs of [S(5000, null), { advisorActualBlocBalance: 5000 }]) story('OLDER DATE GOES never dated there: this device\'s', { dev: S(5800, 10), theirs, is: { S: [5800, 10] } }, { datedKept: 1 });
+    story('OLDER DATE GOES never dated here either: the file\'s', { dev: S(5800, null), theirs: S(5000, null), is: { S: [5000, null] } });
+  });
+
+  it('⭐ A DATE TO COME — a balance typed here on a clock a month fast waits for its day: until then the file\'s is in force, and from that day on it is', () => {
+    const file = { theirs: S(5000, 20) };
+    story('A DATE TO COME', { dev: S(6400, -30), ...file, is: { S: [5000, 20] } });
+    story('A DATE TO COME on its day', { dev: S(6400, -30), ...file, is: { S: [6400, -30] }, now: at(-30, 18) });
+    // Two days of slack — a device a time zone ahead dated it "tomorrow", or its clock runs a little fast: not a mistake.
+    story('A DATE TO COME within the slack', { dev: S(6400, -2), ...file, is: { S: [6400, -2] } }, { datedKept: 1 });
+    story('A DATE TO COME just past the slack', { dev: S(6400, -3), ...file, is: { S: [5000, 20] } }, { datedKept: 0 });
+    // The file never dated its figure, so nobody typed it: it is not an answer. This device's own waits for its day, and is the last figure there is: it stays, with no date.
+    story('A DATE TO COME an undated figure answers nothing', { dev: S(6400, -30), theirs: S(5000, null), is: { S: [6400, null] } });
+  });
+
+  it('EVERY DATED FIGURE — Coinbase\'s balance by the same rule, cold storage as it was last typed; Coinbase\'s liquidation price is in no restore', () => {
+    const price = { cbLiquidationPrice: 50_000, cbLiquidationPriceAsOf: day(2) }, cold = (btc: number, daysAgo: number) => ({ coldStorageBtc: btc, coldStorageBtcAsOf: at(daysAgo) });
+    for (const p of story('EVERY DATED FIGURE this device\'s later', { dev: { ...C(41_000, 3), ...cold(0.9, 3) }, theirs: { ...C(40_000, 20), ...cold(0.5, 20), ...price }, is: { C: [41_000, 3] } }, { datedKept: 2, settingsChanged: 0 })) {
+      expect([p.figures.coldStorageBtc, 'cbLiquidationPrice' in p.settings, 'cbLiquidationPrice' in p.figures], 'EVERY DATED FIGURE cold storage; the price nowhere').toEqual([0.9, false, false]);
+    }
+    for (const p of story('EVERY DATED FIGURE the file\'s later', { dev: { ...C(41_000, 20), ...cold(0.9, 20) }, theirs: { ...C(40_000, 3), ...cold(0.5, 3) }, is: { C: [40_000, 3] } }, { datedKept: 0, settingsChanged: 2 })) {
+      expect([p.figures.coldStorageBtc, p.figures.coldStorageBtcAsOf], 'EVERY DATED FIGURE cold storage and its stamp').toEqual([0.5, at(3)]);
+    }
+    for (const p of story('EVERY DATED FIGURE a file with none', { dev: C(41_000, 3), theirs: { income: 4100 }, is: { C: [41_000, 3] } }, { settingsChanged: 1 })) expect(p.settings).toEqual({ income: 4100 });
+  });
+
+  it('⭐ BY WHEN IT WAS SAID — of two typed balances the one typed last is in force, whichever device typed it, and whether the other had heard of it or not', () => {
+    const D = at(8);
+    const rows: [string, mine: [number, number, number], theirs: [number, number, number], 'here' | 'the backup\'s'][] = [
+      ['put right on the lost phone after its last sync: the new phone signed in first and holds the wrong one', [64_000, 6, at(6)], [6400, 4, at(4)], 'the backup\'s'],
+      ['one for a later day the lost phone had never heard of', [7000, 3, at(3)], [6400, 8, D], 'here'],
+      ['one for an earlier day', [6200, 9, at(9)], [6400, 8, D], 'the backup\'s'],
+      ['one of that day, typed later', [6500, 8, D + H], [6400, 8, D], 'here'],
+      ['one of that day, typed before', [6500, 8, D - H], [6400, 8, D], 'the backup\'s'],
+      ['typed here last, on a clock some days behind', [6300, 8, at(1)], [6400, 6, at(6)], 'here'],
+    ];
+    for (const [what, mine, theirs, want] of rows) {
+      const hand = ([value, daysAgo, ts]: [number, number, number]) => wordsFor(S(value, daysAgo), []).map((e): PlanEvent => ({ ...e, id: `${e.field}-${ts}-ab12`, ts }));
+      for (const kind of KINDS) {
+        const file = made({}, S(theirs[0], theirs[1]));
+        file.plan.figureTimes = { said: { advisorActualBlocBalance: theirs[2] }, heard: 0 };
+        if (kind === KINDS[0]) file.plan.words = hand(theirs);
+        const [value, daysAgo] = want === 'here' ? mine : theirs;
+        ends(`BY WHEN ${what} · ${kind}`, device({ dayLog: [draw('d', day(40), at(40))], ...S(mine[0], mine[1]), planEvents: hand(mine) }), file, { S: [value, daysAgo] });
+      }
+    }
+  });
+
+  it('⭐ LEFT SHOWING — a balance that only a deleted reading gave never stands over one typed; where nothing else says one it is the last figure, with no date', () => {
+    // The lost phone's reading of eight days ago was deleted there: since batch 3 its log says the figure was a reading's, and the file shows it undated.
+    const file = () => { const b = made({}, S(6400, null)); b.plan.words = wordsFor(S(6400, 8), [rd('gone', 8, 12, 6400)]); return b; };
+    ends('LEFT SHOWING over one typed for an earlier day', device(S(6200, 9)), file(), { S: [6200, 9] });
+    ends('LEFT SHOWING on a new phone', device({ planLoaded: false, ...S(0, null) }), file(), { S: [6400, null] });
+    // THE LIMIT — a file from before batch 3 can't say it was a reading's: it kept the deleted entry's date, and counts as typed.
+    ends('LEFT SHOWING …a file from before', device(S(6200, 9)), made({}, S(6400, 8)), { S: [6400, 8] });
+  });
+
+  it('⭐ TYPED AFTER THAT READING — a balance the backup\'s phone typed for the day of the journal\'s newest reading stands where it was typed after that reading was first logged, corrected since or not', () => {
+    const here = (more: Partial<DayEvent> = {}) => ({ dayLog: [rd('noon', 8, 10, 6100, undefined, more)], ...S(6100, 8) });
+    story('TYPED AFTER', { dev: here(), theirs: S(6400, 8), hour: 12, is: { S: [6400, 8] } });
+    story('TYPED BEFORE: the reading\'s, but where the file can\'t say', { dev: here(), theirs: S(6400, 8), hour: 9, is: { S: [6100, 8] }, before: { S: [6400, 8] } });
+    // Before batch 3 a reading corrected since counted as the later word; now an edit doesn't move an entry in its day (spec §6, its last limit).
+    story('TYPED AFTER the reading corrected since', { dev: here({ ts: at(6), at: at(8, 10) }), theirs: S(6400, 8), hour: 12, is: { S: [6400, 8] } });
+  });
+
+  it('⭐ READ THAT AFTERNOON — a backup made in the morning, a reading logged here that afternoon: the afternoon\'s balances stand', () => {
+    const am = rd('am', 5, 9, 6000, 1500), pm = rd('pm', 5, 15, 6400, 1600);
+    story('READ THAT AFTERNOON', { dev: { dayLog: [am, pm], ...S(6400, 5), ...C(1600, 5) }, there: [am], theirs: { ...S(6000, 5), ...C(1500, 5) }, is: { S: [6400, 5], C: [1600, 5] } }, { datedKept: 2, settingsChanged: 0 });
+  });
+
+  it('⭐ DATED AHEAD — this device\'s reading dated ten days ahead waits: the newest whose day has come sets the balance, and from its day on it does', () => {
+    const filed = rd('filed', 5, 12, 6000), ahead = rd('ahead', -10, 12, 6400, undefined, { ts: at(1) }), s = { dev: { dayLog: [filed, ahead], ...S(6000, 5) }, there: [filed], theirs: S(6000, 5) };
+    story('DATED AHEAD', { ...s, is: { S: [6000, 5] } });   // before batch 3: 6,400, dated ten days from now
+    story('DATED AHEAD on its day', { ...s, is: { S: [6400, -10] }, now: at(-10, 18) });
+  });
+
+  it('⭐ THE FILE\'S NEWER READING — the file\'s balance is older than the newest reading in its own journal: the reading sets it', () => {
+    // An app from before batch 3 set no balance when a reading came by a sync, so its file can hold one it doesn't show.
+    story('THE FILE\'S NEWER READING', { dev: { dayLog: [rd('mine', 40, 12, 5000)], ...S(5000, 40) }, there: [rd('filed', 20, 12, 5835)], theirs: S(5500, 25), is: { S: [5835, 20] } }, { fromReadings: 1 });
+  });
+
+  it('⭐ CORRECTED HERE — a reading both hold, put right here since the backup: this device\'s copy sets the balances', () => {
+    const filed = rd('r', 5, 9, 6000, 1500), fixed = rd('r', 5, 9, 6400, 1600, { ts: at(4), at: at(5, 9) });
+    for (const p of story('CORRECTED HERE', { dev: { dayLog: [fixed], ...S(6400, 5), ...C(1600, 5) }, there: [filed], theirs: { ...S(6000, 5), ...C(1500, 5) }, is: { S: [6400, 5], C: [1600, 5] } })) {
+      expect(p.counts.days.already, 'CORRECTED HERE premise: this device\'s copy is the newer').toBe(1);
+    }
+  });
+
+  it('⭐ DELETED HERE, ITS BALANCE — a reading that stays deleted takes its balance with it: the newest left sets it, of the same day or an earlier one', () => {
+    const am = rd('am', 5, 9, 6000, 1500), dev = { dayLog: [am], deletedDayEvents: { pm: at(3) }, ...S(6000, 5), ...C(1500, 5) };
+    for (const pm of [rd('pm', 5, 11, 6400, 1600), rd('pm', 4, 11, 6400, 1600)]) {
+      for (const p of story(`DELETED HERE, ITS BALANCE ${pm.date}`, { dev, there: [am, pm], theirs: { ...S(6400, null), advisorActualBlocBalanceAsOf: pm.date, ...C(1600, null), cbLoanBalanceAsOf: pm.date }, is: { S: [6000, 5], C: [1500, 5] } },
+        { datedKept: 2, keptDiffering: ['advisorActualBlocBalance', 'cbLoanBalance'], settingsChanged: 0 })) expect(p.counts.days.stayDeleted, 'DELETED HERE, ITS BALANCE premise').toBe(1);
+    }
+  });
+
+  it('⭐ TYPED STANDS — a balance typed here after the newest reading left stands, though a later reading was deleted here, and though that reading\'s phone had heard of it', () => {
+    const am = rd('am', 6, 9, 6000, 1500), gone = rd('gone', 4, 9, 6400, 1600);
+    story('TYPED STANDS', { dev: { dayLog: [am], deletedDayEvents: { gone: at(2) }, ...S(6100, 5), ...C(1500, 6) }, there: [am, gone], theirs: { ...S(6400, 4), ...C(1600, 4) }, is: { S: [6100, 5], C: [1500, 6] } });
+    // HEARD OF AND GONE PAST — before batch 3 the file's `heard` told that the lost phone had put it behind: the reading before it stood. The typed one stands now.
+    const old = rd('old', 12, 12, 5000), its = rd('its', 8, 12, 6400);
+    story('HEARD OF AND GONE PAST', { dev: { dayLog: [old], deletedDayEvents: { its: at(1) }, ...S(64_000, 6) }, there: [old, its], theirs: S(6400, 8), is: { S: [64_000, 6] } });
+  });
+
+  it('⭐ FALLS BACK — this device\'s own figure is older than the newest reading left: that reading\'s sets the balance at the restore, not at the next entry', () => {
+    const am = rd('am', 5, 9, 6000, 1500), gone = rd('gone', 4, 9, 6400, 1600);
+    story('FALLS BACK', { dev: { dayLog: [am], deletedDayEvents: { gone: at(2) }, ...S(5000, 9), ...C(1250, 9) }, there: [am, gone], theirs: { ...S(6400, 4), ...C(1600, 4) }, is: { S: [6000, 5], C: [1500, 5] } });
+  });
+
+  it('⭐ NO READING LEFT — the file\'s only reading is deleted here: a balance typed here stands; one typed on the file\'s phone since is the file\'s', () => {
+    const only = rd('only', 4, 9, 6400), dev = { dayLog: [draw('d', day(20), at(20))], deletedDayEvents: { only: at(2) }, ...S(5000, 9) };
+    story('NO READING LEFT', { dev, there: [only], theirs: S(6400, 4), is: { S: [5000, 9] } }, { datedKept: 1, keptDiffering: ['advisorActualBlocBalance'] });
+    story('NO READING LEFT typed there', { dev, there: [only], theirs: S(6450, 4), is: { S: [6450, 4] } });
+  });
+
+  it('⭐ NO FIGURE HERE — a device that never had one takes the file\'s figure though its reading is deleted here, but not its date: nothing says it any more', () => {
+    const only = rd('only', 4, 9, 6400, 1600), dev = { dayLog: [draw('d', day(20), at(20))], deletedDayEvents: { only: at(2) }, ...S(0, null) }, file = { there: [only], theirs: { ...S(6400, 4), ...C(1600, 4) } };
+    story('NO FIGURE HERE', { dev, ...file, is: { S: [6400, null], C: [1600, null] } }, { datedKept: 0, settingsChanged: 2 });   // before batch 3: dated the deleted entry's day
+    story('NO FIGURE HERE each loan apart', { dev: { ...dev, ...S(5000, 9) }, ...file, is: { S: [5000, 9], C: [1600, null] } }, { keptDiffering: ['advisorActualBlocBalance'] });
+    story('NO FIGURE HERE a loan paid off is a figure: a 0 typed here stands', { dev: { ...dev, ...C(0, 9) }, ...file, is: { S: [6400, null], C: [0, 9] } });
+    story('NO FIGURE HERE a reading left', { dev: { ...dev, dayLog: [rd('am', 5, 9, 6000, 1500)] }, ...file, is: { S: [6000, 5], C: [1500, 5] } });
+  });
+
+  it('⭐ FROM READINGS — a balance that moves, and not to the backup\'s own figure, is counted: the preview does not call it "the backup\'s"', () => {
+    const am = rd('am', 5, 9, 6000), pm = rd('pm', 4, 9, 6400), notes = { pm: at(2) }, file = { there: [am, pm], theirs: S(6400, 4) };
+    story('FROM READINGS the reading left', { dev: { dayLog: [am], deletedDayEvents: notes, ...S(5000, 8) }, ...file, is: { S: [6000, 5] } }, { fromReadings: 1, settingsChanged: 1 });
+    story('FROM READINGS the backup\'s own', { dev: { dayLog: [am], ...S(5000, 8) }, ...file, is: { S: [6400, 4] } }, { fromReadings: 0, settingsChanged: 1 });
+    story('FROM READINGS one that stays', { dev: { dayLog: [am], deletedDayEvents: notes, ...S(7000, 3) }, ...file, is: { S: [7000, 3] } }, { fromReadings: 0, settingsChanged: 0 });
+    story('FROM READINGS not in use', { dev: { planLoaded: false, dayLog: [], ...S(0, null) }, ...file, is: { S: [6400, 4] } }, { inUse: false, fromReadings: 0 });
+  });
+
+  it('⭐ ONE LOAN ALONE — the newest reading states Strike\'s balance alone: Coinbase\'s, whose reading is deleted here, is what was typed here', () => {
+    const top = rd('top', 3, 9, 2000), older = rd('older', 8, 9, 1200, 300);
+    story('ONE LOAN ALONE', { dev: { dayLog: [top], deletedDayEvents: { older: at(2) }, ...S(1900, 4), ...C(200, 10) }, there: [older, top], theirs: { ...S(2000, 3), ...C(300, 8) }, is: { S: [2000, 3], C: [200, 10] } }, { datedKept: 1, keptDiffering: ['cbLoanBalance'] });
+  });
+
+  it('⭐ MOVED — a reading moved to an earlier day, here or on the file\'s phone (the newer copy), sets nothing for the day it left', () => {
+    const am = rd('am', 5, 9, 6000, 1500), pm = rd('pm', 5, 11, 6400, 1600), moved = rd('pm', 9, 11, 6400, 1600, { ts: at(2), at: at(5, 11) });
+    story('MOVED here', { dev: { dayLog: [am, moved], ...S(6000, 5), ...C(1500, 5) }, there: [am, pm], theirs: { ...S(6400, 5), ...C(1600, 5) }, is: { S: [6000, 5], C: [1500, 5] } });
+    // …and there, where the earlier one was deleted too: a restore adds, so this device's stays, and is the newest.
+    for (const p of story('MOVED there', { dev: { dayLog: [am, pm], ...S(6400, 5), ...C(1600, 5) }, there: [moved], notes: { am: at(2) }, theirs: { ...S(6400, 9), ...C(1600, 9) }, is: { S: [6000, 5], C: [1500, 5] } })) {
+      expect([p.records.dayLog.find((e) => e.id === 'pm')?.date, p.counts.days.updated], 'MOVED there premise: the move is taken').toEqual([day(9), 1]);
+    }
+  });
+
+  it('⭐ BROUGHT IN — a reading the backup brings in is newer than the balance typed here: it sets it at once', () => {
+    const top = rd('top', 3, 9, 2000), brought = rd('brought', 4, 9, 3500, 875);
+    story('BROUGHT IN', { dev: { deletedDayEvents: { top: at(2) }, ...S(7750, 3), ...C(200, 7) }, there: [brought, top], theirs: { ...S(2000, 3), ...C(SEED_CB, null) }, is: { S: [7750, 3], C: [875, 4] } }, { datedKept: 1, fromReadings: 1 });
+  });
+
+  it('⭐ CHANGED THERE — the reading a balance rests on was corrected, or moved, on the file\'s phone: the newest reading gives it now; where it was deleted here, the one the backup brings in does', () => {
+    const mine = rd('r', 3, 9, 4100), old = rd('old', 20, 9, 3900), file = (copy: DayEvent) => ({ there: [old, copy], theirs: S(4000, 15) });
+    for (const daysAgo of [3, 6]) story(`CHANGED THERE ${daysAgo}`, { dev: { dayLog: [old, mine], ...S(4100, 3) }, ...file(rd('r', daysAgo, 9, 4150, undefined, { ts: at(2), at: at(3, 9) })), is: { S: [4150, daysAgo] } });
+    // The device's note says the balance it still shows was a reading's; the file's own was typed fifteen days ago, after `old`.
+    const left = device({ dayLog: [], deletedDayEvents: { r: at(1) }, ...S(4100, null), planEvents: wordsFor(S(4100, 3), [mine]) });
+    ends('CHANGED THERE left showing here', left, made({ dayLog: [old, mine] }, S(4000, 15)), { S: [4000, 15] });
+    ends('CHANGED THERE …and nothing typed there', left, made({ dayLog: [old, mine] }, S(3900, 20)), { S: [3900, 20] });
+  });
+
+  it('⭐ TYPED THAT DAY — a balance typed here on the day of this device\'s newest reading, later on, stays as it is', () => {
+    const mine = rd('mine', 3, 9, 6000, 1500);
+    story('TYPED THAT DAY', { dev: { dayLog: [mine], ...S(6100, 3), ...C(1500, 3) }, theirs: S(5900, 9), is: { S: [6100, 3], C: [1500, 3] } }, { settingsChanged: 0 });
+  });
+
+  it('⭐ THE FILE\'S OWN JOURNAL — whether the file\'s balance is a reading\'s is asked of the file\'s own journal, never of this one\'s older copy: so the same file again changes nothing', () => {
+    // There, a reading was moved to an earlier day, and the Coinbase balance it had given kept its date (an app from before batch 3): it counts as typed.
+    const top = rd('top', 3, 9, 9000), was = rd('r', 3, 11, 2000, 300), moved = rd('r', 9, 11, 2000, 300, { ts: at(2), at: at(3, 11) });
+    ends('THE FILE\'S OWN JOURNAL', device({ dayLog: [top, was], ...S(2000, 3), ...C(645, 3) }), made({ dayLog: [top, moved] }, { ...S(9000, 3), ...C(300, 3) }), { S: [9000, 3], C: [300, 3] });
+  });
+
+  it('⭐ SAID — the backup\'s word goes in the log at the time it was said: by a file since batch 3, as it stands there; by one from before, when it says, else at the end of its day, never after the backup was made; typed, but where a reading of its own journal gives it', () => {
+    expect([saidAt('2026-03-06'), saidAt('2026-12-31'), saidAt(1234), saidAt(null), saidAt(undefined), saidAt('abc'), saidAt('2026-13-01'), saidAt(NaN)], 'SAID the day\'s end, a stamp as it is, 0 for no date')
+      .toEqual([endOf(2026, 3, 6), endOf(2026, 12, 31), 1234, 0, 0, 0, 0, 0]);
+    const madeAt = at(4, 9), dayEnd = saidAt(day(8));
+    const said = (settings: Record<string, unknown>, more: Partial<PlanBackup['plan']> = {}, dayLog: DayEvent[] = []) => {
+      const b = backup({ dayLog }, settings), p = planRestore(device({ dayLog: [draw('d', day(40), at(40))], ...S(0, null) }), { ...b, exportedAt: new Date(madeAt).toISOString(), plan: { ...b.plan, ...more } } as PlanBackup);
+      const words = p.log.filter((e) => !p.own.includes(e));
+      expect(words.every((e) => e.file === true && e.id.startsWith(`${e.field}-${e.ts}-`)), 'SAID marked as a file\'s, under an id of the app\'s').toBe(true);
+      return words.filter((e) => !e.field.endsWith('AsOf')).map((e) => [e.value, e.ts, e.by]);
     };
-    expect(at(D - H), 'LEFT SHOWING typed since').toEqual([6400, 2, true]);
-    expect(at(D + H), 'LEFT SHOWING said before the deletion, and on no reading').toEqual(['here', 2, undefined]);
-    expect(at(D + H, [reading('its', dayOf(D), D, 6400)]), 'LEFT SHOWING …on a reading that is there').toEqual([6400, 2, true]);
+    expect(said(S(6400, 8)), 'SAID the end of its day').toEqual([[6400, dayEnd, 'hand']]);
+    expect([said(S(6400, 4)), said(S(6400, 2))], 'SAID the day it was made, or a day ahead by a fast clock: when it was made').toEqual([[[6400, madeAt, 'hand']], [[6400, madeAt, 'hand']]]);
+    expect([said(S(6400, null)), said(S(0, null))], 'SAID a figure never dated: a note, before anything, for nobody typed it; the app\'s own 0 is no word').toEqual([[[6400, 1, 'reading']], []]);
+    expect(said({ coldStorageBtc: 0.5, coldStorageBtcAsOf: at(9) }), 'SAID cold storage, by its stamp').toEqual([[0.5, at(9), undefined]]);
+    expect(said(S(6400, 8), {}, [rd('its', 8, 9, 6400)]), 'SAID a reading of its journal gives it: a note').toEqual([[6400, dayEnd, 'reading']]);
+    // …with the times the file carries (v1.9), and where they can't be read
+    const times = (t: unknown) => ({ figureTimes: { said: { advisorActualBlocBalance: t }, heard: 0 } }) as Partial<PlanBackup['plan']>;
+    for (const t of [at(8, 9), at(5), at(-1)]) expect(said(S(6400, 8), times(t)), 'SAID, BY THE FILE when it says').toEqual([[6400, t, 'hand']]);
+    for (const junk of [undefined, null, 'x', NaN, -5, 0, at(8, 9) + 0.5, String(at(8, 9)), 9e15]) expect(said(S(6400, 8), times(junk)), `SAID, BY THE FILE unreadable (${String(junk)}): the end of its day`).toEqual([[6400, dayEnd, 'hand']]);
+    for (const none of [undefined, null, 7, [], { said: null }]) expect(said(S(6400, 8), { figureTimes: none } as unknown as Partial<PlanBackup['plan']>), 'SAID, BY THE FILE no times').toEqual([[6400, dayEnd, 'hand']]);
+    // …and since batch 3, by its own words, whatever the times say
+    const words = [...wordsFor(S(6300, 9), []), ...wordsFor(S(6400, 8), [], 9)];
+    expect(said(S(6400, 8), { ...times(at(5)), words }), 'SAID its own words, each at its own time').toEqual([[6300, at(9), 'hand'], [6400, at(8, 9), 'hand']]);
   });
 
-  it('⭐ …ASKED AGAIN — where the backup\'s balance falls back, its reading deleted here: one its phone had put behind it does not stand in its place; one it never heard of, for a later day, does', () => {
-    const old = reading('old', dayOf(noon(12)), noon(12), 5000), its = reading('its', dayOf(D), D, 6400), there = [old, its], notes = { its: noon(1) };
-    const put: Pair = [64000, dayOf(noon(6)), noon(6)], theirs: Pair = [6400, dayOf(D), noon(2)];
-    expect(stands(put, theirs, noon(4), { here: [old], there, notes }), 'ASKED AGAIN put behind: the newest reading left').toEqual([5000, dayOf(noon(12)), undefined]);
-    expect(stands(put, theirs, noon(4), { there: [its], notes }), 'ASKED AGAIN put behind, and no reading is left').toEqual([6400, dayOf(D), noon(2)]);
-    expect(stands([7000, dayOf(noon(3)), noon(3)], theirs, noon(4), { here: [old], there, notes }), 'ASKED AGAIN never heard of').toEqual([7000, dayOf(noon(3)), undefined]);
-    expect(stands([7000, '2099-01-01', noon(3)], theirs, noon(4), { here: [old], there, notes }), 'ASKED AGAIN one dated to come').toEqual([5000, dayOf(noon(12)), undefined]);
-    // This device's own is of a reading too, which the backup has moved to an earlier day: gone as well, it does not stand.
-    const y = reading('y', dayOf(noon(3)), noon(3), 7000), moved = reading('y', dayOf(noon(10)), noon(2), 6900);
-    expect(stands([7000, dayOf(noon(3)), noon(3)], theirs, noon(4), { here: [old, y], there: [...there, moved], notes }), 'ASKED AGAIN its own reading gone too').toEqual([6900, dayOf(noon(10)), undefined]);
-    // The very same balance, its reading gone here: it falls with the backup's.
-    expect(stands([6400, dayOf(D), D], [6400, dayOf(D), D], D + H, { here: [old], there, notes }), 'ASKED AGAIN the same one').toEqual([5000, dayOf(noon(12)), undefined]);
-  });
-
-  it('⭐ …TYPED AFTER THAT READING — a balance the backup\'s phone typed for the day of the journal\'s newest reading stands where it was said after that reading was last written, as on one device; else, and without the times, the reading\'s', () => {
-    const here = (ts: number) => ({ here: [reading('noon', dayOf(D), ts, 6100)] });
-    const mine: Pair = [6100, dayOf(D), D - 2 * H];
-    expect(stands(mine, PHONE, D - 3 * H, here(D - 2 * H)), 'TYPED AFTER').toEqual(PHONE);
-    expect(stands(mine, PHONE, D - 3 * H, here(D + H)), 'TYPED AFTER the reading written again since').toEqual([6100, dayOf(D), undefined]);
-    expect(stands([6100, dayOf(D), 0], [6400, dayOf(D), 0], 0, here(D - 2 * H)), 'TYPED AFTER no times').toEqual([6100, dayOf(D), undefined]);
+  it('⭐ KEPT, DIFFERING — a dated figure that comes out as this device shows it is counted once where it differs from the backup\'s, never where it is the same', () => {
+    const mine = rd('mine', 3, 9, 6400, 1600), dev = { dayLog: [mine], ...S(6400, 3), ...C(1600, 3) };
+    story('KEPT, DIFFERING', { dev, there: [mine], theirs: { ...S(6000, 10), ...C(1600, 10) }, is: { S: [6400, 3], C: [1600, 3] } }, { settingsChanged: 0, datedKept: 2, keptDiffering: ['advisorActualBlocBalance'] });
+    story('KEPT, DIFFERING not on a device that is not in use', { dev: { planLoaded: false, dayLog: [], ...S(6400, 3) }, theirs: S(6000, 10), is: { S: [6400, 3] } }, { inUse: false, keptDiffering: [] });
+    story('KEPT, DIFFERING cold storage', { dev: { coldStorageBtc: 2, coldStorageBtcAsOf: at(1) }, theirs: { coldStorageBtc: 1.5, coldStorageBtcAsOf: at(9) }, is: {} }, { keptDiffering: ['coldStorageBtc'] });
   });
 });
 
@@ -473,6 +596,7 @@ describe('⭐ Restore — R5: the Undo\'s units', () => {
     expect(pair.find((f) => f.field === 'advisorActualBlocBalanceAsOf'), 'UNITS before and after').toEqual(
       { field: 'advisorActualBlocBalanceAsOf', before: '2026-02-01', after: '2026-02-10' });
     expect(p.counts.settingsChanged, 'UNITS two settings change (the unit lists three fields)').toBe(2);
+    expect(planRestore(device({ advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-02-01' }), backup({}, { advisorActualBlocBalance: 6000, advisorActualBlocBalanceAsOf: '2026-02-10' })).counts.settingsChanged, 'UNITS both halves change: one setting').toBe(1);
   });
 
   it('⭐ UNPRINTABLE — a number JSON cannot carry is never recorded: after a reload the Undo would write null', () => {
@@ -610,238 +734,11 @@ describe('⭐ Restore — what the screen is told', () => {
   });
 });
 
-// ── The sweep: devices and backups nobody wrote by hand ─────────────────────────────────────────────────────────────
-const H = 3_600_000;
+/** A reading as an app from before batch 3 wrote one: both balances, and the liquidation price that was typed then. */
 const fullReading = (id: string, date: string, ts: number, strikeBal: number, extra: Record<string, unknown> = {}): DayEvent =>
   ({ id, date, ts, kind: 'balanceReading', reading: { strikeBal, strikeLtv: 0.2, cbBal: strikeBal / 4, cbLiqPrice: 40000 + strikeBal }, ...extra } as DayEvent);
-/** The three figures as a reading sets them (in step with it, as the journal keeps them). */
-const fromReading = (e: DayEvent) => {
-  const v = (e as Extract<DayEvent, { kind: 'balanceReading' }>).reading;
-  return { advisorActualBlocBalance: v.strikeBal, advisorActualBlocBalanceAsOf: e.date, cbLoanBalance: v.cbBal, cbLoanBalanceAsOf: e.date,
-    cbLiquidationPrice: v.cbLiqPrice, cbLiquidationPriceAsOf: e.date };
-};
-const THREE = ['advisorActualBlocBalance', 'advisorActualBlocBalanceAsOf', 'cbLoanBalance', 'cbLoanBalanceAsOf', 'cbLiquidationPrice', 'cbLiquidationPriceAsOf'];
-/** What the journal's own rule would do at the next entry, on the device after the restore: {} when nothing moves. */
-const nextEntryMoves = (dev: Dev, p: RestorePlan) => {
-  const after = applied(dev, p) as Record<string, unknown>;
-  return deriveReadingAnchors(p.records.dayLog, {
-    advisorActualBlocBalance: after.advisorActualBlocBalance as number, advisorActualBlocBalanceAsOf: (after.advisorActualBlocBalanceAsOf ?? null) as string | null,
-    cbLoanBalance: after.cbLoanBalance as number, cbLoanBalanceAsOf: (after.cbLoanBalanceAsOf ?? null) as string | null,
-    cbLiquidationPrice: after.cbLiquidationPrice as number, cbLiquidationPriceAsOf: (after.cbLiquidationPriceAsOf ?? null) as string | null,
-  });
-};
 
-describe('⭐ Restore — R4b: where the journal\'s newest reading is not the file\'s own newest, or the file\'s figure rests on a reading this journal no longer holds, the journal\'s rule decides (Claude Code\'s runs of v1.2, Medium A, and of v1.4, Minor 6; v1.4, v1.5)', () => {
-  it('⭐ R4B TIE — a backup made in the morning, a reading logged that afternoon: the afternoon\'s figures stand, all three, and are not written', () => {
-    const am = fullReading('am', '2026-03-05', NOW - 10 * H, 6000), pm = fullReading('pm', '2026-03-05', NOW - 4 * H, 6400);
-    const dev = device({ dayLog: [am, pm], ...fromReading(pm) });
-    const p = planRestore(dev, backup({ dayLog: [am] }, { income: 4000, ...fromReading(am) }));
-    expect(latestReading(p.records.dayLog)?.id, 'R4B TIE premise: the newest reading is this device\'s own, which the file never saw').toBe('pm');
-    expect(THREE.filter((k) => k in p.settings), 'R4B TIE none of the three is written').toEqual([]);
-    expect([p.counts.settingsChanged, p.counts.datedKept], 'R4B TIE nothing changes; three pairs kept').toEqual([0, 3]);
-    expect(nextEntryMoves(dev, p), 'R4B TIE the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B TO COME — this device\'s reading dated ahead is still its journal\'s newest: it stands', () => {
-    const NOON = Date.parse('2026-06-15T12:00:00');
-    const mine = fullReading('ahead', '2026-06-25', NOON - DAY, 6400), filed = fullReading('filed', '2026-06-10', NOON - 5 * DAY, 6000);
-    const dev = device({ dayLog: [filed, mine], ...fromReading(mine) });
-    const p = planRestore(dev, backup({ dayLog: [filed] }, fromReading(filed)), NOON);
-    expect(THREE.filter((k) => k in p.settings), 'R4B TO COME none is written').toEqual([]);
-    expect(nextEntryMoves(dev, p), 'R4B TO COME the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B THE FILE\'S OWN — the file\'s figure against the file\'s own readings stays as the file has it, key for key', () => {
-    // A backup whose figure is older than its own newest reading (a reading that reached that device by a sync, which
-    // moves no figure): the restore writes the file's figure, not the reading's — as the file holds it.
-    const mine = fullReading('mine', '2026-02-01', T(40), 5000), filed = fullReading('filed', '2026-02-14', T(30), 5835);
-    const dev = device({ dayLog: [mine], ...fromReading(mine) });
-    const p = planRestore(dev, backup({ dayLog: [filed] }, { advisorActualBlocBalance: 5500, advisorActualBlocBalanceAsOf: '2026-02-10' }));
-    expect([p.settings.advisorActualBlocBalance, p.settings.advisorActualBlocBalanceAsOf], 'R4B THE FILE\'S OWN').toEqual([5500, '2026-02-10']);
-  });
-
-  it('⭐ R4B A NEWER COPY — a reading both hold, edited here since the backup: this device\'s copy is one the file never saw', () => {
-    const filed = fullReading('r', '2026-03-05', NOW - 10 * H, 6000), edited = { ...fullReading('r', '2026-03-05', NOW - 2 * H, 6400), at: NOW - 10 * H } as DayEvent;
-    const dev = device({ dayLog: [edited], ...fromReading(edited) });
-    const p = planRestore(dev, backup({ dayLog: [filed] }, fromReading(filed)));
-    expect(p.counts.days.already, 'R4B A NEWER COPY premise: this device\'s copy is the newer').toBe(1);
-    expect(THREE.filter((k) => k in p.settings), 'R4B A NEWER COPY none is written').toEqual([]);
-    // …and where the file's figure rests on NO reading (typed on the file's device that day), only the copy's stamp
-    // tells this device's newer copy from the file's own: the journal's rule decides, and this device's figure stands.
-    const typedThere = planRestore(dev, backup({ dayLog: [filed] }, { ...fromReading(filed), advisorActualBlocBalance: 6050 }));
-    expect('advisorActualBlocBalance' in typedThere.settings, 'R4B A NEWER COPY a figure typed there: not written over this device\'s').toBe(false);
-    expect(nextEntryMoves(dev, typedThere), 'R4B A NEWER COPY a figure typed there: the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B DELETED HERE — the file\'s newest reading was deleted on this device since: an older reading of the same day is left the journal\'s newest, and this device\'s figures stand (v1.4)', () => {
-    // The backup holds two readings of one day and keeps its figures by the later. This device deleted the later since
-    // (its note holds it back), and its figures fell back to the earlier — the same day, so R4 gives the file's. The
-    // journal's newest reading is then one the file HOLDS, only not the file's newest: v1.3 asked the first, wrote the
-    // deleted reading's figures, and the next entry took them back (found by the reviewer's replay of histories).
-    const am = fullReading('am', '2026-03-05', NOW - 10 * H, 6000), pm = fullReading('pm', '2026-03-05', NOW - 8 * H, 6400);
-    const dev = device({ dayLog: [am], deletedDayEvents: { pm: NOW - 2 * H }, ...fromReading(am) });
-    const p = planRestore(dev, backup({ dayLog: [am, pm] }, { income: 4000, ...fromReading(pm) }));
-    expect([p.counts.days.stayDeleted, latestReading(p.records.dayLog)?.id], 'R4B DELETED HERE premise: the later reading stays deleted; the journal\'s newest is one the file holds').toEqual([1, 'am']);
-    expect(THREE.filter((k) => k in p.settings), 'R4B DELETED HERE none of the three is written').toEqual([]);
-    expect(nextEntryMoves(dev, p), 'R4B DELETED HERE the next entry moves nothing').toEqual({});
-    // The same, the file's figure typed on its device that day (it rests on no reading, so it is not the fallback's
-    // case): the journal's newest is not the file's own newest, and the journal's rule decides — v1.4's trigger.
-    const typedThere = planRestore(dev, backup({ dayLog: [am, pm] }, { income: 4000, ...fromReading(pm), advisorActualBlocBalance: 6450 }));
-    expect('advisorActualBlocBalance' in typedThere.settings, 'R4B DELETED HERE, typed there: not written').toBe(false);
-    expect(nextEntryMoves(dev, typedThere), 'R4B DELETED HERE, typed there: the next entry moves nothing').toEqual({});
-    // A deleted reading dated AFTER what is left (v1.4's limit, settled in v1.5). Its date is the newer, so R4 gives the
-    // file's figures — the deleted reading's own. They rest on a reading this journal no longer holds: they fall back, as
-    // the journal's rule does on a deletion, to the newest reading left; that is this device's own pair, so nothing is
-    // written. A reading that stays deleted takes its balance with it.
-    const later = fullReading('pm', '2026-03-06', NOW - 8 * H, 6400);
-    const q = planRestore(dev, backup({ dayLog: [am, later] }, { income: 4000, ...fromReading(later) }));
-    expect([q.counts.days.stayDeleted, latestReading(q.records.dayLog)?.id], 'R4B DELETED HERE, a later day, premise').toEqual([1, 'am']);
-    expect(THREE.filter((k) => k in q.settings), 'R4B DELETED HERE, a later day: the deleted reading\'s figures do not come back').toEqual([]);
-    expect([q.counts.datedKept, q.counts.keptDiffering], 'R4B DELETED HERE, a later day: three pairs stay this device\'s, each differing from the backup\'s').toEqual([3, ['advisorActualBlocBalance', 'cbLoanBalance', 'cbLiquidationPrice']]);
-    expect(nextEntryMoves(dev, q), 'R4B DELETED HERE, a later day: the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B THE TRAP — the fallback is never written over a figure this device dated later (R4, asked again)', () => {
-    // This device read 6,000 on Mar 4 and typed 6,100 on Mar 5. A reading of Mar 6 reached it by a sync (a sync sets no
-    // balance) and was deleted here. The file's figure is that reading's. Falling back to Mar 4's reading and WRITING it
-    // would put an older date over this device's own (Claude Code's fix14a, bare: 118 pairs in 30,000 histories).
-    const am = fullReading('am', '2026-03-04', NOW - 30 * H, 6000), gone = fullReading('gone', '2026-03-06', NOW - 8 * H, 6400);
-    const typed = { ...fromReading(am), advisorActualBlocBalance: 6100, advisorActualBlocBalanceAsOf: '2026-03-05' };
-    const dev = device({ dayLog: [am], deletedDayEvents: { gone: NOW - 2 * H }, ...typed });
-    const p = planRestore(dev, backup({ dayLog: [am, gone] }, { income: 4000, ...fromReading(gone) }));
-    expect([p.counts.days.stayDeleted, latestReading(p.records.dayLog)?.id], 'R4B THE TRAP premise: the file\'s newest stays deleted; Mar 4\'s reading is left newest').toEqual([1, 'am']);
-    expect(['advisorActualBlocBalance' in p.settings, 'advisorActualBlocBalanceAsOf' in p.settings], 'R4B THE TRAP the typed pair stands, not written').toEqual([false, false]);
-    expect(THREE.filter((k) => k in p.settings), 'R4B THE TRAP Coinbase\'s pairs fall back to this device\'s own, not written').toEqual([]);
-    expect(nextEntryMoves(dev, p), 'R4B THE TRAP the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B FALLS BACK, WRITTEN — where this device\'s own figure is OLDER than the newest reading left, that reading\'s figure is written: settled at the restore, not at the next entry', () => {
-    // Mar 5's reading reached this device by a sync (a sync sets no balance): its figure is still Mar 1's. The file's
-    // figure is Mar 6's reading's, deleted here. The fallback is the journal's own on a deletion — to the newest reading
-    // left, though it is dated before the deleted one (the plain rule never takes an older reading: it would leave the
-    // file's figure, or this device's stale one for the next entry to move).
-    const am = fullReading('am', '2026-03-05', NOW - 30 * H, 6000), gone = fullReading('gone', '2026-03-06', NOW - 8 * H, 6400);
-    const stale = { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-03-01', cbLoanBalance: 1250, cbLoanBalanceAsOf: '2026-03-01', cbLiquidationPrice: 45000, cbLiquidationPriceAsOf: '2026-03-01' };
-    const dev = device({ dayLog: [am], deletedDayEvents: { gone: NOW - 2 * H }, ...stale });
-    expect(nextEntryMoves(dev, { settings: {}, records: { entries: [], deletions: {}, dayLog: [am], dayLogDeletions: {} } } as unknown as RestorePlan),
-      'R4B FALLS BACK, WRITTEN premise: before the restore, this device\'s next entry would take Mar 5\'s reading').toEqual(fromReading(am));
-    const p = planRestore(dev, backup({ dayLog: [am, gone] }, { income: 4000, ...fromReading(gone) }));
-    expect(p.counts.days.stayDeleted, 'R4B FALLS BACK, WRITTEN premise: the file\'s newest stays deleted').toBe(1);
-    expect(Object.fromEntries(THREE.map((k) => [k, p.settings[k]])), 'R4B FALLS BACK, WRITTEN the reading left, not the deleted one, and not this device\'s stale figure').toEqual(fromReading(am));
-    expect(nextEntryMoves(dev, p), 'R4B FALLS BACK, WRITTEN the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B NO READING LEFT — the file\'s only reading is deleted here: nothing to fall back to, so this device\'s figure stands', () => {
-    const only = reading('only', '2026-03-06', NOW - 8 * H, 6400);
-    const dev = device({ dayLog: [draw('d', '2026-03-01', T(20))], deletedDayEvents: { only: NOW - 2 * H }, advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-03-02' });
-    const p = planRestore(dev, backup({ dayLog: [only] }, { income: 4000, advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-06' }));
-    expect([p.counts.days.stayDeleted, latestReading(p.records.dayLog)], 'R4B NO READING LEFT premise').toEqual([1, null]);
-    expect(['advisorActualBlocBalance' in p.settings, 'advisorActualBlocBalanceAsOf' in p.settings], 'R4B NO READING LEFT not written').toEqual([false, false]);
-    expect([p.counts.datedKept, p.counts.keptDiffering], 'R4B NO READING LEFT counted as kept, and as differing').toEqual([1, ['advisorActualBlocBalance']]);
-    // …and a figure that rests on NO reading of the file's (typed there) is R4's as ever: written
-    const typedThere = planRestore(dev, backup({ dayLog: [only] }, { advisorActualBlocBalance: 6450, advisorActualBlocBalanceAsOf: '2026-03-06' }));
-    expect([typedThere.settings.advisorActualBlocBalance, typedThere.settings.advisorActualBlocBalanceAsOf], 'R4B NO READING LEFT a figure typed on the file\'s device is the file\'s').toEqual([6450, '2026-03-06']);
-  });
-
-  it('⭐ R4B NO FIGURE HERE — a device that never dated the figure has none to keep: the file\'s stands, though its reading is deleted here (v1.6; Claude Code\'s lead 2)', () => {
-    // The control is R4B NO READING LEFT above: a DATED figure of this device's stands. Here it has none, so there is
-    // nothing to stand in the deleted reading's place, and v1.5 left the
-    // app's starting figure there (and said it was more up to date).
-    const only = fullReading('only', '2026-03-06', NOW - 8 * H, 6400), theirs = fromReading(only) as Record<string, unknown>;
-    const file = () => backup({ dayLog: [only] }, { income: 4000, ...theirs });
-    const none = { advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null };
-    const dev = device({ dayLog: [draw('d', '2026-03-01', T(20))], deletedDayEvents: { only: NOW - 2 * H }, ...none });
-    const p = planRestore(dev, file());
-    expect([p.counts.days.stayDeleted, latestReading(p.records.dayLog)], 'R4B NO FIGURE HERE premise: the reading stays deleted, and no reading is left').toEqual([1, null]);
-    expect(THREE.map((k) => p.settings[k]), 'R4B NO FIGURE HERE the file\'s three pairs are written').toEqual(THREE.map((k) => theirs[k]));
-    expect([p.counts.datedKept, p.counts.keptDiffering, p.counts.fromReadings, p.counts.settingsChanged], 'R4B NO FIGURE HERE nothing kept, nothing from a reading, six settings changed').toEqual([0, [], 0, 6]);
-    expect(nextEntryMoves(dev, p), 'R4B NO FIGURE HERE the next entry moves nothing').toEqual({});
-    expect(planRestore(applied(dev, p), file()).counts.settingsChanged, 'R4B NO FIGURE HERE the same file again changes nothing').toBe(0);
-    // Pair by pair: one figure dated here stands; the two this device never had are the file's.
-    const half = device({ dayLog: [draw('d', '2026-03-01', T(20))], deletedDayEvents: { only: NOW - 2 * H }, advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-03-02' });
-    const q = planRestore(half, file());
-    expect(['advisorActualBlocBalance' in q.settings, q.settings.cbLoanBalance, q.settings.cbLiquidationPrice, q.counts.keptDiffering], 'R4B NO FIGURE HERE pair by pair')
-      .toEqual([false, theirs.cbLoanBalance, theirs.cbLiquidationPrice, ['advisorActualBlocBalance']]);
-    // "A figure of its own" is a DATED one, whatever its size: a Coinbase balance of 0 this device dated (a loan paid
-    // off) stands, as any other; only a figure never dated is none.
-    const paidOff = device({ dayLog: [draw('d', '2026-03-01', T(20))], deletedDayEvents: { only: NOW - 2 * H }, ...none, cbLoanBalance: 0, cbLoanBalanceAsOf: '2026-03-02' });
-    const z = planRestore(paidOff, file());
-    expect(['cbLoanBalance' in z.settings, z.settings.advisorActualBlocBalance, z.counts.keptDiffering], 'R4B NO FIGURE HERE a dated 0 is a figure of this device\'s').toEqual([false, 6400, ['cbLoanBalance']]);
-    // With a reading left to fall back to, a device with no figure takes the journal's — as the next entry would.
-    const am = fullReading('am', '2026-03-05', NOW - 30 * H, 6000);
-    const withOne = planRestore(device({ dayLog: [am], deletedDayEvents: { only: NOW - 2 * H }, ...none }), backup({ dayLog: [am, only] }, { ...theirs }));
-    expect(THREE.map((k) => withOne.settings[k]), 'R4B NO FIGURE HERE a reading left: the journal\'s figures').toEqual(THREE.map((k) => (fromReading(am) as Record<string, unknown>)[k]));
-  });
-
-  it('⭐ FROM READINGS — a figure the restore writes from a reading in the journal, not as the backup has it, is counted: the preview does not call it "the backup\'s" (v1.6; Claude Code\'s lead 1)', () => {
-    const am = fullReading('am', '2026-03-05', NOW - 30 * H, 6000), pm = fullReading('pm', '2026-03-06', NOW - 8 * H, 6400);
-    const theirs = { advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-06' };
-    const typed = { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-03-02' };
-    // the backup's reading is deleted here: the figure falls back to the reading left, which is neither side's setting
-    const fell = planRestore(device({ dayLog: [am], deletedDayEvents: { pm: NOW - 2 * H }, ...typed }), backup({ dayLog: [am, pm] }, theirs));
-    expect([fell.settings.advisorActualBlocBalance, fell.settings.advisorActualBlocBalanceAsOf, fell.counts.fromReadings, fell.counts.settingsChanged], 'FROM READINGS the reading left, counted')
-      .toEqual([6000, '2026-03-05', 1, 2]);
-    // the control: nothing deleted — R4 writes the backup's own figure, and none is counted
-    const plain = planRestore(device({ dayLog: [am], ...typed }), backup({ dayLog: [am, pm] }, theirs));
-    expect([plain.settings.advisorActualBlocBalance, plain.counts.fromReadings, plain.counts.settingsChanged], 'FROM READINGS the backup\'s own: none counted').toEqual([6400, 0, 2]);
-    // a kept figure is not a written one, and a device not in use has no rule to run
-    const kept = planRestore(device({ dayLog: [am], deletedDayEvents: { pm: NOW - 2 * H }, advisorActualBlocBalance: 7000, advisorActualBlocBalanceAsOf: '2026-03-07' }), backup({ dayLog: [am, pm] }, theirs));
-    const fresh = planRestore(device({ planLoaded: false }), backup({ dayLog: [am, pm] }, theirs));
-    expect([kept.counts.fromReadings, fresh.counts.inUse, fresh.counts.fromReadings], 'FROM READINGS a kept figure; a device not in use').toEqual([0, false, 0]);
-  });
-
-  it('⭐ SAID — each dated figure the restore writes says when it was last true: the end of its own day, never after the backup was made for a figure of the backup\'s; a reading\'s own day for a reading\'s; 0 where it was never dated (v1.7: R4, across devices)', () => {
-    expect([saidAt('2026-03-06'), saidAt('2026-12-31'), saidAt(1234), saidAt(null), saidAt(undefined), saidAt('abc'), saidAt('2026-13-01'), saidAt(NaN)], 'SAID the day\'s end, a stamp as it is, 0 for no date')
-      .toEqual([endOf(2026, 3, 6), endOf(2026, 12, 31), 1234, 0, 0, 0, 0, 0]);
-    const made = new Date(2026, 2, 10, 9, 30).getTime(), now = made + 40 * DAY;
-    const file = (settings: Record<string, unknown>, dayLog: DayEvent[] = []) => ({ ...backup({ dayLog }, settings), exportedAt: new Date(made).toISOString() });
-    // the backup's own figures, on a device in use: one dated days before it, one the day it was made, one never dated; cold storage by its stamp
-    const none = { advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null, coldStorageBtc: 0, coldStorageBtcAsOf: null };
-    const theirs = { income: 4200, advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-06', cbLoanBalance: 300, cbLoanBalanceAsOf: '2026-03-10',
-      cbLiquidationPrice: 41000, cbLiquidationPriceAsOf: null, coldStorageBtc: 0.5, coldStorageBtcAsOf: made - 5 * DAY };
-    const d = draw('d', '2026-03-01', T(20));
-    const said = { advisorActualBlocBalance: endOf(2026, 3, 6), cbLoanBalance: made, cbLiquidationPrice: 0, coldStorageBtc: made - 5 * DAY };
-    expect(planRestore(device({ dayLog: [d], ...none }), file(theirs), now).said, 'SAID the backup\'s figures; a setting with no date says nothing').toEqual(said);
-    expect(planRestore(device({ planLoaded: false, ...none }), file(theirs), now).said, 'SAID … the same on a device not in use').toEqual(said);
-    // dated ahead by a fast clock: no later than the backup was made
-    expect(planRestore(device({ dayLog: [d], ...none }), file({ advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-12', coldStorageBtc: 0.5, coldStorageBtcAsOf: made + 9 * DAY }), now).said, 'SAID never after the backup was made')
-      .toEqual({ advisorActualBlocBalance: made, coldStorageBtc: made });
-    // a figure this device keeps is not written, so nothing is said of it
-    expect(planRestore(device({ dayLog: [d], ...none, advisorActualBlocBalance: 7000, advisorActualBlocBalanceAsOf: '2026-03-20' }), file({ income: 4200, advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-06' }), now).said, 'SAID a kept figure: nothing').toEqual({});
-    // the journal's newer reading decides (R4b): the figure is the reading's word, and its day may be after the backup
-    const later = reading('later', '2026-03-15', T(4), 7100);
-    const byReading = planRestore(device({ dayLog: [later], ...none }), file({ advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-06' }), now);
-    expect([byReading.settings.advisorActualBlocBalance, byReading.said], 'SAID a reading\'s figure: the reading\'s own day').toEqual([7100, { advisorActualBlocBalance: endOf(2026, 3, 15) }]);
-  });
-
-  it('⭐ SAID, BY THE FILE — a backup that carries when its device said each balance, and when it last heard from the others: at the end of the balance\'s day, or at that contact where it is later, and never later than it was said; without the times, or unreadable, the day (v1.9)', () => {
-    const at = (d: number, h: number) => new Date(2026, 2, d, h).getTime(), made = at(20, 9), later = made + 40 * DAY, dayEnd = endOf(2026, 3, 6);
-    const said = (figureTimes: unknown, dayLog: DayEvent[] = [], now = later) => {
-      const b = backup({}, { advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-03-06' });
-      const file = { ...b, exportedAt: new Date(made).toISOString(), plan: { ...b.plan, figureTimes } } as unknown as PlanBackup;
-      const own = { advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null };
-      const [inUse, fresh] = [{ dayLog: [draw('d', '2026-03-01', T(20)), ...dayLog] }, { planLoaded: false, dayLog: [] }].map((d) => planRestore(device({ ...own, ...d }), file, now).said.advisorActualBlocBalance);
-      if (dayLog.length === 0) expect(fresh, 'BY THE FILE the same on a device not in use').toBe(inUse);
-      return inUse;
-    };
-    const times = (balance: unknown, heard: unknown) => ({ said: { advisorActualBlocBalance: balance }, heard });
-    expect(said(times(at(6, 9), at(2, 9))), 'BY THE FILE typed that day at nine: at nine — one typed elsewhere that afternoon wins').toBe(at(6, 9));
-    expect(said(times(at(12, 9), at(2, 9))), 'BY THE FILE logged days later, in contact before that day: the end of its day').toBe(dayEnd);
-    expect(said(times(at(12, 9), at(10, 9))), 'BY THE FILE set back by a deletion after the last contact: at that contact — what it had heard of stays behind').toBe(at(10, 9));
-    expect(said(times(at(12, 9), at(15, 9))), 'BY THE FILE in contact since: when it was said').toBe(at(12, 9));
-    for (const none of [0, 'x', null]) expect(said(times(at(12, 9), none)), `BY THE FILE never in contact, or a contact it can't read (${none}): the end of its day`).toBe(dayEnd);
-    expect(said(times(at(6, 9), 0)), 'BY THE FILE …never later than it was said').toBe(at(6, 9));
-    const fast = later + 3 * 3_600_000;
-    expect(said(times(fast, fast)), 'BY THE FILE a clock that ran three hours fast there: its times are in order all the same').toBe(fast);
-    expect(said(times(9e15, 9e15)), 'BY THE FILE a time no clock gave: a day ahead at most').toBe(later + DAY);
-    for (const junk of [undefined, null, 7, 'x', [], {}, { said: null, heard: at(10, 9) }, { said: {}, heard: at(10, 9) }, times('x', at(10, 9)), times(NaN, Infinity), times(-5, at(10, 9)), times(at(12, 9) + 0.5, at(10, 9)), times(String(at(12, 9)), at(10, 9))])
-      expect(said(junk), `BY THE FILE unreadable (${JSON.stringify(junk)}): the end of its day`).toBe(dayEnd);
-    // …and it is the FILE's word: a balance the journal's newer reading decides (R4b) goes by the reading's day — or by now, while that day lasts.
-    const newest = [reading('later', '2026-03-08', T(4), 7100)];
-    expect(said(times(at(6, 9), at(19, 9)), newest), 'BY THE FILE a reading\'s balance: the reading\'s day').toBe(endOf(2026, 3, 8));
-    expect(said(times(at(6, 9), at(19, 9)), newest, at(8, 15)), 'BY THE FILE a reading\'s balance, on its day: now').toBe(at(8, 15));
-  });
-
+describe('⭐ Restore — a file the journal cannot read, and a month deleted here that gains an entry', () => {
   it('⭐ ONE ID TWICE, ONE UNREADABLE — the restore reads the FIRST copy of an id, as the merge does: a second copy is never merged, offered or brought back; an unreadable first copy refuses the file (Claude Code\'s lead 9)', () => {
     const good = reading('r', '2026-03-05', T(12), 6000);
     const bad = { id: 'r', date: '2026-03-05', ts: T(6), kind: 'balanceReading', reading: { strikeBal: 'six thousand', strikeLtv: 0.2 } } as unknown as DayEvent;
@@ -855,128 +752,10 @@ describe('⭐ Restore — R4b: where the journal\'s newest reading is not the fi
     expect([planRestore(dev(), backup({ dayLog: [bad, good] })).counts.unreadable, planRestore(dev({ r: T(1) }), backup({ dayLog: [bad, good] })).counts.unreadable], 'ONE ID TWICE bad first: refused').toEqual([1, 1]);
   });
 
-  it('⭐ R4B FILE\'S OWN, ONE PAIR ORPHANED — the journal\'s newest IS the file\'s own newest, and still a pair that rests on a reading deleted here is not written', () => {
-    // The newest reading carries Strike's figure alone and both hold it: R4 stands for Strike's pair. Coinbase's two
-    // rest on an older reading this device deleted; the newest reading carries neither, so there is nothing to fall
-    // back to and this device's stand.
-    const top = reading('top', '2026-03-08', T(10), 2000), older = fullReading('older', '2026-03-03', T(15), 1200);
-    const dev = device({ dayLog: [top], deletedDayEvents: { older: T(5) }, advisorActualBlocBalance: 1900, advisorActualBlocBalanceAsOf: '2026-03-07',
-      cbLoanBalance: 200, cbLoanBalanceAsOf: '2026-03-01', cbLiquidationPrice: 32000, cbLiquidationPriceAsOf: '2026-03-01' });
-    const p = planRestore(dev, backup({ dayLog: [older, top] }, { ...fromReading(older), advisorActualBlocBalance: 2000, advisorActualBlocBalanceAsOf: '2026-03-08' }));
-    expect([latestReading(p.records.dayLog)?.id, p.counts.days.stayDeleted], 'R4B FILE\'S OWN premise: the journal\'s newest is the file\'s own newest').toEqual(['top', 1]);
-    expect([p.settings.advisorActualBlocBalance, p.settings.advisorActualBlocBalanceAsOf], 'R4B FILE\'S OWN Strike\'s pair is the file\'s (R4)').toEqual([2000, '2026-03-08']);
-    expect(['cbLoanBalance' in p.settings, 'cbLiquidationPrice' in p.settings], 'R4B FILE\'S OWN Coinbase\'s pairs, resting on the deleted reading, are not written').toEqual([false, false]);
-    expect([p.counts.datedKept, p.counts.keptDiffering], 'R4B FILE\'S OWN the counts').toEqual([2, ['cbLoanBalance', 'cbLiquidationPrice']]);
-    expect(nextEntryMoves(dev, p), 'R4B FILE\'S OWN the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B MOVED HERE — the file\'s newest reading was moved to an earlier day on this device since (its newer copy): the same', () => {
-    const am = fullReading('am', '2026-03-05', NOW - 10 * H, 6000), pm = fullReading('pm', '2026-03-05', NOW - 8 * H, 6400);
-    const moved = { ...fullReading('pm', '2026-03-01', NOW - 2 * H, 6400), at: NOW - 8 * H } as DayEvent;
-    const dev = device({ dayLog: [am, moved], ...fromReading(am) });
-    const p = planRestore(dev, backup({ dayLog: [am, pm] }, { income: 4000, ...fromReading(pm) }));
-    expect(latestReading(p.records.dayLog)?.id, 'R4B MOVED HERE premise: the journal\'s newest is the reading the file holds').toBe('am');
-    expect(THREE.filter((k) => k in p.settings), 'R4B MOVED HERE none of the three is written').toEqual([]);
-    expect(nextEntryMoves(dev, p), 'R4B MOVED HERE the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B BROUGHT IN — a reading the backup brings in is newer than a figure this device keeps: the figure is that reading\'s at once, not at the next entry (the limit until v1.10)', () => {
-    // Two devices. The file's newest reading carries Strike's figure alone and was deleted here since; an older reading
-    // of the file's, which this device never held, carries Coinbase's figures and is dated after this device's own.
-    // (Strike's pair: the file's rests on the deleted reading and this device's own is dated later than the reading
-    // left — so since v1.5 this device's stands too. Before, the deleted reading's 2,000 went over the 7,750 typed here.)
-    const top = reading('top', '2026-03-08', T(10), 2000), brought = fullReading('brought', '2026-03-07', T(9), 3500);
-    const dev = device({ dayLog: [draw('d', '2026-03-01', T(20))], deletedDayEvents: { top: T(5) }, advisorActualBlocBalance: 7750, advisorActualBlocBalanceAsOf: '2026-03-08',
-      cbLoanBalance: 200, cbLoanBalanceAsOf: '2026-03-04', cbLiquidationPrice: 32000, cbLiquidationPriceAsOf: '2026-03-04' });
-    const p = planRestore(dev, backup({ dayLog: [brought, top] }, { advisorActualBlocBalance: 2000, advisorActualBlocBalanceAsOf: '2026-03-08',
-      cbLoanBalance: SEED_CB, cbLoanBalanceAsOf: null, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null }));
-    expect([latestReading(p.records.dayLog)?.id, p.counts.datedKept, p.counts.fromReadings], 'R4B BROUGHT IN the journal\'s newest is the reading brought in; one pair is kept, two are its').toEqual(['brought', 1, 2]);
-    expect('advisorActualBlocBalance' in p.settings, 'R4B BROUGHT IN the deleted reading\'s figure is not written over the one typed here').toBe(false);
-    expect(p.settings, 'R4B BROUGHT IN the brought-in reading\'s figures')
-      .toMatchObject({ cbLoanBalance: 875, cbLoanBalanceAsOf: '2026-03-07', cbLiquidationPrice: 43500, cbLiquidationPriceAsOf: '2026-03-07' });
-    expect([p.said.cbLoanBalance, p.said.cbLiquidationPrice], 'R4B BROUGHT IN said when that reading\'s day ended: a newer one another device has said since still wins').toEqual([endOf(2026, 3, 7), endOf(2026, 3, 7)]);
-    expect(nextEntryMoves(dev, p), 'R4B BROUGHT IN the next entry moves nothing').toEqual({});
-  });
-
-  it('⭐ R4B MOVED THERE — the other story: the backup holds a newer copy of the reading a kept figure rests on: the figure is that of the reading left newest, at once (the limit until v1.10)', () => {
-    // This device holds two readings of Mar 8 and its figure is the later one's. On the device that made the file, that
-    // reading was moved a day back and the earlier one deleted. A restore adds: it takes the move (the newer copy) and
-    // keeps the reading the file deleted — now the journal's newest. R4 keeps this device's pair (its date is the
-    // newer), and the journal's rule moves it. (Claude Code's run of v1.4: 1 of 30,000 replayed histories, 2 of its own.)
-    const early = reading('early', '2026-03-08', T(10), 4900), top = reading('top', '2026-03-08', T(9), 4100);
-    const movedThere = { ...reading('top', '2026-03-07', T(4), 4100), at: T(9) } as DayEvent;
-    const dev = device({ dayLog: [early, top], advisorActualBlocBalance: 4100, advisorActualBlocBalanceAsOf: '2026-03-08' });
-    const p = planRestore(dev, backup({ dayLog: [movedThere], deletedDayEvents: { early: T(4) } }, { advisorActualBlocBalance: 4100, advisorActualBlocBalanceAsOf: '2026-03-07' }));
-    expect([latestReading(p.records.dayLog)?.id, p.records.dayLog.find((e) => e.id === 'top')?.date, p.counts.days.updated],
-      'R4B MOVED THERE premise: the move is taken, the reading the file deleted stays and is left newest').toEqual(['early', '2026-03-07', 1]);
-    expect(p.settings, 'R4B MOVED THERE').toMatchObject({ advisorActualBlocBalance: 4900, advisorActualBlocBalanceAsOf: '2026-03-08' });
-    expect([p.counts.datedKept, nextEntryMoves(dev, p)], 'R4B MOVED THERE the next entry moves nothing').toEqual([0, {}]);
-  });
-
-  it('⭐ R4B CHANGED THERE — the reading a kept figure rests on was corrected, or moved to an earlier day, on the device that made the backup: its copy is the newer, and the figure is what the journal\'s newest gives now, at once (v1.10)', () => {
-    const mine = reading('r', '2026-03-08', T(9), 4100), old = reading('old', '2026-03-01', T(20), 3900);
-    const dev = device({ dayLog: [old, mine], advisorActualBlocBalance: 4100, advisorActualBlocBalanceAsOf: '2026-03-08' });
-    const [corrected, moved] = [{ ...reading('r', '2026-03-08', T(4), 4150), at: T(9) }, { ...reading('r', '2026-03-05', T(4), 4150), at: T(9) }] as DayEvent[];
-    for (const [what, copy] of [['corrected', corrected], ['moved', moved]] as const) {
-      const p = planRestore(dev, backup({ dayLog: [old, copy] }, { advisorActualBlocBalance: 4000, advisorActualBlocBalanceAsOf: '2026-03-02' }));
-      expect(p.settings, `R4B CHANGED THERE ${what}`).toMatchObject({ advisorActualBlocBalance: 4150, advisorActualBlocBalanceAsOf: copy.date });
-    }
-    // …or it was deleted here, with none to go back to, and the backup shows that the balance was its: the one the backup brings in is the newest (seed 2,416 of A PHONE LOST).
-    const left = planRestore(device({ dayLog: [], deletedDayEvents: { r: T(3) }, advisorActualBlocBalance: 4100, advisorActualBlocBalanceAsOf: '2026-03-08' }), backup({ dayLog: [old, mine] }, { advisorActualBlocBalance: 4000, advisorActualBlocBalanceAsOf: '2026-03-02' }));
-    expect(left.settings, 'R4B CHANGED THERE left showing').toMatchObject({ advisorActualBlocBalance: 3900, advisorActualBlocBalanceAsOf: '2026-03-01' });
-    // …and with no reading of Strike's balance left, it stays: there is nothing to go back to.
-    const none = { ...corrected, kind: 'cbCollateralReading', cbCollateral: 1 } as unknown as DayEvent;
-    const p = planRestore(device({ dayLog: [mine], advisorActualBlocBalance: 4100, advisorActualBlocBalanceAsOf: '2026-03-08' }), backup({ dayLog: [none] }, { advisorActualBlocBalance: 4000, advisorActualBlocBalanceAsOf: '2026-03-02' }));
-    expect(['advisorActualBlocBalance' in p.settings, p.counts.datedKept], 'R4B CHANGED THERE nothing to go back to').toEqual([false, 1]);
-  });
-
-  it('⭐ R4B BY ITS OWN JOURNAL — whether the backup\'s balance is of a reading that is gone is asked of the backup\'s own journal, never of this one\'s older copy of a reading its device moved: so the same file again changes nothing (v1.10)', () => {
-    // There, a reading was moved to an earlier day, under one with Strike's balance alone: the Coinbase balance it had given
-    // stays, dated as it was. Here, that reading is as it was, and a balance was typed for its day. (HISTORIES' seed 318,749.)
-    const top = reading('top', '2026-03-08', T(10), 9000), was = { ...reading('r', '2026-03-08', T(9), 2000), reading: { strikeBal: 2000, strikeLtv: 0.2, cbBal: 300 } } as DayEvent;
-    const dev = device({ dayLog: [top, was], advisorActualBlocBalance: 2000, advisorActualBlocBalanceAsOf: '2026-03-08', cbLoanBalance: 645, cbLoanBalanceAsOf: '2026-03-08' });
-    const file = backup({ dayLog: [top, { ...was, date: '2026-03-02', ts: T(8) } as DayEvent] }, { advisorActualBlocBalance: 9000, advisorActualBlocBalanceAsOf: '2026-03-08', cbLoanBalance: 300, cbLoanBalanceAsOf: '2026-03-08' });
-    const after = applied(dev, planRestore(dev, file));
-    expect([after.cbLoanBalance, after.cbLoanBalanceAsOf], 'R4B BY ITS OWN JOURNAL of one day, and the file has no times: the file\'s').toEqual([300, '2026-03-08']);
-    expect(planRestore(after, file).counts.settingsChanged, 'R4B BY ITS OWN JOURNAL the same file again').toBe(0);
-  });
-
-  it('⭐ R4B AS IT WAS — a pair R4 keeps is not written where the journal\'s newest reading is this device\'s own: the restore has changed nothing it rests on, whatever the journal\'s rule would say', () => {
-    // This device read its balances on Mar 8, then typed Strike's balance that day (no reading behind it), so R4 keeps
-    // it: its date is newer than the file's. The file dates Coinbase's price later than this device does, so R4b runs —
-    // and this device's own reading is the newest: the typed balance stands until the next entry, as before the restore.
-    const mine = fullReading('mine', '2026-03-08', T(10), 6000);
-    const dev = device({ dayLog: [mine], ...fromReading(mine), advisorActualBlocBalance: 6100 });
-    const p = planRestore(dev, backup({}, { advisorActualBlocBalance: 5900, advisorActualBlocBalanceAsOf: '2026-03-02',
-      cbLiquidationPrice: 47000, cbLiquidationPriceAsOf: '2026-03-09' }));
-    expect([p.settings.cbLiquidationPrice, p.settings.cbLiquidationPriceAsOf], 'R4B NOT KEPT premise: R4b runs (a pair is written: the file\'s newer price)').toEqual([47000, '2026-03-09']);
-    expect(['advisorActualBlocBalance' in p.settings, 'advisorActualBlocBalanceAsOf' in p.settings], 'R4B NOT KEPT the typed pair stands').toEqual([false, false]);
-  });
-
-  it('⭐ SAME READING — R4b\'s copy of the journal\'s choice of reading is the journal\'s own, over 400 seeded journals', () => {
-    let reached = 0;
-    for (let seed = 1; seed <= 400; seed++) {
-      const r = rng(seed * 7919);
-      const log: DayEvent[] = [];
-      for (let i = 0, n = 1 + Math.floor(r() * 7); i < n; i++) {
-        const ts = NOW - Math.floor(r() * 4) * H;   // equal stamps happen: the tie goes to the later in the list
-        const e = fullReading(`r${i}`, `2026-03-0${1 + Math.floor(r() * 3)}`, ts, 1000 + i);
-        log.push(r() < 0.3 ? ({ ...e, at: ts - Math.floor(r() * 5) * H } as DayEvent) : e);
-        if (r() < 0.3) log.push(draw(`d${i}`, '2026-03-09', ts));
-      }
-      const pick = latestReading(log)!;
-      const NONE = { advisorActualBlocBalance: NaN, advisorActualBlocBalanceAsOf: null, cbLoanBalance: NaN, cbLoanBalanceAsOf: null, cbLiquidationPrice: NaN, cbLiquidationPriceAsOf: null };
-      const patch = deriveReadingAnchors(log, NONE);
-      expect([patch.advisorActualBlocBalance, patch.advisorActualBlocBalanceAsOf], `SAME READING seed ${seed}`).toEqual([(pick as Extract<DayEvent, { kind: 'balanceReading' }>).reading.strikeBal, pick.date]);
-      reached += log.filter((e) => e.kind === 'balanceReading' && e.date === pick.date).length > 1 ? 1 : 0;
-    }
-    expect(reached, 'SAME READING non-vacuity: same-day readings, where the order decides').toBeGreaterThan(50);
-  });
-
   it('⭐ UNREADABLE — a balance reading with no reading is counted, not merged, and nothing throws (Claude Code\'s run of v1.2, Minor 6)', () => {
     const broken = { id: 'b', date: '2026-03-05', ts: T(6), kind: 'balanceReading' } as unknown as DayEvent;
     const mine = fullReading('mine', '2026-03-01', T(10), 6000);
-    const dev = device({ dayLog: [mine], ...fromReading(mine) });
+    const dev = device({ dayLog: [mine], advisorActualBlocBalance: 6000, advisorActualBlocBalanceAsOf: '2026-03-01' });
     expect(planRestore(dev, backup({ dayLog: [broken] }, { advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-03-06' })).counts.unreadable, 'UNREADABLE merged').toBe(1);
     // …and where this device's note holds it back (the bring-back would put it in the journal)
     expect(planRestore(device({ deletedDayEvents: { b: T(2) } }), backup({ dayLog: [broken] })).counts.unreadable, 'UNREADABLE held back').toBe(1);
@@ -1021,7 +800,7 @@ describe('⭐ Restore — R4b: where the journal\'s newest reading is not the fi
     for (const [name, entry] of shapes) {
       const e = entry as unknown as DayEvent;
       expect(unreadableEntry(e), `UNREADABLE SHAPES ${name}`).toBe(true);
-      expect(planRestore(device({ dayLog: [mine], ...fromReading(mine) }), backup({ dayLog: [mine, e] })).counts.unreadable, `UNREADABLE SHAPES ${name}, merged`).toBe(1);
+      expect(planRestore(device({ dayLog: [mine] }), backup({ dayLog: [mine, e] })).counts.unreadable, `UNREADABLE SHAPES ${name}, merged`).toBe(1);
       expect(planRestore(device({ deletedDayEvents: { b: T(2) } }), backup({ dayLog: [e] })).counts.unreadable, `UNREADABLE SHAPES ${name}, held back by a note`).toBe(1);
     }
     expect(shapes.length, 'UNREADABLE SHAPES non-vacuity').toBe(29);
@@ -1049,21 +828,6 @@ describe('⭐ Restore — R4b: where the journal\'s newest reading is not the fi
     expect([p.counts.unreadable, p.counts.days.broughtBack], 'READABLE all of them come back').toEqual([0, fine.length]);
   });
 
-  it('⭐ KEPT, DIFFERING — a dated figure this device keeps is counted once where it differs from the backup\'s, never where it is the same (Minor 1)', () => {
-    const mine = fullReading('mine', '2026-03-08', T(10), 6400);
-    const dev = device({ dayLog: [mine], ...fromReading(mine) });
-    // the backup's balance is older and different; its two Coinbase figures are older and the same
-    const p = planRestore(dev, backup({ dayLog: [mine] }, { advisorActualBlocBalance: 6000, advisorActualBlocBalanceAsOf: '2026-03-01',
-      cbLoanBalance: 1600, cbLoanBalanceAsOf: '2026-03-01', cbLiquidationPrice: 46400, cbLiquidationPriceAsOf: '2026-03-01' }));
-    expect([p.counts.settingsChanged, p.counts.datedKept, p.counts.keptDiffering], 'KEPT, DIFFERING three kept, one of them differing, nothing changed').toEqual([0, 3, ['advisorActualBlocBalance']]);
-    // a device that is not in use keeps nothing: the backup becomes its plan
-    const fresh = planRestore(device({ planLoaded: false, advisorActualBlocBalanceAsOf: '2026-03-09' }), backup({}, { advisorActualBlocBalance: 6000, advisorActualBlocBalanceAsOf: '2026-03-01' }));
-    expect([fresh.counts.inUse, fresh.counts.keptDiffering], 'KEPT, DIFFERING not on a device that is not in use').toEqual([false, []]);
-    // the cold-storage balance is dated too (a stamp): kept where this device's is the newer, and named
-    const cold = planRestore(device({ coldStorageBtc: 2, coldStorageBtcAsOf: T(1) }), backup({}, { coldStorageBtc: 1.5, coldStorageBtcAsOf: T(9) }));
-    expect(['coldStorageBtc' in cold.settings, cold.counts.keptDiffering], 'KEPT, DIFFERING the cold balance').toEqual([false, ['coldStorageBtc']]);
-  });
-
   it('⭐ A DELETED MONTH GAINS AN ENTRY — counted in no month until its next edit, and the last step says so (Minor 3)', () => {
     const p = planRestore(device({ deletedMonths: { 3: T(2) }, dayLog: [draw('mine', '2026-02-03', T(20))] }),
       backup({ monthlyLog: [month(3, '2026-03-01', T(10))], dayLog: [draw('march', '2026-03-10', T(12))] }));
@@ -1076,6 +840,7 @@ describe('⭐ Restore — R4b: where the journal\'s newest reading is not the fi
   });
 });
 
+// ── The sweep: devices and backups nobody wrote by hand ─────────────────────────────────────────────────────────────
 // A seeded generator (mulberry32) over a small pool of ids and months, so every pairing turns up: only here, only in
 // the backup, both (either copy newer), deleted here (the note newer or older than the backup's copy), noted in the
 // backup, a "deleted" note older than the 90 days a note lasts, the same id twice in a file, a device whose own journal
@@ -1085,7 +850,7 @@ describe('⭐ Restore — R4b: where the journal\'s newest reading is not the fi
 // v1.2 (each a gap Claude Code's run of v1.1 found the sweep never reached): a file entry OLDER than a note past its 90
 // days (so an old note holds an entry back), an id twice on the DEVICE, a device with months and no entries, a device
 // with notes and nothing else, an empty backup, a signed-in device that has not loaded its plan, a month with no date.
-// (No Coinbase reading: nothing in planRestore reads a reading since R4 goes by the figure's own date.)
+// Batch 3: this device's log says what it shows, and every other backup carries its phone's words. (Seeds 1–600: the readings state Strike's balance alone.)
 function rng(seed: number) {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -1140,9 +905,8 @@ function baseWorld(seed: number) {
 // v1.3 — seeds 601–900 enrich the same worlds with what Claude Code's run of v1.2 found the sweep never made (its Minor
 // 9): every kind of entry, not only draws and readings; an entry edited since it was first logged (`at` ≠ `ts`); a month
 // edited since it was logged, and signed off; stamps and an export date ahead of the clock; Coinbase's and cold
-// storage's dated pairs; and the three figures IN STEP with each side's own newest reading, as the journal keeps them —
-// with a reading this device logged after the backup on a day the backup holds one, and one dated ahead (Medium A's
-// ground: ⭐ NEXT ENTRY KEEPS IT).
+// storage's dated pairs; and both balances IN STEP with each side's own newest reading, as the journal keeps them —
+// with a reading this device logged after the backup on a day the backup holds one, and one dated ahead (which waits).
 const KIND_OF: Record<string, (e: DayEvent) => DayEvent> = {
   e1: (e) => ({ ...e, kind: 'buy', amount: 0.01 } as DayEvent),
   e2: (e) => ({ ...e, kind: 'deposit', amount: 0.02, target: 'cold' } as DayEvent),
@@ -1160,7 +924,7 @@ const visible = (log: DayEvent[], notes: Record<string, number>, newest: boolean
 };
 function enrich(w: { dev: Dev; bak: PlanBackup }, seed: number) {
   const r = rng(seed * 31 + 7);
-  const dev = { ...w.dev }, bak = { ...w.bak, plan: { settings: { ...w.bak.plan.settings }, records: { ...w.bak.plan.records } } };
+  const dev = { ...w.dev }, bak: PlanBackup = { ...w.bak, plan: { settings: { ...w.bak.plan.settings }, records: { ...w.bak.plan.records } } };
   const touch = (log: DayEvent[]) => log.map((e0) => {
     let e = e0.kind === 'balanceReading' ? fullReading(e0.id, e0.date, e0.ts, (e0 as Extract<DayEvent, { kind: 'balanceReading' }>).reading.strikeBal) : (KIND_OF[e0.id] && e0.kind === 'draw' ? KIND_OF[e0.id](e0) : e0);
     if (r() < 0.2) e = { ...e, at: e.ts - (1 + Math.floor(r() * 5)) * H } as DayEvent;   // edited since it was first logged
@@ -1187,16 +951,21 @@ function enrich(w: { dev: Dev; bak: PlanBackup }, seed: number) {
     dev.deletedDayEvents = { ...dev.deletedDayEvents, xf: NOW - 2 * H };
     bak.plan.records.dayLog = [...(bak.plan.records.dayLog as DayEvent[]).filter((e) => e.id !== 'xf'), both, fullReading('xf', '2026-05-14', NOW - 6 * H, 6900)];
   }
-  // The three figures in step with each side's own newest reading; Coinbase's and cold's pairs carried as well.
-  const inStep = (log: DayEvent[], notes: Record<string, number>, newest: boolean) => { const R = latestReading(visible(log, notes, newest)); return R ? fromReading(R) : {}; };
+  // Both balances in step with each side's own newest reading; cold's pair carried as well, and a price typed before batch 3.
+  const inStep = (log: DayEvent[], notes: Record<string, number>, newest: boolean) => Object.fromEntries(BALANCE_FIGURES.flatMap((f) => {
+    const read = newestReading(visible(log, notes, newest), f, NOW);
+    return read ? [[f, read.value], [asOfField(f), read.day]] : [];
+  }));
   Object.assign(dev, { cbLoanBalance: 1000, cbLoanBalanceAsOf: '2026-01-05', cbLiquidationPrice: 40000, cbLiquidationPriceAsOf: '2026-01-05',
     coldStorageBtc: 0.9, coldStorageBtcAsOf: r() < 0.2 ? null : T(Math.floor(r() * 60)) }, inStep(dev.dayLog, dev.deletedDayEvents, true));
-  Object.assign(bak.plan.settings, { coldStorageBtc: 0.5, ...(r() < 0.8 ? { coldStorageBtcAsOf: T(Math.floor(r() * 60)) } : {}) },
+  Object.assign(bak.plan.settings, { cbLiquidationPrice: 45_000, cbLiquidationPriceAsOf: '2026-05-14', coldStorageBtc: 0.5, ...(r() < 0.8 ? { coldStorageBtcAsOf: T(Math.floor(r() * 60)) - 60_000 } : {}) },
     inStep(bak.plan.records.dayLog as DayEvent[], bak.plan.records.deletedDayEvents, false));
   return { dev, bak };
 }
 function world(seed: number) {
-  return seed > 600 ? enrich(baseWorld(seed), seed) : baseWorld(seed);
+  const { dev, bak } = seed > 600 ? enrich(baseWorld(seed), seed) : baseWorld(seed);
+  if (seed % 2 === 0) bak.plan.words = wordsFor(bak.plan.settings, bak.plan.records.dayLog as DayEvent[], 18);   // …typed in the evening: no two at one moment
+  return { dev: { ...dev, planEvents: wordsFor(dev, dev.dayLog) }, bak };
 }
 const underOwnNote = (dev: Dev, e: DayEvent) => (dev.deletedDayEvents[e.id] ?? 0) > e.ts;
 const idx = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));   // a calendar month, as a number
@@ -1211,7 +980,6 @@ const journal = (r: { entries: unknown; deletions: Record<string, number>; dayLo
 
 describe('⭐ Restore — the sweep (900 seeded device × backup pairs)', () => {
   const SEEDS = Array.from({ length: 900 }, (_, i) => i + 1);   // 601–900 enriched (v1.3)
-  const RICH = SEEDS.filter((seed) => seed > 600);
 
   it('⭐ SUPERSET — every entry and month this device holds is still held after, at its own copy or a newer one of the same', () => {
     for (const seed of SEEDS) {
@@ -1256,13 +1024,13 @@ describe('⭐ Restore — the sweep (900 seeded device × backup pairs)', () => 
       noteLeftOut: 0, noteCarried: 0, noteAged: 0, sameIdTwice: 0, underOwnNote: 0, notInUse: 0,
       agedNoteHolds: 0, heldTwice: 0, monthsOnly: 0, notesOnly: 0, emptyBackup: 0, signedInNoPlan: 0, warned: 0, notWarned: 0, noDate: 0,
       rich: 0, newestIsMine: 0, signedOff: 0, editedSince: 0, monthEdited: 0, stampedAhead: 0, exportAhead: 0, otherKinds: 0, coldPair: 0,
-      variantD: 0, keptByTheRule: 0, restsOnDeleted: 0,
+      variantD: 0, keptByTheRule: 0, restsOnDeleted: 0, waits: 0, itsWords: 0, noWords: 0, nothingGoesBack: 0,
     };
-    const PAIRS = [...APPLY_FIELDS].filter((k) => k.endsWith('AsOf') && APPLY_FIELDS.has(k.slice(0, -4))).map((a) => [a.slice(0, -4), a] as const);
-    expect(PAIRS.length, 'COUNTS the four dated pairs').toBe(4);
+    const PAIRS = [...APPLY_FIELDS].filter((k) => k.endsWith('AsOf') && APPLY_FIELDS.has(k.slice(0, -4))).map((a) => a.slice(0, -4));
+    expect(PAIRS.filter((f) => f !== 'cbLiquidationPrice').sort(), 'COUNTS every dated figure is worked out, but the liquidation price: that one is in no restore').toEqual([...DATED_FIGURES].sort());
     for (const seed of SEEDS) {
       const { dev, bak } = world(seed);
-      const { records, settings, counts: c, undo, deletedHere } = planRestore(dev, bak);
+      const p = planRestore(dev, bak, NOW), { records, settings, figures, counts: c, undo, deletedHere } = p;
       const r = bak.plan.records, fileDays = r.dayLog as DayEvent[], fileMonths = r.monthlyLog as MonthlyLogEntry[];
       const after = new Set(records.dayLog.map((e) => e.id)), monthsAfter = new Set(records.entries.map((e) => e.month));
       const held = new Set(dev.dayLog.filter((e) => !underOwnNote(dev, e) && after.has(e.id)).map((e) => e.id)).size, heldMonths = dev.monthlyLog.filter((e) => monthsAfter.has(e.month)).length;
@@ -1272,7 +1040,10 @@ describe('⭐ Restore — the sweep (900 seeded device × backup pairs)', () => 
       expect(c.months.kept + c.months.already + c.months.updated, `COUNTS seed ${seed}: every held month is counted once`).toBe(heldMonths);
       expect('simpleMode' in settings, `COUNTS seed ${seed}: prefs are written only on a device not in use`).toBe(!c.inUse);
       const noPlanYet = dev.nostrAuthEnabled === true && !dev.planLoaded;   // signed in, its plan not loaded (5c)
-      expect(c.undoable, `COUNTS seed ${seed}: an Undo is promised where there is something to undo on a device in use that holds its plan`).toBe(c.inUse && undo.length > 0 && !noPlanYet);
+      const record = { at: NOW, exportedAt: bak.exportedAt, pubkey: null, units: undo, words: p.log.filter((e) => !p.own.includes(e)).map((e) => e.id) };
+      const wouldGoBack = undoPutsBack(applied(dev, p), record, NOW);   // the Undo card's own count, on the device after the restore
+      expect(c.undoable, `COUNTS seed ${seed}: an Undo is promised where it would put something back, on a device in use that holds its plan`).toBe(c.inUse && wouldGoBack > 0 && !noPlanYet);
+      reached.nothingGoesBack += undo.length > 0 && wouldGoBack === 0 ? 1 : 0;
       // What stays deleted is listed, absent from the journal, and its note is this device's own — whatever its age.
       expect(deletedHere.length, `COUNTS seed ${seed}: the list is the count`).toBe(c.days.stayDeleted);
       for (const e of deletedHere) {
@@ -1280,28 +1051,27 @@ describe('⭐ Restore — the sweep (900 seeded device × backup pairs)', () => 
         expect(records.dayLogDeletions[e.id], `COUNTS seed ${seed}: ${e.id}'s note is kept`).toBe(dev.deletedDayEvents[e.id]);
         reached.agedNoteHolds += dev.deletedDayEvents[e.id] < T(90) ? 1 : 0;
       }
-      // A dated figure this device keeps is not written at all.
-      // A pair is written whole or not at all; `datedKept` is the pairs the file carries and the restore does not write.
-      for (const [figure, asOf] of PAIRS) if (asOf in settings) expect(figure in settings, `COUNTS seed ${seed}: ${asOf} written without its figure`).toBe(true);
-      if (c.inUse) expect(c.datedKept, `COUNTS seed ${seed}: a kept pair is written`).toBe(PAIRS.filter(([f, a]) => f in bak.plan.settings && !(f in settings) && !(a in settings)).length);
+      // No dated figure is written as a setting; `datedKept` is those the file carries that come out as this device showed them.
+      const mine = dev as Record<string, unknown>, theirs = bak.plan.settings, stays = (f: string) => sameSetting([figures[f], figures[`${f}AsOf`]], [mine[f], mine[`${f}AsOf`]]);
+      for (const f of PAIRS) expect(f in settings || `${f}AsOf` in settings, `COUNTS seed ${seed}: ${f} written as a setting`).toBe(false);
+      if (c.inUse) expect(c.datedKept, `COUNTS seed ${seed}: the figures that stay`).toBe(DATED_FIGURES.filter((f) => f in theirs && stays(f)).length);
       reached.rich += seed > 600 ? 1 : 0;
-      // R4b's own work, reached (v1.5): a pair kept though this device's date is NOT the newer — the journal's rule kept
-      // it, not R4 — and a figure of the file's that rests on a reading deleted here and held in no other copy.
-      const FIELD: Record<string, 'strikeBal' | 'cbBal' | 'cbLiqPrice'> = { advisorActualBlocBalance: 'strikeBal', cbLoanBalance: 'cbBal', cbLiquidationPrice: 'cbLiqPrice' };
-      const devSide = dev as Record<string, unknown>, fileSide = bak.plan.settings;
-      for (const [f, a] of PAIRS) {
-        if (!c.inUse || !(f in FIELD) || !(f in fileSide)) continue;
-        const mineNewer = typeof devSide[a] === 'string' && (devSide[a] as string) < '2090' && (fileSide[a] == null || (devSide[a] as string) > (fileSide[a] as string));
-        reached.keptByTheRule += !(f in settings) && !mineNewer ? 1 : 0;
-        const rests = (e: DayEvent) => e.kind === 'balanceReading' && e.date === fileSide[a] && e.reading[FIELD[f]] === fileSide[f];
+      // The rule's own work, reached: a balance that stays though the file dates its own no earlier, and one of the file's that rests on a reading deleted
+      // here and held in no other copy.
+      for (const f of BALANCE_FIGURES) {
+        const a = asOfField(f), day = (side: Record<string, unknown>) => (side[a] as string | null) ?? '';
+        if (!c.inUse || !(f in theirs)) continue;
+        reached.keptByTheRule += stays(f) && day(theirs) >= day(mine) ? 1 : 0;
+        const rests = (e: DayEvent) => e.kind === 'balanceReading' && e.date === theirs[a] && (e.reading as Record<string, unknown>)[READS[f]] === theirs[f];
         const orphaned = deletedHere.some(rests) && !records.dayLog.some(rests);
         reached.restsOnDeleted += orphaned ? 1 : 0;
-        // …and such a figure is never written as the file has it over a figure of this device's: it fell back, or this
-        // device's stands (v1.6: a device that never dated the figure has none to stand — ⭐ R4B NO FIGURE HERE, HISTORIES)
-        if (orphaned && typeof devSide[a] === 'string') expect(f in settings && settings[f] === fileSide[f] && settings[a] === fileSide[a], `COUNTS seed ${seed}: ${f} rests on a reading that stays deleted, and is written`).toBe(false);
+        // …and such a balance never comes out as the file has it: it is another's, or the last figure with no date.
+        if (orphaned) expect([figures[f], figures[a]], `COUNTS seed ${seed}: ${f} rests on a reading that stays deleted, and comes out dated by it`).not.toEqual([theirs[f], theirs[a]]);
       }
       reached.variantD += seed > 600 && deletedHere.some((e) => e.id === 'xf') ? 1 : 0;
-      reached.newestIsMine += seed > 600 && c.inUse && ['xd', 'xa'].includes(latestReading(records.dayLog)?.id ?? '') ? 1 : 0;
+      const newest = newestReading(records.dayLog, 'advisorActualBlocBalance', NOW)?.id;
+      reached.newestIsMine += c.inUse && newest === 'xd' ? 1 : 0; reached.waits += records.dayLog.some((e) => e.id === 'xa') && newest !== 'xa' ? 1 : 0;
+      reached.itsWords += bak.plan.words ? 1 : 0; reached.noWords += bak.plan.words ? 0 : 1;
       reached.signedOff += [...dev.monthlyLog, ...(r.monthlyLog as MonthlyLogEntry[])].filter((m) => m.confirmed).length;
       reached.editedSince += [...dev.dayLog, ...fileDays].filter((e) => e.at !== undefined && e.at !== e.ts).length;
       reached.monthEdited += [...dev.monthlyLog, ...(r.monthlyLog as MonthlyLogEntry[])].filter((m) => m.updatedAt !== m.loggedAt).length;
@@ -1325,7 +1095,7 @@ describe('⭐ Restore — the sweep (900 seeded device × backup pairs)', () => 
       const holdsMonth = (n: number) => dev.monthlyLog.some((m) => m.month === n && !((dev.deletedMonths[n] ?? 0) > (m.updatedAt ?? m.loggedAt ?? 0)));
       reached.otherMonth += c.months.otherMonth; reached.stale += c.staleMonths.filter(holdsMonth).length;
       reached.staleDeleted += c.staleMonths.filter((n) => !holdsMonth(n)).length; reached.datedKept += c.datedKept;
-      reached.datedGoes += c.datedKept === 0 && settings.advisorActualBlocBalance === 5000 ? 1 : 0;
+      reached.datedGoes += c.datedKept === 0 && figures.advisorActualBlocBalance === 5000 ? 1 : 0;
       reached.prefsStay += c.inUse ? 1 : 0; reached.prefsTaken += c.inUse ? 0 : 1; reached.notInUse += c.inUse ? 0 : 1;
       reached.undo += undo.length; reached.startChanges += c.startDate ? 1 : 0;
       reached.twoDatesOneMonth += fileMonths.filter((b) => dev.monthlyLog.some((l) => l.month === b.month && l.date !== b.date)).length - c.months.otherMonth;
@@ -1346,8 +1116,8 @@ describe('⭐ Restore — the sweep (900 seeded device × backup pairs)', () => 
       reached.underOwnNote += dev.dayLog.filter((e) => underOwnNote(dev, e)).length;
     }
     for (const [kind, n] of Object.entries(reached)) expect(n, `NON-VACUITY: the sweep never reached "${kind}"`).toBeGreaterThan(0);
-    // R4b's own grounds, exactly (v1.6): "above 0" would pass on a single world (Claude Code's lead 8).
-    expect([reached.variantD, reached.keptByTheRule, reached.restsOnDeleted], 'NON-VACUITY: R4b\'s grounds, counted').toEqual([87, 511, 288]);
+    // The rule's own grounds, exactly (v1.6): "above 0" would pass on a single world (Claude Code's lead 8).
+    expect([reached.variantD, reached.keptByTheRule, reached.restsOnDeleted, reached.waits, reached.nothingGoesBack], 'NON-VACUITY: the rule\'s grounds, counted').toEqual([87, 296, 192, 30, 84]);
   });
 
   it('⭐ TWICE IS ONCE — the same backup restored again brings back nothing, updates nothing and changes no setting', () => {
@@ -1364,28 +1134,47 @@ describe('⭐ Restore — the sweep (900 seeded device × backup pairs)', () => 
     }
   });
 
-  it('⭐ NEXT ENTRY KEEPS IT — where both sides hold their figures in step with their readings, the journal\'s own rule moves nothing after the restore (Medium A)', () => {
-    let moved = 0;
-    for (const seed of RICH) {
+  it('⭐ NEXT ENTRY KEEPS IT — the journal\'s next action moves no balance after the restore: it is what the journal and the log give from the start (Medium A)', () => {
+    let mine = 0;
+    for (const seed of SEEDS) {
       const { dev, bak } = world(seed);
-      const p = planRestore(dev, bak);
-      expect(nextEntryMoves(dev, p), `NEXT ENTRY seed ${seed}`).toEqual({});
-      moved += p.counts.inUse && ['xd', 'xa'].includes(latestReading(p.records.dayLog)?.id ?? '') ? 1 : 0;
+      const p = planRestore(dev, bak, NOW), after = applied(dev, p);
+      expect(nextEntryMoves(after, NOW), `NEXT ENTRY seed ${seed}`).toEqual([]);
+      mine += p.counts.inUse && newestReading(p.records.dayLog, 'advisorActualBlocBalance', NOW)?.id === 'xd' ? 1 : 0;
     }
-    expect(moved, 'NEXT ENTRY non-vacuity: seeds where this device\'s own reading is the newest').toBeGreaterThan(30);
+    expect(mine, 'NEXT ENTRY non-vacuity: seeds where this device\'s own reading is the newest').toBeGreaterThan(30);
   });
 
-  it('⭐ EMPTY DEVICE — no plan loaded, nothing logged: the journal is the backup\'s as a pull\'s merge holds it, and the settings the file\'s, key for key', () => {
+  it('⭐ EMPTY DEVICE — no plan loaded, nothing logged: the journal is the backup\'s as a pull\'s merge holds it, the settings the file\'s, key for key, and each balance what its phone showed; one typed here for a later day stays', () => {
+    /** What the backup's phone shows of a balance, worked out again here: the later of its newest reading and what was typed on it (that evening; a file from before batch 3: at that day's end). */
+    const itsPhone = (bak: PlanBackup, f: BalanceFigure): [unknown, unknown] => {
+      const { settings, records: r, words } = bak.plan, day = settings[asOfField(f)] as string | null | undefined;
+      const said = visible(r.dayLog as DayEvent[], r.deletedDayEvents, false).flatMap((e) => (e.kind === 'balanceReading' && (e.reading as Record<string, unknown>)[READS[f]] !== undefined
+        ? [{ day: e.date, at: e.at ?? e.ts, value: (e.reading as Record<string, unknown>)[READS[f]] }] : []));
+      const read = said.some((x) => x.day === day && x.value === settings[f]);
+      if (day && !read) said.push({ day, at: words ? new Date(`${day}T18:00:00`).getTime() : endOf(+day.slice(0, 4), +day.slice(5, 7), +day.slice(8)), value: settings[f] });
+      const last = said.sort((x, y) => (x.day === y.day ? x.at - y.at : x.day < y.day ? -1 : 1)).pop();
+      return last ? [last.value, last.day] : [settings[f], null];
+    };
+    let typed = 0, read = 0, undated = 0;
     for (const seed of SEEDS) {
       const { bak } = world(seed);
       const r = bak.plan.records;
-      // …even a figure this device typed and dated after the file's, and its own layout: the backup becomes its plan.
-      const p = planRestore(device({ planLoaded: false, simpleMode: true, advisorActualBlocBalance: 7, advisorActualBlocBalanceAsOf: '2026-12-01' }), bak);
+      // …its own layout too is the backup's: the backup becomes its plan. A balance typed here since is a later word than the file's, and stays.
+      const typedHere = device({ planLoaded: false, simpleMode: true, advisorActualBlocBalance: 7, advisorActualBlocBalanceAsOf: '2026-12-01' }), p = planRestore(typedHere, bak, NOW);
       const alone = mergeRecords({ entries: [], deletions: {}, dayLog: [], dayLogDeletions: {} },
         { entries: r.monthlyLog as MonthlyLogEntry[], deletions: r.deletedMonths, dayLog: r.dayLog as DayEvent[], dayLogDeletions: r.deletedDayEvents }, { preferLocalOnTie: true });
       expect(journal(p.records), `EMPTY DEVICE seed ${seed}: the journal`).toBe(journal(alone));
-      expect(p.settings, `EMPTY DEVICE seed ${seed}: the settings`).toEqual(bak.plan.settings);
+      expect(p.settings, `EMPTY DEVICE seed ${seed}: the settings`).toEqual(Object.fromEntries(Object.entries(bak.plan.settings).filter(([k]) => !/^(advisorActualBlocBalance|cbLoanBalance|coldStorageBtc|cbLiquidationPrice)(AsOf)?$/.test(k))));
       expect(p.counts.inUse).toBe(false);
+      expect([p.figures.advisorActualBlocBalance, p.figures.advisorActualBlocBalanceAsOf], `EMPTY DEVICE seed ${seed}: typed here for a later day`).toEqual([7, '2026-12-01']);
+      const fresh = planRestore(device({ planLoaded: false, advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null }), bak, NOW).figures;
+      for (const f of BALANCE_FIGURES) {
+        const is = f in bak.plan.settings || f === 'advisorActualBlocBalance' ? itsPhone(bak, f) : [SEED_CB, null];
+        expect([fresh[f], fresh[asOfField(f)]], `EMPTY DEVICE seed ${seed}: ${f}`).toEqual(is);
+        if (is[1] === null) undated++; else if (is[0] === 5000) typed++; else read++;
+      }
     }
+    expect([typed, read, undated].every((n) => n > 50), `EMPTY DEVICE non-vacuity: typed ${typed}, read ${read}, neither ${undated}`).toBe(true);
   });
 });

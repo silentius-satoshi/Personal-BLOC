@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { monthOf, monthEntryCurrent, rerollMonth, readingCtx } from '../dailyRouting';
+import { monthOf, monthEntryCurrent, rerollMonth } from '../dailyRouting';
 import type { StoreGet } from '../types';
 import type { DayEvent, MonthlyLogEntry } from '../../simulation/types';
 
@@ -52,12 +52,5 @@ describe('Hardening 2 — dailyRouting', () => {
     const daily = fake({ monthlyLog: [{ month: 1, source: 'daily' } as unknown as MonthlyLogEntry] });
     rerollMonth(daily.get, 1);
     expect(daily.deleteLogEntry, 'HJ-17 premise: a daily-owned emptied month is removed').toHaveBeenCalledWith(1);
-  });
-
-  it('HJ-20 · journal.md § Logging Consolidation §5b (Readings-Unification) — the reading context carries the Coinbase liquidation price, so deleting its reading can fall back', () => {
-    const reading = ev({
-      date: '2026-01-20', kind: 'balanceReading', reading: { strikeBal: 0, strikeLtv: 0, cbBal: 50_000, cbLiqPrice: 61_000 },
-    });
-    expect(readingCtx(reading)).toEqual({ oldDate: '2026-01-20', strikeBal: 0, cbBal: 50_000, cbLiqPrice: 61_000 });
   });
 });

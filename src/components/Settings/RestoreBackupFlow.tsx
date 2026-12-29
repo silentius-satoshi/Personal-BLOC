@@ -4,7 +4,8 @@ import { useStore } from '../../store/useStore';
 import { validatePlanBackup, type ImportSummary } from '../../lib/backup/validatePlanBackup';
 import type { PlanBackup } from '../../lib/backup/exportPlan';
 import { planRestore, type RestoreCounts } from '../../lib/backup/restorePlan';
-import { previewLines, previewWarnings, newPlanLine, undoPromise, doneLine, doneNote, refusedLine, bringBackLabel, failedLine } from './restoreView';
+import { isBackupGateSatisfied } from '../../lib/backupGate';
+import { previewLines, previewWarnings, newPlanLine, undoPromise, doneLine, doneNote, balancesLine, refusedLine, bringBackLabel, failedLine } from './restoreView';
 import { Toggle } from '../ui/Toggle';
 import { RestoreUndoCard } from './RestoreUndoCard';
 import styles from './RestoreBackupFlow.module.css';
@@ -43,6 +44,9 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
   const [preview, setPreview] = useState<RestoreCounts | null>(null);   // what the restore WOULD do, at the file's read
   const [applied, setApplied] = useState<RestoreCounts | null>(null);   // what it DID
   const [bringBack, setBringBack] = useState(false);                    // BL75 — the one choice; off unless asked
+  const syncs = useStore((s) => s.isAuthenticated && isBackupGateSatisfied(s));   // a pull runs here, so another device's balance can come (`balancesLine`)
+  const undoWaits = useStore((s) => s.restoreUndo !== null);
+  const undone = applied?.undoable === true && !undoWaits;              // the balances are no longer the backup's to check
   const backupRef = useRef<PlanBackup | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -152,7 +156,7 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
             {previewWarnings(preview, (Date.now() - Date.parse(summary.exportedAt)) / 86_400_000).map((warning) => (
               <p key={warning} className={styles.warn}>{warning}</p>
             ))}
-            {undoPromise(preview) && <p className={styles.quiet}>{undoPromise(preview)}</p>}
+            {undoPromise(preview, bringBack) && <p className={styles.quiet}>{undoPromise(preview, bringBack)}</p>}
             <button className={styles.primary} onClick={doApply}>Restore this backup</button>
             <button className={styles.ghost} onClick={onClose}>Cancel</button>
           </>
@@ -170,6 +174,9 @@ export function RestoreBackupFlow({ onClose }: { onClose: () => void }) {
             <div className={styles.brandRing}>✓</div>
             <h2 className={styles.title}>Restored</h2>
             <p className={styles.lead} data-testid="restore-done">{applied ? doneLine(applied) : 'Your plan was restored.'}</p>
+            {applied && summary && !undone && balancesLine(applied, summary.exportedAt, syncs) && (
+              <p className={styles.warn} data-testid="restore-balances">{balancesLine(applied, summary.exportedAt, syncs)}</p>
+            )}
             {applied && doneNote(applied) && <p className={styles.warn}>{doneNote(applied)}</p>}
             <RestoreUndoCard />
             <button className={styles.primary} onClick={onClose}>Done</button>

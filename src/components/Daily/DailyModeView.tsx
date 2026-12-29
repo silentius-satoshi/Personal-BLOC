@@ -13,7 +13,7 @@ import { strikeAvailableCredit } from '../../simulation/strikeCredit';
 import { minPaymentStatus } from '../../simulation/simpleModePlan';
 import { accruedCbBalance } from '../../simulation/cbMetrics';
 import { SafetyDashboard } from '../SimpleMode/SafetyDashboard';
-import { describeDayEvent } from './dailyView';
+import { datedAhead, describeDayEvent } from './dailyView';
 import { Calendar } from './Calendar';
 import { buildDayActivity, buildMonthRollup, readingTargetDate, formatMoves } from './calendarModel';
 import { EventSheet, isEditableKind } from './EventSheet';
@@ -73,6 +73,29 @@ function eventTone(kind: DayEvent['kind']): { dot: string; ring: boolean; amt: s
   }
 }
 
+/** One event of a log. A tap opens it in the sheet, where it has an editor; the "Dated ahead" group gives it its own Delete too (AHEAD-ENTRY). */
+function LogRow({ ev, when, onEdit, onDelete }: { ev: DayEvent; when: string; onEdit?: () => void; onDelete?: () => void }) {
+  const d = describeDayEvent(ev);
+  const tone = eventTone(ev.kind);
+  return (
+    <div
+      className={`${styles.logRow} ${onEdit ? styles.logRowClickable : ''} ${onDelete ? styles.logRowDelete : ''}`}
+      data-testid={onEdit ? 'log-row' : undefined}
+      role={onEdit ? 'button' : undefined}
+      tabIndex={onEdit ? 0 : undefined}
+      onClick={onEdit}
+      onKeyDown={onEdit ? (e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onEdit(); } } : undefined}
+    >
+      <span className={styles.logTime}>{when}</span>
+      <span className={styles.logType}>
+        {tone.ring ? <span className={styles.ring} /> : <span className={`${styles.dot} ${tone.dot}`} />}
+        {d.label}
+      </span>
+      <span className={`${styles.logAmt} ${tone.amt}`}>{d.detail}</span>
+      {onDelete && <button className={styles.logDelete} aria-label={`Delete ${d.label}, ${when}`} onClick={(e) => { e.stopPropagation(); onDelete(); }}>Delete</button>}
+    </div>
+  );
+}
 
 /** The trio's available credit, at the price the Safety card above it reads (BL72, `useShownPrice`): the card's Strike
  *  line says "… · $X available" from the same figures, so the two agree to the cent — on the saved price they parted
@@ -202,6 +225,8 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
   const view    = isMonth ? monthRollup : dayActivity;
 
   const today        = todayLocalISO();
+  const ahead        = datedAhead(dayLog, today);
+  const editOf       = (ev: DayEvent) => (!viewerMode && isEditableKind(ev.kind) ? () => { setEditEvent(ev); setSheetOpen(true); } : undefined);
   const boughtUsd    = view.streams.buyBtc * btcPrice;   // 5c rider — the headline is what was bought
   // The bars compare the Ledger with the plan's month 1 in the Ledger's own streams (planLedgerTargets): a paydown on
   // either loan counts, as the plan's does. A past month has no target — the plan keeps none for a month gone (D14).
@@ -404,30 +429,9 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
               ) : (
                 <>
                   <div className={styles.logList}>
-                    {dayActivity.events.slice(0, logExpanded ? dayActivity.events.length : 5).map((ev) => {
-                      const d = describeDayEvent(ev);
-                      const tone = eventTone(ev.kind);
-                      const editable = !viewerMode && isEditableKind(ev.kind);
-                      const openEdit = () => { setEditEvent(ev); setSheetOpen(true); };
-                      return (
-                        <div
-                          key={ev.id}
-                          className={`${styles.logRow} ${editable ? styles.logRowClickable : ''}`}
-                          data-testid={editable ? 'log-row' : undefined}
-                          role={editable ? 'button' : undefined}
-                          tabIndex={editable ? 0 : undefined}
-                          onClick={editable ? openEdit : undefined}
-                          onKeyDown={editable ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openEdit(); } } : undefined}
-                        >
-                          <span className={styles.logTime}>{fmtDay(ev.date)}</span>
-                          <span className={styles.logType}>
-                            {tone.ring ? <span className={styles.ring} /> : <span className={`${styles.dot} ${tone.dot}`} />}
-                            {d.label}
-                          </span>
-                          <span className={`${styles.logAmt} ${tone.amt}`}>{d.detail}</span>
-                        </div>
-                      );
-                    })}
+                    {dayActivity.events.slice(0, logExpanded ? dayActivity.events.length : 5).map((ev) => (
+                      <LogRow key={ev.id} ev={ev} when={fmtDay(ev.date)} onEdit={editOf(ev)} />
+                    ))}
                   </div>
                   {dayActivity.events.length > 5 && (
                     <button className={styles.logMoreBtn} onClick={() => setLogExpanded((x) => !x)}>
@@ -436,6 +440,23 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
                   )}
                 </>
               )}
+            </div>
+          )}
+
+          {/* AHEAD-ENTRY (Batch 3) — entries dated past today, which the calendar doesn't reach: each opens as in the log and has its Delete, with the
+              same undo as a swipe's; Delete alone for a Coinbase collateral reading, which has no editor. */}
+          {ahead.length > 0 && (
+            <div data-testid="dated-ahead">
+              <div className={styles.logHead}>
+                <span className={styles.logTitle}>Dated ahead</span>
+                <span className={styles.logSub}>{ahead.length} event{ahead.length === 1 ? '' : 's'}</span>
+              </div>
+              <div className={styles.logList}>
+                {ahead.map((ev) => (
+                  <LogRow key={ev.id} ev={ev} when={ev.date.slice(0, 4) === today.slice(0, 4) ? fmtDay(ev.date) : `${fmtDay(ev.date)}, ${ev.date.slice(0, 4)}`}
+                    onEdit={editOf(ev)} onDelete={viewerMode || writesPaused ? undefined : () => { deleteDayEvent(ev.id); setUndoEvent(ev); }} />
+                ))}
+              </div>
             </div>
           )}
 
@@ -508,6 +529,7 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
       {/* P2 — undo the last swipe-delete (5s). undoDayEventDeletion re-adds with a fresh ts, beating the
           already-published tombstone via edit-after-delete (mergeRecords). Lives here so it survives the modal. */}
       <Snackbar
+        key={undoEvent?.id /* a second Delete within the five seconds gets five of its own */}
         open={!!undoEvent}
         message="Event deleted"
         actionLabel="Undo"

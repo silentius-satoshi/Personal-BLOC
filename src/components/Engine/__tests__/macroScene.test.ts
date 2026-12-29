@@ -35,7 +35,7 @@ const plan = (over: Partial<PlanMonthFacts> = {}): PlanMonthFacts => ({
 const safetyOf = (f: PlanMonthFacts): SafetyViewInputs => ({
   advisorActualBlocBalance: f.strikeBalance, creditLine: f.creditLine, currentBtcHeld: f.strikeCollateralBtc, btcPrice: f.price,
   strikeLiquidationLtvPct: f.strikeLiquidationLtvPct, hasCbLoan: f.cbCollateralBtc > 0 || f.cbDebt > 0, cbLoanBalance: f.cbDebt,
-  cbAprPct: f.cbAprPct, cbLoanBalanceAsOf: null, cbCollateralBtc: f.cbCollateralBtc, cbLtvTriggerPct: 75, cbLiquidationPrice: 0,
+  cbAprPct: f.cbAprPct, cbLoanBalanceAsOf: null, cbCollateralBtc: f.cbCollateralBtc, cbLtvTriggerPct: 75,
   cbLimitAtSupport: 0.45,
 });
 const TODAY_CARD: MonthCard = {
@@ -139,26 +139,24 @@ describe('⭐ FIGURES — every figure is the run\'s row, or the Dashboard\'s vi
     expect(owed, 'ROW VIEW non-vacuous: months with a Coinbase loan').toBeGreaterThan(40);
   });
 
-  it('⭐ ROW VIEW — a row is the engine\'s month-end: the Dashboard\'s as-of date and an entered liquidation price are today\'s, and never reach it', () => {
-    // mutation: the as-of date left on a row's inputs (interest accrued a second time, from today's clock) or the entered
-    // liquidation price kept (every month read against today's entered price) → red
+  it('⭐ ROW VIEW — a row is the engine\'s month-end: the Dashboard\'s as-of date is today\'s, and never reaches it', () => {
+    // mutation: the as-of date left on a row's inputs (interest accrued a second time, from today's clock) → red
     const F = factsOf(plan());
-    const dated: SafetyViewInputs = { ...F.safety, cbLoanBalanceAsOf: '2026-01-01', cbLiquidationPrice: 70_000, cbLiquidationPriceAsOf: '2026-11-01' };
+    const dated: SafetyViewInputs = { ...F.safety, cbLoanBalanceAsOf: '2026-01-01' };
     const today = deriveSafetyView(dated);
     expect(today.accruedBalance, 'ROW VIEW premise: today the Dashboard accrues from the as-of date').toBeGreaterThan(dated.cbLoanBalance);
-    expect(today.cbLiqPrice, 'ROW VIEW premise: today it reads the entered liquidation price (carried on from its date), not the worked-out one')
-      .toBeGreaterThanOrEqual(70_000);
-    expect(deriveSafetyView(F.safety).cbLiqPrice, 'ROW VIEW premise: …which is $58,140 here').toBeCloseTo(58_139.53, 1);
+    expect(today.cbLiqPrice, 'ROW VIEW premise: …and its liquidation price with it').toBeGreaterThan(deriveSafetyView(F.safety).cbLiqPrice);
+    expect(deriveSafetyView(F.safety).cbLiqPrice, 'ROW VIEW premise: …which is $58,140 without').toBeCloseTo(58_139.53, 1);
     let rows = 0;
     for (const t of [1, 13, 37, 60]) {
       const row = F.macro.run.sim.rows[t];
       const S = F.macro.run.supportPath[t];
       const inputs = rowSafetyInputs(dated, row, S);
-      expect([inputs.cbLoanBalanceAsOf, inputs.cbLiquidationPrice, inputs.cbLiquidationPriceAsOf], 'ROW VIEW neither reaches a row').toEqual([null, 0, null]);
+      expect(inputs.cbLoanBalanceAsOf, 'ROW VIEW it never reaches a row').toBeNull();
       const view = deriveSafetyView(inputs);
       expect(view.accruedBalance, 'ROW VIEW the row\'s debt, not accrued again').toBe(row.cbDebt);
       expect(view.cbLiqPrice, 'ROW VIEW the row\'s own liquidation price').toBe(cbSeizurePrice(row));
-      expect(rowCard(dated, row, S), 'ROW VIEW the same card, with or without them').toEqual(rowCard(F.safety, row, S));
+      expect(rowCard(dated, row, S), 'ROW VIEW the same card, with or without it').toEqual(rowCard(F.safety, row, S));
       expect(macroScene({ ...F, safety: dated }, 390, t).card, 'ROW VIEW …and the scene\'s').toEqual(rowCard(F.safety, row, S));
       rows++;
     }

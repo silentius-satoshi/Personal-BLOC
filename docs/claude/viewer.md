@@ -127,11 +127,12 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
     the verdict, and whether a ratio is sealed at all, follow the 50¢ dust floor, so within 50¢ of the limit, or on a
     debt under 50¢, they say which side of 50¢ the position is — spec v1.20 §16.3.)
   - **C-trusted (opt-in):** today's full `{settings, records, strike, cbCollateralBtc}` + the common
-    `{snapshotVersion:2, privacyMode:'trusted', asOf}`.
+    `{snapshotVersion:2, privacyMode:'trusted', asOf}`. (The two loans' balances in `settings` are the owner's as his own
+    app worked them out — Batch 3; a viewer's app works none out, at a pull, at the opening or when the day turns.)
   - **`privacyMode` absent (pre-V2 event) → treated trusted** (compat).
 - **⚠ Privacy correction (load-bearing):** the dedup put `accruedBalance` ($ debt) + `cbLiqPrice` ($ liq
   price) on `SafetyView` — ABSOLUTES. `ViewerSafeSafety` (safetyView.ts) is the ratio/level-only projection
-  that **drops both** (keeps `cbLiqFrac`, a ratio). `buildSafeSafety(view, hasCbLoan)` builds it.
+  that **drops both** (keeps `cbLiqFrac`, a ratio — always 0.86 since Batch 3: it moved with a typed liquidation price). `buildSafeSafety(view, hasCbLoan)` builds it.
 - **Price-scaling eliminates v1's frozen-gauge tradeoff.** Between owner publishes balance/holdings are
   constant (owner actions republish); only price drifts, and LTV ∝ 1/price. `scaleSafetyView(SafeSnapshot,
   livePrice)` (pure, safetyView.ts, tested) = `f = snapPrice/livePrice`; `strikeLtv'/cbLtv' = ×f`;

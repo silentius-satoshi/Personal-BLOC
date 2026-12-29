@@ -73,6 +73,9 @@ export interface StrategyResult {
 
 // --- Daily Mode Types ---
 
+/** Batch 3 — the four figures a reading can state. */
+export type ReadingFigure = 'strikeBal' | 'strikeCollateral' | 'cbBal' | 'cbCollateral';
+
 export type DayEventKind = 'draw' | 'buy' | 'paydown' | 'minPayment' | 'deposit' | 'withdraw' | 'balanceReading' | 'cbCollateralReading';
 
 // ts is the MERGE VERSION CLOCK — every edit and every Undo moves it (updateDayEvent, undoDayEventDeletion). Where an event
@@ -93,8 +96,9 @@ export type DayEvent =
         strikeCollateral?: number;                  // Strike collateral BTC — reading-anchored (Collateral-Truth v20); feeds the derived strikeCollateralBtc clock via deriveStrikeCollateral
         cbBal?: number; cbLtv?: number;             // required at runtime iff hasCbLoan
         cbCollateral?: number;                      // CB collateral BTC — required at runtime iff hasCbLoan; feeds the derived cbCollateralBtc clock
-        cbLiqPrice?: number;                        // §5b — optional CB liquidation price; anchor input (re-anchors cbLiquidationPrice), NOT a monthly stock (never in the rollup entry)
+        cbLiqPrice?: number;                        // what an entry from before Batch 3 may hold: Coinbase's typed liquidation price. No longer written, read by nothing — it is worked out now
         price?: number;                             // optional spot price at reading time
+        carried?: ReadonlyArray<ReadingFigure>;     // Batch 3 — what this reading holds and nobody read that day: it sets nothing. Absent = all of it was read
       } });
 // NOTE: Strike collateral (btcHeld) is READING-ANCHORED (Collateral-Truth v20) — DERIVED via
 //       deriveStrikeCollateral = the strikeCollateral-bearing reading latest by (date, then orderTs) + target:'strike'

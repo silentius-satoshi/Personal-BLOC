@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
-import { cbMetrics, accruedCbBalance, accruedCbLiquidationPrice, cbMonthlyInterest, type SafetyLevel } from '../../simulation/cbMetrics';
+import { cbMetrics, accruedCbBalance, cbMonthlyInterest, type SafetyLevel } from '../../simulation/cbMetrics';
 import { deriveSafetyView, selectSafetyViewInputs, LEVEL_COLOR } from '../../simulation/safetyView';
 import { isCrashDay, atTriggerLine, cbTabCrashDayLine, CONSOLE_LINK } from '../Tools/crashPlaybookView';
 import { PLAN_PATHS_LINK } from '../Almanac/planMonthView';
@@ -64,8 +64,6 @@ export function CoinbaseLoanMain({ onOpenConsole, onOpenPlanPaths }: CoinbaseLoa
   const cbCollateralBtc  = useStore((s) => s.cbCollateralBtc);
   const cbAprPct         = useStore((s) => s.cbAprPct);
   const hasCbLoan          = useStore((s) => s.hasCbLoan);
-  const cbLiquidationPrice = useStore((s) => s.cbLiquidationPrice);
-  const cbLiquidationPriceAsOf = useStore((s) => s.cbLiquidationPriceAsOf);
   const cbLtvTriggerPct    = useStore((s) => s.cbLtvTriggerPct);
   const cbLoanBalanceAsOf  = useStore((s) => s.cbLoanBalanceAsOf);
 
@@ -76,9 +74,6 @@ export function CoinbaseLoanMain({ onOpenConsole, onOpenPlanPaths }: CoinbaseLoa
   const monthlyInterest = cbMonthlyInterest(accruedBalance, cbAprPct);   // ONE expression, the Engine's drip too (BL61)
   const currentLtv      = m.ltv;
   const autoLiqPrice    = m.liqPrice;
-  const activeLiqPrice  = cbLiquidationPrice > 0
-    ? accruedCbLiquidationPrice(cbLiquidationPrice, cbAprPct, cbLiquidationPriceAsOf)
-    : m.liqPrice;
   // Sweep 2b, W2 — the seizure price and the drop to it: "—" with nothing owed or no collateral (cbLoanCards).
   const liqCards        = cbLiqCards(accruedBalance, cbCollateralBtc, autoLiqPrice, btcPrice);
   // Run 4 — today's level is Safety's (one classifier for today's Coinbase LTV: Safety, the Advisor tab and this tab).
@@ -191,11 +186,10 @@ export function CoinbaseLoanMain({ onOpenConsole, onOpenPlanPaths }: CoinbaseLoa
 
       {/* Liquidation Modeler */}
       <LiquidationModeler
-        loanBalance={cbLoanBalance}
+        loanBalance={accruedBalance}
         collateralBtc={cbCollateralBtc}
         btcPrice={btcPrice}
-        liquidationPrice={activeLiqPrice}
-        isEstimated={cbLiquidationPrice <= 0}
+        liquidationPrice={autoLiqPrice}
       />
 
       {/* Run 4 — the 12-month projection read the retired monthly payment (D3): the plan's year is the Advisor tab's card,

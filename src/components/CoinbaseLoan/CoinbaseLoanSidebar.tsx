@@ -1,8 +1,8 @@
 import { useStore } from '../../store/useStore';
 import { useBtcPrice } from '../../hooks/useBtcPrice';
 import { NumberInput } from '../ui/NumberInput';
-import { cbMetrics, accruedCbBalance } from '../../simulation/cbMetrics';
-import { fmtUSD } from '../../utils/format';
+import { accruedCbBalance } from '../../simulation/cbMetrics';
+import { cbBalanceAsOfLine, cbFieldStart, cbLiqPriceLine } from './cbLoanCards';
 import styles from './CoinbaseLoanSidebar.module.css';
 
 export function CoinbaseLoanSidebar() {
@@ -13,13 +13,14 @@ export function CoinbaseLoanSidebar() {
   const cbLoanBalance    = useStore((s) => s.cbLoanBalance);
   const cbCollateralBtc  = useStore((s) => s.cbCollateralBtc);
   const cbAprPct         = useStore((s) => s.cbAprPct);
-  const cbLtvTriggerPct  = useStore((s) => s.cbLtvTriggerPct);
   const cbLoanBalanceAsOf = useStore((s) => s.cbLoanBalanceAsOf);
-  const cbLiquidationPrice = useStore((s) => s.cbLiquidationPrice);
   const setCbLoanBalance    = useStore((s) => s.setCbLoanBalance);
   const setCbCollateralBtc  = useStore((s) => s.setCbCollateralBtc);
   const setCbAprPct         = useStore((s) => s.setCbAprPct);
-  const setCbLiquidationPrice = useStore((s) => s.setCbLiquidationPrice);
+
+  const owedToday = accruedCbBalance(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf);   // CB-FIELDS — interest in, as every screen shows it
+  const asOfLine  = cbBalanceAsOfLine(cbLoanBalanceAsOf);
+  const liqLine   = cbLiqPriceLine(owedToday, cbCollateralBtc);
 
   const { livePrice, lastUpdated, isStale } = useBtcPrice();
   const isSynced = livePrice !== null && Math.abs(btcPrice - livePrice) < 1;
@@ -78,37 +79,14 @@ export function CoinbaseLoanSidebar() {
       <div className={styles.section}>
         <span className={styles.label}>LOAN BALANCE</span>
         <NumberInput
-          value={cbLoanBalance}
+          value={cbFieldStart(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf)}
           onChange={setCbLoanBalance}
           prefix="$"
           min={0}
           step={500}
           save="button"
         />
-      </div>
-
-      <div className={styles.section}>
-        <span className={styles.label}>COINBASE LIQUIDATION PRICE</span>
-        <NumberInput
-          value={cbLiquidationPrice}
-          onChange={setCbLiquidationPrice}
-          prefix="$"
-          decimals={0}
-          min={0}
-          step={1000}
-          save="button"
-        />
-        <p className={styles.hint}>Enter the exact figure Coinbase shows in your Loan Center.</p>
-        {(() => {
-          const implied = cbMetrics(accruedCbBalance(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf), cbCollateralBtc, btcPrice, cbLtvTriggerPct).liqPrice;
-          const deviation = cbLiquidationPrice > 0 && implied > 0
-            ? Math.abs(cbLiquidationPrice - implied) / implied : 0;
-          return implied > 0 ? (
-            <p className={styles.hint} style={{ color: deviation > 0.02 ? 'var(--amber)' : undefined }}>
-              Implied from balance ÷ (collateral × 86%): {fmtUSD(implied)}
-            </p>
-          ) : null;
-        })()}
+        {asOfLine && <p className={styles.hint}>{asOfLine}</p>}
       </div>
 
       <div className={styles.section}>
@@ -122,6 +100,7 @@ export function CoinbaseLoanSidebar() {
           step={0.00001}
           save="button"
         />
+        {liqLine && <p className={styles.hint}>{liqLine}</p>}
       </div>
 
       <div className={styles.section}>

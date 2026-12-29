@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   orderTs, ownReadingAfterEdit, deriveCbCollateral, deriveStrikeCollateral, rollupMonth, priorStocksForMonth,
-  unreconciledCbFlows, deriveColdStorage, deriveReadingAnchors, coldMovesSinceAnchor, type ReadingAnchorState,
+  unreconciledCbFlows, deriveColdStorage, coldMovesSinceAnchor,
 } from '../logUtils';
+import { BALANCE_FIGURES, settleBalance } from '../balances';
 import { correctionDurability } from '../../components/Advisor/monthlyLogForm';
 import { latestReadingForPrefill } from '../../components/Daily/eventSheetModel';
 import { toLocalISO } from '../../utils/format';
@@ -20,6 +21,8 @@ const rd = (id: string, date: string, ts: number, r: Partial<Reading['reading']>
   ({ id, date, ts, ...(at !== undefined ? { at } : {}), kind: 'balanceReading', reading: { strikeBal: 0, strikeLtv: 0, ...r } });
 const mv = (id: string, date: string, ts: number, kind: 'deposit' | 'withdraw', amount: number, target: Move['target'], at?: number): Move =>
   ({ id, date, ts, ...(at !== undefined ? { at } : {}), kind, amount, target });
+/** The two balances as this journal alone gives them (batch 3). */
+const balancesOf = (log: DayEvent[]) => BALANCE_FIGURES.map((f) => settleBalance(log, [], f, { value: 1, asOf: null }, Date.now()));
 
 describe('orderTs — where an event falls in its day', () => {
   it('is the ts an event was first logged with: `at` once an edit or Undo has moved ts, else ts', () => {
@@ -124,14 +127,10 @@ describe('the other "after the anchor" rules read the same place', () => {
     expect(coldMovesSinceAnchor([{ ...c, ts: 90_000, at: 40_000 }], anchorMs)).toBe(0);
     expect(deriveColdStorage([{ ...c, ts: 60_000 }], 1, anchorMs)).toBeCloseTo(1.2, 12);   // logged after: counts
   });
-  it('deriveReadingAnchors · an edited morning reading does not re-anchor the balances over the evening one', () => {
-    const cur: ReadingAnchorState = {
-      advisorActualBlocBalance: 12_000, advisorActualBlocBalanceAsOf: '2026-06-10',
-      cbLoanBalance: 52_000, cbLoanBalanceAsOf: '2026-06-10', cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
-    };
+  it('settleBalance · an edited morning reading does not set the balances over the evening one', () => {
     const am = rd('am', '2026-06-10', 9000, { strikeBal: 10_500, cbBal: 50_500 }, 1000);
     const pm = rd('pm', '2026-06-10', 2000, { strikeBal: 12_000, cbBal: 52_000 });
-    expect(deriveReadingAnchors([am, pm], cur)).toEqual({});
+    expect(balancesOf([am, pm])).toEqual([{ value: 12_000, asOf: '2026-06-10' }, { value: 52_000, asOf: '2026-06-10' }]);
   });
   it('the today sheet prefills from the latest reading by date, then by when it was logged', () => {
     const older = rd('o', '2026-06-01', 9000, { strikeBal: 1 });            // backfilled (or edited) last
@@ -144,8 +143,9 @@ describe('the other "after the anchor" rules read the same place', () => {
 });
 
 describe('an exact tie (same date, same place) resolves as each rule\'s ts form did', () => {
-  // ≥ rules (a tie to the later in the list): the CB collateral, a month's close, the carry-forward, the durability, the
-  // balance anchors. > rules (a tie to the first): the Strike anchor, the CB-flows anchor, the prefill.
+  // ≥ rules (a tie to the later in the list): the CB collateral, a month's close, the carry-forward, the durability.
+  // > rules (a tie to the first): the Strike anchor, the CB-flows anchor, the prefill. The two balances: to the larger id,
+  // whatever the list's order (batch 3 — two devices may hold one journal in two orders until they sync).
   const a = rd('a', '2026-03-10', 1000, { strikeBal: 1, strikeCollateral: 1, cbBal: 1, cbCollateral: 1 });
   const b = rd('b', '2026-03-10', 1000, { strikeBal: 2, cbBal: 2, cbCollateral: 2 });
   const log: DayEvent[] = [a, b];
@@ -154,10 +154,9 @@ describe('an exact tie (same date, same place) resolves as each rule\'s ts form 
     expect(rollupMonth(log, 3, START).entry.strikeBal).toBe(2);
     expect(priorStocksForMonth(log, START, 4)?.strikeBal).toBe(2);
     expect(correctionDurability(log, START, 3)).toBe('stable');            // b states no collateral
-    expect(deriveReadingAnchors(log, {
-      advisorActualBlocBalance: 0, advisorActualBlocBalanceAsOf: null, cbLoanBalance: 0, cbLoanBalanceAsOf: null,
-      cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
-    })).toMatchObject({ advisorActualBlocBalance: 2, cbLoanBalance: 2 });
+  });
+  it('the balances — the larger id, in either order', () => {
+    expect([balancesOf([a, b]), balancesOf([b, a])].map((x) => x.map((y) => y.value))).toEqual([[2, 2], [2, 2]]);
   });
   it('> — the first in the list', () => {
     const c = rd('c', '2026-03-10', 1000, { strikeBal: 3, strikeCollateral: 3, cbBal: 3 });
@@ -167,7 +166,7 @@ describe('an exact tie (same date, same place) resolves as each rule\'s ts form 
   });
 });
 
-describe('ownReadingAfterEdit — an edited Strike move carries its own reading (the one its Save wrote: same date, same place)', () => {
+describe('ownReadingAfterEdit — an edited Strike or Coinbase move carries its own reading (the one its Save wrote: same date, same place)', () => {
   const d = mv('d', '2026-06-10', 2000, 'deposit', 0.1, 'strike');
   const r = rd('r', '2026-06-10', 2000, { strikeBal: 1_000, strikeLtv: 0.01, strikeCollateral: 1.1, price: 100_000 });
   const log: DayEvent[] = [rd('r0', '2026-06-10', 1000, { strikeCollateral: 1 }), d, r];
@@ -196,13 +195,20 @@ describe('ownReadingAfterEdit — an edited Strike move carries its own reading 
     expect(ownReadingAfterEdit(log, d, edit({ kind: 'withdraw', amount: 0.2 }), 1)).toBeNull();          // a new kind
     expect(ownReadingAfterEdit(log, d, edit({ target: 'cold', amount: 0.2 }), 1)).toBeNull();            // a new target
     const cb = mv('c', '2026-06-10', 2000, 'deposit', 0.1, 'cb');
-    expect(ownReadingAfterEdit([cb, r], cb, { ...cb, amount: 0.2 }, 1)).toBeNull();                       // a Coinbase move
+    expect(ownReadingAfterEdit([cb, r], cb, { ...cb, amount: 0.2 }, 1)).toBeNull();                       // a Coinbase move, its reading silent on Coinbase's coins
     const past = rd('p', '2026-06-10', 2000, { strikeBal: 1 });                                           // states no collateral
     expect(ownReadingAfterEdit([d, past], d, edit({ amount: 0.2 }), 1)).toBeNull();
     expect(ownReadingAfterEdit([d], d, edit({ amount: 0.2 }), 1)).toBeNull();                             // logged alone
     expect(ownReadingAfterEdit([d, r, { ...r, id: 'r2' }], d, edit({ amount: 0.2 }), 1)).toBeNull();      // two candidates
     const other = rd('o', '2026-06-10', 2001, { strikeCollateral: 1.1 });                                 // not its place
     expect(ownReadingAfterEdit([d, other], d, edit({ amount: 0.2 }), 1)).toBeNull();
+  });
+  it('⭐ a Coinbase move\'s reading follows only where it holds the move: what the journal said before it, moved by it — one typed off Coinbase\'s page, or left at the coins from before, says what was read', () => {
+    // mutation: moved whatever it says → red (an entry from before the sheet worked the coins out: 1 ₿ left standing beside a withdrawal of 0.45 would read 1.1)
+    const w = mv('w', '2026-06-10', 2000, 'withdraw', 0.45, 'cb'), before = [rd('r0', '2026-06-09', 1000, { cbCollateral: 3 }), rd('r1', '2026-06-10', 1500, { cbCollateral: 1 })];
+    const corrected = (stated: number, log: DayEvent[] = before) => ownReadingAfterEdit([...log, w, rd('own', '2026-06-10', 2000, { strikeCollateral: 2, cbCollateral: stated })], w, { ...w, amount: 0.35 } as DayEvent, 7777)?.reading;
+    expect(corrected(0.55)).toEqual({ ...rd('own', '2026-06-10', 2000, { strikeCollateral: 2, cbCollateral: 0.65 }).reading });
+    expect([corrected(1), corrected(0.5499), corrected(0.55, [])], 'left at 1; read as 0.5499; nothing said before it').toEqual([undefined, undefined, undefined]);
   });
 });
 
@@ -244,7 +250,6 @@ function randomJournal(rng: () => number): { log: DayEvent[]; coldAt: number } {
         strikeBal: usd(), strikeLtv: usd() / 1e6,
         ...(stateCollateral && !backfill ? { strikeCollateral: btc() * 8 } : {}),
         ...(rng() < 0.6 ? { cbBal: usd(), cbLtv: usd() / 1e6, cbCollateral: btc() * 8 } : {}),
-        ...(rng() < 0.2 ? { cbLiqPrice: usd() } : {}),
       },
     });
     switch (pick(['strike', 'strike', 'cb', 'cold', 'reading', 'borrow', 'buy', 'cbColl', 'draw'])) {
@@ -267,11 +272,6 @@ function randomJournal(rng: () => number): { log: DayEvent[]; coldAt: number } {
   return { log, coldAt };
 }
 
-const ANCHORS: ReadingAnchorState = {
-  advisorActualBlocBalance: 1, advisorActualBlocBalanceAsOf: null, cbLoanBalance: 1, cbLoanBalanceAsOf: null,
-  cbLiquidationPrice: 1, cbLiquidationPriceAsOf: null,
-};
-
 function figures(log: DayEvent[], coldAt: number) {
   const flows = unreconciledCbFlows(log);
   return {
@@ -281,7 +281,7 @@ function figures(log: DayEvent[], coldAt: number) {
     durability: Array.from({ length: 12 }, (_, i) => correctionDurability(log, START, i + 1)),
     cbFlows: { ids: flows.events.map((e) => e.id).sort(), drawn: flows.drawn, fees: flows.fees, paid: flows.paid, anchor: flows.anchorCbBal },
     cold: [deriveColdStorage(log, 1, coldAt), coldMovesSinceAnchor(log, coldAt)],
-    anchors: deriveReadingAnchors(log, ANCHORS),
+    balances: balancesOf(log),
     prefill: latestReadingForPrefill(log)?.id ?? null,
   };
 }

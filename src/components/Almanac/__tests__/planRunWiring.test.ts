@@ -284,7 +284,7 @@ describe('⭐ CARD — D-R2-2 / D-R2-8: the main screens read the plan, not the 
     expect(DAILY, 'CARD Daily interest capitalized — no whole-interest figure').not.toMatch(/fmtUSD\(pr1\.strikeInterestUsd\)\}<\/b>/);
   });
 
-  it('⭐ CENTS — Daily\'s other figures (Run 2.1, BL19): the month rollup, the sheets\' fee, minimum, estimate and price, the month review, its seeds', () => {
+  it('⭐ CENTS — Daily\'s other figures (Run 2.1, BL19): the month rollup, the sheets\' fee, minimum and estimate, the month review, its seeds', () => {
     expect(DAILY, "CENTS Daily's month rollup — draws").toMatch(/\{fmtUSDCents\(monthRollup\.streams\.draw\)\}/);
     expect(DAILY, "CENTS Daily's month rollup — paydowns").toMatch(/\{fmtUSDCents\(monthRollup\.streams\.paydown\)\}/);
     expect(EVENT_SHEET, "CENTS the borrow sheet's fee").toMatch(/Origination fee \{fmtUSDCents\(cbFeePreview\)\}/);
@@ -294,7 +294,6 @@ describe('⭐ CARD — D-R2-2 / D-R2-8: the main screens read the plan, not the 
     expect(EVENT_SHEET, "CENTS the minimum's estimate kept to the cent (it seeds a stored amount)")
       .toMatch(/const strikeMinEstimate = toCents\(advisorActualBlocBalance \* \(blocApr \/ 100 \/ 12\)\);/);
     expect(EVENT_SHEET, "CENTS the sheet's estimate").toMatch(/\(~\$\{fmtUSDCents\(strikeBtcAvailable \* btcPrice\)\}\)/);
-    expect(EVENT_SHEET, "CENTS the sheet's price").toMatch(/last: \$\{fmtUSDCents\(cbLiquidationPrice\)\}/);
     expect(REVIEW, "CENTS the month review's totals — drawn").toMatch(/\{fmtUSDCents\(rollup\.streams\.draw\)\}/);
     expect(REVIEW, "CENTS the month review's totals — paydown").toMatch(/\{fmtUSDCents\(rollup\.streams\.paydown\)\}/);
     expect(REVIEW, "CENTS the month review's Coinbase note — the borrow and its fee")

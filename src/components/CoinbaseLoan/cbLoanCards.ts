@@ -1,4 +1,32 @@
-import { fmtUSD, shownUsd } from '../../utils/format';
+import { accruedCbBalance, cbSeizurePrice } from '../../simulation/cbMetrics';
+import { fmtUSD, shownUsd, toCents, toLocalISO } from '../../utils/format';
+
+/**
+ * Batch 3 (CB-FIELDS) — under a Coinbase balance field, which starts from what is owed today: the day its figure was read or
+ * typed ("As of Dec 3, with interest since."; the year too when it isn't this one). Null with no date: none is counted then.
+ */
+export function cbBalanceAsOfLine(asOf: string | null, now: Date = new Date()): string | null {
+  if (!asOf) return null;
+  const [y, m, d] = asOf.split('-').map(Number);
+  const year = y === now.getFullYear() ? {} : { year: 'numeric' as const };
+  return `As of ${new Date(y, m - 1, d).toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...year })}, with interest since.`;
+}
+
+/**
+ * Batch 3 (CB-FIELDS) — the figure a Coinbase balance field starts from, to the cent: what is owed today, its interest in. One read
+ * or typed today is that figure as it was put in — the screens count its first day from the start (`accruedCbBalance`), so a field
+ * that did too would change what was just typed, and a second Save that day would add the same interest again.
+ */
+export function cbFieldStart(balance: number, aprPct: number, asOf: string | null, now: Date = new Date()): number {
+  return toCents(asOf !== null && asOf >= toLocalISO(now) ? balance : accruedCbBalance(balance, aprPct, asOf));
+}
+
+/** Batch 3 — where Coinbase's own figure was typed in until now (Settings, the CB Loan tab): the price the app works out, by the
+ *  one per-row rule (`cbSeizurePrice`). `debtUsd` is what is owed today, interest in. Null with nothing to seize. */
+export function cbLiqPriceLine(debtUsd: number, collateralBtc: number): string | null {
+  const price = cbSeizurePrice({ cbDebt: debtUsd, cbCollateralBtc: collateralBtc, postLiquidation: false });
+  return price === null ? null : `Liquidation price ~${fmtUSD(price)}, worked out from your balance and coins.`;
+}
 
 /** A stat card's value, its line under it and the value's colour. */
 export interface CbStatCard { value: string; sub: string; color: string }

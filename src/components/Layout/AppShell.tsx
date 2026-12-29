@@ -256,7 +256,8 @@ export function AppShell() {
   const resetViewer = () => resetViewerSession();
 
   useLiveFeedHold(); // the live price — and store btcPrice's rule — for the whole session; a tick never re-renders the frame (BL64)
-  useLocalDay();     // the frame re-draws the open screen when the local day turns, and only then — its screens read their day as they draw (BL64 v1.1)
+  const today = useLocalDay();     // the frame re-draws the open screen when the local day turns, and only then — its screens read their day as they draw (BL64 v1.1)
+  useEffect(() => { useStore.getState().settleToday(); }, [today]);   // Batch 3 (D7) — and what was dated ahead counts from its day, sync or no sync
   useStrikeData(isAuthenticated && isOwner && !viewerMode);   // Strike fetch is owner-only — viewer gets Strike from the snapshot
   useNostrAutoRestore();
   useViewerSync();   // read-only viewer pull/sub — no-op unless viewerMode

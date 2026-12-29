@@ -15,17 +15,44 @@ const byTsThenId = (a: PlanEvent, b: PlanEvent): number =>
 export const joinKeys = (a: readonly string[], b: readonly string[]): string[] => [...new Set([...a, ...b])].sort();
 
 /**
+ * Batch 3 (D5) — the words a restore's Undo took back, and nothing else: its mark (`by: 'none'`) names each by its time and its own mark
+ * (`of`: the tail of the id — two words can share a time: a backup's copy and the same word typed on the backup's own phone, which
+ * stands). By its time alone where a mark names none: the one said just before it. Of its own field only: a mark can never take back a
+ * viewer's removal. Read from the newest, so that a mark which was taken back itself (a restored backup's) names nothing. An app's note that
+ * only repeats such a word names it too, and goes with it: whichever was heard first, and when the word itself is tidied away.
+ */
+export const namesOf = (mark: { ts: number; of?: string[] }): string[] => mark.of ?? [`${mark.ts - 1}`];
+/** A time a word or an entry can have: a whole number of ms, less than fifty years from now. What is said next is said past it, so the bound moves with the
+ *  clock: past a time just short of a fixed one, this device's own next backup would be refused (validatePlanBackup). */
+export const wholeMs = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v > 0 && v < Date.now() + 50 * 365 * 24 * 60 * 60 * 1000;
+/** How many a note names, at most: the word it repeats, and one more for each backup that one came through (balances' wordsOwed; a file's: validatePlanBackup). */
+export const MAX_NOTE_NAMES = 50;
+export function takenBack(events: readonly PlanEvent[]): ReadonlySet<PlanEvent> {
+  const back = new Set<PlanEvent>(), named = new Set<string>();
+  if (!events.some((e) => e.by === 'none')) return back;
+  for (const e of [...events].sort(byTsThenId).reverse()) {
+    const name = `${e.field}-${e.ts}`;
+    if (named.has(name) || named.has(e.id)) back.add(e);
+    else if (e.by === 'none') for (const word of namesOf(e)) named.add(`${e.field}-${word}`);
+  }
+  for (const e of events) if (e.by === 'reading' && e.of?.some((word) => named.has(`${e.field}-${word}`) || named.has(`${e.field}-${word.split('-')[0]}`))) back.add(e);
+  return back;
+}
+
+/**
  * Fold an event log to the latest value per field. Sort (ts, id), take the last event per field — but for `removedViewers`,
  * which grows (joinKeys). A viewer whose key or number is there is not in the list, whichever list was saved last.
  * ABSENT fields are ABSENT from the output — fold never seeds defaults (that is the store's seed layer).
  * A set-to-empty event (viewers=[], blocStatementMinimum=null) DOES appear in the output (§6). Pure; the
  * input is not mutated. Values are `unknown` (the type authority is the 4c emit layer), assigned via a
- * Record cast.
+ * Record cast. Batch 3: what a restore's Undo took back is not said, and its mark says its figure only where nothing else does.
  */
 export function foldPlanEvents(events: PlanEvent[]): Partial<PlanState> {
-  const sorted = [...events].sort(byTsThenId);
+  const back = takenBack(events), said = new Set<string>();
+  const sorted = events.filter((e) => !back.has(e)).sort(byTsThenId);
   const out: Record<string, unknown> = {};
   for (const e of sorted) {   // ascending order → last write per field wins
+    if (e.by !== 'none') said.add(e.field); else if (said.has(e.field)) continue;
     out[e.field] = e.field === 'removedViewers' ? joinKeys((out.removedViewers as string[] | undefined) ?? [], e.value as string[]) : e.value;
   }
   const { viewers, removedViewers } = out as Partial<PlanState>;

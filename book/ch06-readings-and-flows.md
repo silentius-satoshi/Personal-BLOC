@@ -21,7 +21,7 @@ The unit of the journal is the `DayEvent` — one dated, timestamped record of o
 
 The first six are flows. The last two are readings. Every event carries an `id`, an ISO date, and a millisecond timestamp — the timestamp doubles as the merge version clock when the journal syncs between devices (union by id, higher `ts` wins, deletions are tombstones that expire after 90 days).
 
-The `balanceReading` is the load-bearing one. It nests a snapshot: Strike balance and Strike LTV are always required — you read them off Strike; Coinbase balance, LTV, and collateral join when a Coinbase loan exists; Strike collateral, the Coinbase liquidation price, and the spot price at reading time are optional passengers.
+The `balanceReading` is the load-bearing one. It nests a snapshot: Strike balance and Strike LTV are always required — you read them off Strike; Coinbase balance, LTV, and collateral join when a Coinbase loan exists; Strike collateral and the spot price at reading time are optional passengers. And where a reading was saved for one figure alone, it notes which of the others it only carried along: those count as nobody having read them.
 
 ## Balances are read, never computed
 
@@ -31,7 +31,9 @@ This sounds like a limitation. It is the opposite. A summed balance is a model o
 
 The practical consequence is a habit: you open Strike, you open Coinbase, you type what they say. The app calls this "taking a reading," and it treats each one as an anchor — a dated fact the projection and the Safety Dashboard can stand on. Between two anchors, the flows tell the story of *how* the balance got from one to the other. Readings are the ground truth; flows are what happened between them.
 
-Readings do more than feed the monthly log. The date-latest surviving reading also writes the live safety anchors — the Strike balance, Coinbase balance, and Coinbase liquidation price the Safety Dashboard reads — each stamped as-of its reading date, with a guard so a stale backfilled reading can never clobber a fresher anchor. Log a real balance from your couch and the gauges move in realtime. That seam is Chapter 09's subject; here it is enough to know a reading is never just a diary entry.
+Readings do more than feed the monthly log. They set the two balances the Safety Dashboard reads, by one rule: **a balance is the newest one you read off the lender, unless you typed one later.** Newest by the day it is for, then by when it was first logged — so a reading backfilled for last week never replaces this morning's, and correcting an old one doesn't make it new. Each loan is looked up on its own. Delete the reading a balance came from, and the balance goes back to the one before it, date and all; delete them all, and the last figure stays with no date, because nobody has read it any more. An entry dated ahead waits for its day.
+
+Every one of your devices works this out for itself, from the same journal and the same typed balances, so they agree whatever order they synced in, and none of them ever sends another the answer. (Until late 2026 they did: the last answer sent won, even over a newer entry.) Log a real balance from your couch and the gauges move in realtime. That seam is Chapter 09's subject; here it is enough to know a reading is never just a diary entry.
 
 ## Reading-anchored collateral
 
@@ -67,9 +69,9 @@ That precision matters downstream. The Playbook's status chips (PAID / DUE / MIS
 
 ## From the code
 
-- **Files:** `src/simulation/types.ts` (the `DayEvent` union, `DayEventKind`), `src/simulation/logUtils.ts` (`deriveStrikeCollateral`, `deriveCbCollateral`, `deriveReadingAnchors`, `strikeCollateralDelta`), `src/simulation/mergeRecords.ts` (journal merge: union by id, higher `ts` wins, tombstones), `src/components/Daily/eventSheetModel.ts` (`buildEventsFromSheet` — the atomic flow+reading pair)
+- **Files:** `src/simulation/types.ts` (the `DayEvent` union, `DayEventKind`), `src/simulation/logUtils.ts` (`deriveStrikeCollateral`, `deriveCbCollateral`, `strikeCollateralDelta`), `src/simulation/balances.ts` (what sets each loan's balance), `src/simulation/mergeRecords.ts` (journal merge: union by id, higher `ts` wins, tombstones), `src/components/Daily/eventSheetModel.ts` (`buildEventsFromSheet` — the atomic flow+reading pair)
 - **Numbers:** 8 `DayEvent` kinds · LTVs stored as decimals (0.1483 = 14.83%), converted at the display edge · tombstone TTL 90 days · records channel debounce 400 ms
-- **Tests:** `src/simulation/__tests__/strikeCollateral.test.ts` (anchor by date/ts, atomic same-ts pair not double-counted, backfill excluded, buys ignored), `dailyMode.test.ts` (rollup per kind, `minPayment` → `strikeMinPaid` only), `src/store/__tests__/collateral.test.ts` (reading-anchored `getCurrentBtcHeld` on the real store), `src/components/Daily/__tests__/eventSheet.test.ts` (shared ts, distinct ids, pledge ON/OFF), `readingAnchors.test.ts` (stale-reading guard)
+- **Tests:** `src/simulation/__tests__/strikeCollateral.test.ts` (anchor by date/ts, atomic same-ts pair not double-counted, backfill excluded, buys ignored), `dailyMode.test.ts` (rollup per kind, `minPayment` → `strikeMinPaid` only), `src/store/__tests__/collateral.test.ts` (reading-anchored `getCurrentBtcHeld` on the real store), `src/components/Daily/__tests__/eventSheet.test.ts` (shared ts, distinct ids, pledge ON/OFF), `src/simulation/__tests__/balances.test.ts` (the newest reading, unless one was typed later)
 
 *Related chapters: 07 (the rollup these events feed), 08 (the playbook that consumes the actuals), 09 (the anchors the dashboard reads), 19 (the full event and channel reference).*
 

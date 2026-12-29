@@ -454,9 +454,8 @@ export default function CyclingFace() {
     ? ((last.price / anchorPrice) ** (12 / months) - 1) * 100
     : 0;
 
-  // The shared CB gauge — but banded against CB_LLTV, the LTV this projection actually liquidates at.
-  // (The dashboard's cbLiqFrac comes from the owner's entered liq price, a TODAY anchor that says nothing
-  // about a position five years out.) The trigger boundary is still the owner's own setting.
+  // The shared CB gauge, banded against CB_LLTV, the LTV this projection actually liquidates at.
+  // The trigger boundary is the owner's own setting.
   const cbZone = (ltv: number): string => LEVEL_COLOR[cbZoneLevel(ltv, s.cbLtvTriggerPct)];
 
   // The effective Coinbase stop feeds the dashed policy-limit series only while the policy applies (a primitive dep).

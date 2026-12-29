@@ -405,9 +405,9 @@ agreement with `cbMetrics` at t=0 plus the invariants in `cyclingSim.test.ts`.
   was liquidated anyway — and since a run can be BOTH called and yielded, the liquidated branch must survive
   being appended to the call (four unit cases pin it). `defended` must never read as a margin call.
 - **Zone colours** reuse the shared gauge (`cbBarLevel` + `LEVEL_COLOR`) but band against **`CB_LLTV`**, the
-  LTV this projection actually liquidates at — NOT the dashboard's `cbLiqFrac`, which comes from the owner's
-  entered liq price, a TODAY anchor that says nothing about a position five years out. The trigger boundary
-  is still the owner's own setting.
+  LTV this projection actually liquidates at. (The dashboard's `cbLiqFrac` is the same 86% since Batch 3. Until then it
+  moved with the liquidation price the owner entered, a TODAY anchor that says nothing about a position five years out.)
+  The trigger boundary is the owner's own setting.
 - Connectors: `getCurrentBtcHeld()` (verified Strike-only) · `advisorActualBlocBalance` · `creditLine` ·
   Coinbase's collateral and balance through planRun's `planCbCollateralOf` / `planCbLoanBalanceOf` (the plan of record's
   Run 2, D-R2-4 — none with the loan switched off) · `accruedCbBalance(...)` (the accrual boundary, as
@@ -2562,8 +2562,7 @@ they carry the family's figures. Every figure in it is the app's own — none of
   at-support line (`atSupportText`: the owner's Dashboard's `ownerAtSupportLine` in the Almanac's whole dollars —
   `cbAtSupportLine`, and "; this month's move brings it within" when THIS MONTH's move does, `planMoveBringsCbWithin`;
   shown in amber under the headline while Coinbase is over the plan's limit at support — v1.4). A Coinbase debt with no
-  coins held against it and no liquidation price entered says so ("Coinbase: $… owed, with no coins held against it."),
-  never "nothing owed"; with one entered, the buffer to it, as the Dashboard. On the
+  coins held against it says so ("Coinbase: $… owed, with no coins held against it."), never "nothing owed". On the
   canvas, the prototypes' own — "Price", "Test
   price", "↕ drag", "↺ back to live", "Top", "Price motor", "INTEREST DRIPS IN", "PAYMENTS FLOW OUT", the tape's titles
   (`tapeTitle`) and foot (`liqFooter`, by the tape's width as theirs; drawn through `liqFooterFit` since BL71 v1.1 — where
@@ -2607,8 +2606,8 @@ they carry the family's figures. Every figure in it is the app's own — none of
   the 12-hour clock ("1:05" — `tapeClock`), as its readout and the price bar; the prototypes print 24 hours. The gauge's needle rests on its
   dial (`needleOf`), past 100% or infinite at its end, and trembles there, never past it (`needleAt`); the gauge's figure
   wears the Dashboard's bar colour whenever the loan is on (`gaugeTone`: a debt with no coins behind it is Poor, its "∞"
-  red); with no coins behind the debt and a liquidation price entered, the charge shakes as at 120%, where its speed
-  stops — with none entered there is no line, and no charge to draw (v1.5; the line reworded with BL66). BL61's walls: the
+  red); with no coins behind the debt there is no line, and no charge to draw (until Batch 3 an entered liquidation price
+  drew one, which shook as at 120%, where its speed stops: v1.5's guard, still in the code). BL61's walls: the
   Dashboard's three levels colour it, not the prototypes' five zones; no valve marks, no Strike margin-call line, no
   red-line probe; the bay on
   the owner's own coins, not the family's floor. Two prototype flaws are not ported: under reduced motion the charge is
@@ -2728,8 +2727,8 @@ cards) are later steps: not here.
   about today; a move shows as the step from today to month 1. Months 1 on are the plan's month-ends.
 - **A travelled month's status** is the Dashboard's view of that row (`rowSafetyInputs`, `rowCard`): `deriveSafetyView`
   on today's inputs with the row's coins, debts, price and support swapped in — as a tried price swaps the price on
-  Micro — and with no as-of date and no entered liquidation price (those are today's: a row is the engine's month-end,
-  never accrued again, never read against today's entered price). Micro's sentence (`engineStatus`) on it, under the
+  Micro — and with no as-of date (that is today's: a row is the engine's month-end, never accrued again). Micro's sentence
+  (`engineStatus`) on it, under the
   month's name: "Jan 2028: 43.72% buffer to the liquidation price". From the month Coinbase sells coins on the path:
   "Coinbase sold coins in Dec 2026 on this path." (`macroStatus`). In a month Strike's modelled margin call sells coins
   (v1.3; the row's sale, `strikeSale` in `macroScene.ts`), the chip and the headline stay Coinbase's own — the

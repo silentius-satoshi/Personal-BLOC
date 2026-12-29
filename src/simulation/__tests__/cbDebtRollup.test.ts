@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { rollupMonth, flowVenue, unreconciledCbFlows, deriveReadingAnchors, type ReadingAnchorState } from '../logUtils';
+import { rollupMonth, flowVenue, unreconciledCbFlows } from '../logUtils';
+import { settleBalance } from '../balances';
 import type { DayEvent } from '../types';
 
 // ⚠ SYNTHETIC round figures — this repo is public; never a real position.
@@ -106,22 +107,16 @@ describe('unreconciledCbFlows — the first signal that a reading\'s Coinbase ba
 });
 
 describe('PRE-EXISTING defect — the stale Coinbase prefill re-stamps the anchor (characterised, NOT fixed)', () => {
-  const current: ReadingAnchorState = {
-    advisorActualBlocBalance: 5000, advisorActualBlocBalanceAsOf: '2026-01-05',
-    cbLoanBalance: 60000, cbLoanBalanceAsOf: '2026-01-05',
-    cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null,
-  };
+  // The balance as the journal gives it (batch 3): what the store shows counts only where nothing says one.
+  const balance = (log: DayEvent[]) => settleBalance(log, [], 'cbLoanBalance', { value: 1, asOf: null }, Date.now());
 
   it('a later reading repeating the prior cbBal re-stamps cbLoanBalanceAsOf — the interest since then vanishes', () => {
-    // Exactly what saving the EventSheet's pre-filled Coinbase balance unedited produces. apply()'s early return
-    // needs value AND date to match; the date differs, so it falls through to R.date >= curAsOf and re-anchors.
-    // Needs no borrow. Pinned so a future fix is a conscious change.
-    const patch = deriveReadingAnchors([reading('r1', '2026-01-05', 5, 60000), reading('r2', '2026-02-05', 20, 60000)], current);
-    expect(patch.cbLoanBalance).toBe(60000);
-    expect(patch.cbLoanBalanceAsOf).toBe('2026-02-05');
+    // Exactly what saving the EventSheet's pre-filled Coinbase balance unedited produces: the newest reading that states
+    // the balance is the later one, so its day is the balance's. Needs no borrow. Pinned so a future fix is a conscious change.
+    expect(balance([reading('r1', '2026-01-05', 5, 60000), reading('r2', '2026-02-05', 20, 60000)])).toEqual({ value: 60000, asOf: '2026-02-05' });
   });
 
-  it('control: the SAME reading (value and date both match) is a no-op', () => {
-    expect(deriveReadingAnchors([reading('r1', '2026-01-05', 5, 60000)], current)).toEqual({});
+  it('control: the SAME reading (value and date both match) moves nothing', () => {
+    expect(balance([reading('r1', '2026-01-05', 5, 60000)])).toEqual({ value: 60000, asOf: '2026-01-05' });
   });
 });

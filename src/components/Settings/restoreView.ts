@@ -37,20 +37,19 @@ const monthNames = (ns: number[]): string => {
   return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 };
 
-// The loan figures a restore can leave as this device's (R4, R4b), as the app's screens name them. ⚠ Not cold storage:
-// the figure a restore keeps there is the ANCHOR, and the balance the app shows is the anchor plus the cold moves
-// logged after it — a cold move the restore brings in changes it, so "is kept" could be false of what a person sees.
-const FIGURE_NAMES: Record<string, string> = {
-  advisorActualBlocBalance: 'Strike balance', cbLoanBalance: 'Coinbase balance', cbLiquidationPrice: 'Coinbase liquidation price',
-};
-/** Under the settings line: the loan figures here that differ from the backup's and are kept. Named for one or two;
- *  "loan figures" for all three (a short line at 320 px; one of the three is a price, not a balance). "Is kept, not
- *  the backup's" is true of each way a figure is kept — its date is the newer, or the backup's rests on an entry this
- *  journal has deleted or changed — where v1.5's "more up to date" was not (a figure dated EARLIER can be kept). */
-function keptLine(names: string[]): string {
-  if (names.length === 1) return `Your ${names[0]} here is kept, not the backup’s`;
-  return `Your ${names.length === 2 ? `${names[0]} and ${names[1]}` : 'loan figures'} here are kept, not the backup’s`;
+// The balances a restore works out (restorePlan's R4), as the app's screens name them. ⚠ The preview's "is kept" is never said
+// of cold storage (`LOANS`): the figure a restore keeps there is the ANCHOR, and the balance the app shows is the anchor plus the
+// cold moves logged after it — a cold move the restore brings in changes it, so it could be false of what a person sees.
+const LOANS = ['advisorActualBlocBalance', 'cbLoanBalance'];
+const FIGURE_NAMES: Record<string, string> = { advisorActualBlocBalance: 'Strike balance', cbLoanBalance: 'Coinbase balance', coldStorageBtc: 'cold storage balance' };
+/** "Your Strike balance stays", "Your Strike balance and Coinbase balance stay" — the balances by name, then the words for one or for several. */
+function ofBalances(figures: string[], one: string, several: string): string {
+  const names = figures.map((figure) => FIGURE_NAMES[figure] ?? figure);
+  return names.length === 1 ? `Your ${names[0]} ${one}` : `Your ${names.slice(0, -1).join(', ')} and ${names[names.length - 1]} ${several}`;
 }
+/** Under the settings line: the loan balances here that differ from the backup's and are kept. "Is kept, not the backup's" is true of each way one is
+ *  kept: a newer reading, a figure typed later, or the backup's resting on an entry this journal has deleted ("more up to date" was not always). */
+const keptLine = (figures: string[]): string => ofBalances(figures, 'here is kept, not the backup’s', 'here are kept, not the backup’s');
 
 /** What comes back: entries and months this device gains, and newer copies of ones it holds. */
 const comingBack = (c: RestoreCounts) => ({ days: c.days.broughtBack + c.days.updated, months: c.months.broughtBack + c.months.updated });
@@ -80,12 +79,12 @@ export function previewLines(c: RestoreCounts, bringBack = false): RestoreLine[]
     lines.push({ text: `${there.what} in your journal ${there.one ? 'was' : 'were'} deleted in the backup`, sub: `${there.one ? 'It stays' : 'They stay'} here${c.stays.span ? `. ${dated(c.stays.span)}` : ''}` });
   }
   // "No settings will change", never "already match the backup": a figure this device keeps can differ from the
-  // backup's (R4, R4b), and so can its look. Where a loan figure does, the line under says it is kept. ⚠ Not with
-  // the switch on: each entry brought back is a journal action, and the journal's rule may set those figures again
-  // (measured: 1 in 20 bring-backs of the replay) — the last step says what it did.
-  // "To the backup's" only where every figure written IS the backup's: R4b can write a figure from a reading in the
+  // backup's (R4), and so can its look. Where a loan balance does, the line under says it is kept. ⚠ Not with
+  // the switch on: an entry brought back can be a newer reading than the one that sets it now (measured: 1 in 20
+  // bring-backs of the replay) — the last step says what it did.
+  // "To the backup's" only where every figure written IS the backup's: a balance can come out of a reading in the
   // journal instead (`fromReadings`) — the newest one left where the backup's own reading is deleted here.
-  const staying = bringBack && c.days.stayDeleted > 0 ? [] : c.keptDiffering.filter((figure) => figure in FIGURE_NAMES).map((figure) => FIGURE_NAMES[figure]);
+  const staying = bringBack && c.days.stayDeleted > 0 ? [] : c.keptDiffering.filter((figure) => LOANS.includes(figure));
   const changes = `Changes ${count(c.settingsChanged, 'setting', 'settings')}`;
   lines.push({
     text: c.settingsChanged === 0 ? 'No settings will change' : c.fromReadings > 0 ? changes : `${changes} to the backup’s`,
@@ -130,9 +129,9 @@ export function newPlanLine(days: number, months: number): string {
   return `Nothing is logged on this device yet, so the backup becomes its plan${holds ? ` — ${holds}` : ''}.`;
 }
 
-/** The preview's promise of an Undo — only where the restore will leave one (`undoable`). */
-export function undoPromise(c: RestoreCounts): string | null {
-  return c.undoable ? 'You can undo the settings change afterwards.' : null;
+/** The preview's promise of an Undo — only where the restore will leave one (`undoable`), and, with the switch on, where it does so whatever comes back. */
+export function undoPromise(c: RestoreCounts, bringBack = false): string | null {
+  return c.undoable && (c.undoableAnyway || !bringBack || c.days.stayDeleted === 0) ? 'You can undo the settings change afterwards.' : null;
 }
 
 /** A reason to stop and look, each only when it is true. `ageDays` — the backup's age. */
@@ -141,6 +140,7 @@ export function previewWarnings(c: RestoreCounts, ageDays: number): string[] {
   const back = comingBack(c);
   if (c.noOverlap) out.push('This backup doesn’t seem to be from this plan. Check you picked the right file.');
   if (c.startDate) out.push(`Your plan’s start date will change to ${fmtDay(c.startDate.to)}.`);
+  if (c.cbLoanOff) out.push('The Coinbase loan will be switched off.');   // its tabs, its coins and its debt leave every screen
   if (back.days + back.months > 0 && ageDays > DELETED_NOTE_DAYS) {
     out.push(`This backup is over ${DELETED_NOTE_DAYS} days old. It may bring back entries you deleted more than ${DELETED_NOTE_DAYS} days ago.`);
   }
@@ -158,9 +158,7 @@ export function doneLine(c: RestoreCounts): string {
   const parts: string[] = [];
   if (back.days + back.months > 0) parts.push(`${entriesAndMonths(back.days, back.months)} brought back.`);
   if (c.revived > 0) parts.push(`${count(c.revived, 'deleted entry', 'deleted entries')} brought back.`);
-  // a reading brought back is a journal action: it sets the balances again — said, beside it
-  // "from your newest reading", whichever it is: one brought back, or one the restore brought in (any entry brought
-  // back re-anchors the balances, as every journal action does)
+  // a reading brought back can be the newest one that states a balance: the balance is then its — said, beside it
   if (c.revivedMoved > 0) parts.push(`Your ${c.revivedMoved === 1 ? 'balance was' : 'balances were'} updated from your newest reading.`);
   // said whenever it stopped — also where every entry is back and only the last one's month was left unrolled
   if (c.bringBackStopped) parts.push(left > 0 ? `Bringing back deleted entries stopped on an error: ${left} ${left === 1 ? 'is' : 'are'} still deleted.` : 'Bringing back deleted entries stopped on an error.');
@@ -175,6 +173,15 @@ export function doneLine(c: RestoreCounts): string {
   if (c.reopened.length > 0) parts.push(`${monthNames(c.reopened)} ${c.reopened.length === 1 ? 'is open again and awaits' : 'are open again and await'} sign-off.`);
   parts.push(c.settingsChanged === 0 ? 'No settings changed.' : `${count(c.settingsChanged, 'setting', 'settings')} changed.`);
   return parts.join(' ');
+}
+
+/** The last step's one sentence on the balances, where the restore set one: they are the backup's, as old as it is. `syncs` — this device syncs:
+ *  only there does another device's newer balance come (a device with no key hears of none). */
+export function balancesLine(c: RestoreCounts, exportedAt: string, syncs: boolean, now: Date = new Date()): string | null {
+  if (!c.balancesSet) return null;
+  const made = new Date(exportedAt), year = made.getFullYear() === now.getFullYear() ? undefined : 'numeric' as const;
+  const day = made.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year });
+  return `Check your balances: this backup is from ${day}${syncs ? ', and a newer one from another device comes with the next sync' : ''}.`;
 }
 
 /** The last step's follow-up, only when a month's totals may be out of step with its entries (restorePlan's ⚠ — no
@@ -198,7 +205,7 @@ export function doneNote(c: RestoreCounts): string | null {
   return notes.join(' ');
 }
 
-/** The Undo card's offer. `when` — "Dec 15, 10:55 PM" on the Backup page; absent on the last step. "As they were
+/** The Undo card's offer: how many settings would go back (restorePlan's `undoPutsBack`: a figure and its date are one). `when` — "Dec 15, 10:55 PM" on the Backup page; absent on the last step. "As they were
  *  before this restore" — after two restores that is the first one's settings, not the device's from before both; and
  *  "your journal isn't touched" holds whether or not any entry came back. */
 export function undoOffer(changed: number, when?: string): string {
@@ -206,13 +213,15 @@ export function undoOffer(changed: number, when?: string): string {
   return when ? `You restored a backup on ${when}. ${what}` : `Changed your mind? ${what}`;
 }
 
-/** After an Undo: what went back, what a change since kept — and, where a balance went back to a day before a reading
- *  the restore brought into the journal, that the reading will set it again (`follows`; the journal is never undone). */
-export function undoneLine(r: { putBack: number; left: number; follows?: number }): string {
-  if (r.putBack === 0 && r.left === 0) return 'There was nothing to undo.';
-  const back = r.putBack === 0 ? 'No settings were put back' : `${count(r.putBack, 'setting', 'settings')} put back`;
+/** After an Undo: what went back, what a change since kept — and each balance that didn't go back, with what sets it now (Batch 3; the owner's B): a
+ *  reading, for the journal is never undone (`stays`), or the newest one that is left (`moves`). */
+export function undoneLine(r: { putBack: number; left: number; stays?: string[]; moves?: string[] }): string {
+  const stays = r.stays ?? [], moves = r.moves ?? [];
+  if (r.putBack + r.left + stays.length + moves.length === 0) return 'There was nothing to undo.';
+  const parts = [r.putBack === 0 ? 'No settings were put back.' : `${count(r.putBack, 'setting', 'settings')} put back.`];
   // "changed since", not "you changed": a sync from another device changes a setting too
-  const kept = r.left === 0 ? '' : ` ${count(r.left, 'setting', 'settings')} changed since the restore ${r.left === 1 ? 'was' : 'were'} left as ${r.left === 1 ? 'it is' : 'they are'}.`;
-  const follows = (r.follows ?? 0) === 0 ? '' : ` Your ${r.follows === 1 ? 'balance' : 'balances'} will update from your newest reading the next time you log an entry.`;
-  return `${back}.${kept}${follows}`;
+  if (r.left > 0) parts.push(`${count(r.left, 'setting', 'settings')} changed since the restore ${r.left === 1 ? 'was left as it is' : 'were left as they are'}.`);
+  if (stays.length > 0) parts.push(`${ofBalances(stays, 'stays: your journal sets it', 'stay: your journal sets them')}.`);
+  if (moves.length > 0) parts.push(`${ofBalances(moves, 'is now the newest one in your plan', 'are now the newest ones in your plan')}.`);
+  return parts.join(' ');
 }

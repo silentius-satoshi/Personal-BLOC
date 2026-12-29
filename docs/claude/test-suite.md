@@ -1625,20 +1625,21 @@ goes red.)
     nothing) · ⭐ DATED (a dated field's re-entry saves — its save dates it; "Save — dated today") · ⭐ MODES (only a live
     field saves as typed; a button field keeps its typing when left) · ⭐ WIRING (`save` required; the rule; a held figure;
     typing marks the field, focus clears it unless held; leaving, Enter, Save and Cancel; a sync never overwrites a held
-    figure; two writers, no third) · ⭐ SITES ×3 (all 45 fields, by file and in order — 11 button, 15 leave, 19 live; every
+    figure; two writers, no third) · ⭐ SITES ×3 (all 45 fields, by file and in order — 11 button, 15 leave, 19 live — 51
+    now: 9, 26, 16, five price fields gone with Batch 3; every
     file that renders one; Strike's two collateral fields emit the saved figure; a dated figure or a reading has its Save
     button, a plan setting is never live) · ⭐ GESTURE (`EdgeBackGesture` blurs the focused field before a committed
     swipe's `onBack()` and before its forwarded tap's click — F1).
   - e2e: `numberField.spec.ts` (8, new; hermetic — round synthetic figures, prices aborted or stubbed, a fixed day; every
     assertion tagged; all eight red on `8ee997a`'s NumberInput, and the last five on build 2d's first cut): COINBASE (a
-    click into the balance, the collateral and the liquidation price and out saves and logs nothing, holds nothing for
+    click into the balance, the collateral and the liquidation price — a field until Batch 3 — and out saves and logs nothing, holds nothing for
     Save, and the Dashboard keeps both figures' interest — on `8ee997a` it went from ~$70,731 and $50,522 to ~$70,006 and
     $50,004, and the collateral logged a reading) · COLD (the cold total keeps its date and its move) · PRICE (the live
     price stays live) · BUTTON (a typed balance saves nothing as typed or when left, is held through a second focus, saves
     once on Save, dated today) · JOURNAL (Cancel restores and logs nothing; Coinbase's collateral logs one reading, on
     Save — none per keystroke) · STRIKE (Strike's collateral logs one balance reading, on Save) · LEAVE (a plan setting
-    saves once, on leaving; no Save button; a typed negative saves as 0) · DATED (an unchanged liquidation price,
-    re-entered and saved by Enter, is dated today).
+    saves once, on leaving; no Save button; a typed negative saves as 0) · DATED (an unchanged balance — a liquidation
+    price until Batch 3 —, re-entered and saved by Enter, is dated today).
   - e2e: `numberFieldSwipe.spec.ts` (4, new; a real touch stream — CDP touch events, since a mouse drag's mousedown blurs
     the field itself; hermetic, every assertion tagged; the first three red on `8ee997a`'s `EdgeBackGesture`): SWIPE (a
     typed plan setting saves once when the page is swiped away) · TAP (… and when a tap on the 20px strip leaves through
@@ -2072,16 +2073,17 @@ goes red.)
 - `src/store/__tests__/backupGate.test.ts` — R2a-1 store plumbing (24 cases since 4e): field posture (both default null; `backupVerifiedAt` IN `buildSettingsPayload`, `keyProvenance` NOT; both ride `partializeState`); `setKeyProvenance` write-once (a different non-null → ignored + warns "already set"; the SAME value → silent no-op — an establish retry must not warn; `null` clears, then a new provenance sticks; **R2c-6-final: writes through to standalone `personal-bloc-provenance` [stamp writes, `null` clears], and an ignored write-once conflict never touches it**); **bypass 1 — `gateHydratedIdentity` prefers the standalone provenance over the blob (⭐ escape-hatch survival: blob has NO `keyProvenance`, standalone `'generated'` → `keyProvenance:'generated'` → `isBackupGateSatisfied` FALSE, still gated; standalone wins even when the blob disagrees). Both go red if the `gateProvenance ??` line is removed (verified);** `setBackupVerifiedAt` (an authed stamp sets the field, emits a plan event and marks `planDirty`; a PRE-AUTH stamp — onboarding's quiz-pass, before K3 — sets the field only, nothing dirty, no event; the `null` teardown clear marks nothing dirty and emits nothing); 4e — the latch on the apply paths that remain (neither `hydratePrefs` nor `applyViewerSettings` can write it — not a null, not a stamp — while a sibling field still lands; a peer's real stamp arrives through the fold, `applyPlanFold`); gate integration (**the interim K2 bridge stamp pair → satisfied** — this fails loudly at R2c if the bridge line is removed without a ceremony replacing it; generated-unverified → gated; both-null legacy → satisfied; `gateHydratedIdentity` nulls both on the signed-out branch while non-identity data passes through, and leaves both alone when signed in); publish guards (4e: `publishPlanEventsNow` bails at the gate BEFORE `setNostrSyncing`, `planDirty` held for the ceremony; `publishPrefsNow` likewise). ⚠ Assert warn CONTENT, not call count — zustand's persist middleware warns on every `set` under node ("storage is currently unavailable")
 - `src/simulation/__tests__/gestureModel.test.ts` — Gesture & Motion System pure state machine (35 cases, node/no-DOM): slop (sub-slop stays tracking; tap→cancelled); **R2c-3 capture-on-arm contract** (DraggableSheet's y/8/24 config: tap down→up → cancelled [never armed → usePointerDrag never captures → native click survives]; 20px<24 → axisLocked; 30px≥24 → armed = the capture frame); axis-lock (x dominates → axisLocked; ratio < 1.4 → cancelled; wrong dominant axis → cancelled); **P1 arm-on-lock** (single move past slop+armThreshold → armed; single-move flick commits via velocity); arm/disarm both directions; commit-by-distance + commit-by-velocity (real timestamps) + release-below-both → cancelled; velocity 3-sample window math + 0-guards (<2 samples, Δt=0) + window bounded at 3; primaryDelta per axis; rubberBand f(0)=0/monotonic/asymptote<max/sign-preserving; terminal identity from committed & cancelled; cancel from every non-terminal phase. **P1.3 resolveScrollClaim** (7 cases): claim at scrollTop 0+down, no claim scrolled, no claim up-at-top, stays claimed once claimed even if scrollTop later >0, two-way release at dyClaim≤0, re-claim after release, + the claim-BASELINE case (claim after 180px travel → release at 20px back up from the claim point, dyClaim=−20, NOT 180 from touchstart). (DraggableSheet + usePointerDrag/haptics/useReducedMotion DOM behavior defers to the device gate.)
 - `dailyMode.test.ts` (Strategy-Month Calendar Fix block) — calendar-anniversary `bucketEventToMonth` (Jun-1 start: Jun 30=M1, **Jul 1=M2**, Aug 1=M3; Jan-31 start short-month clamp Feb 28=M2; `strategyMonthIndex` unclamped <1 pre-start / =13 at start+12mo = the completion signal) + `strikeCollateralDelta` (strike ±, ignores cb/non-collateral, honors the bucket fn — calendar vs `legacyBucketEventToMonth` place a boundary deposit in different months) + `sameRollupFields` (0≡absent; undefined-entry↔empty-fresh; differ on amount/stock/provisional). `dailyModeStore.test.ts` reconcile block: a boundary event M1→M2 empties the stale M1 daily entry + creates M2, second run idempotent, flag set; **Correction 1** — a boundary strike deposit re-rolls BOTH neighbors even when every `sameRollupFields` key matches (the collateral-delta comparison caught it); `monthBucketReconcileDone` default-false / rides partialize / absent from `buildSettingsPayload`. `collateral.test.ts` fixture re-expressed in calendar terms (`startMonthsBack(4)` → deterministic Month 5).
-- `src/simulation/__tests__/readingAnchors.test.ts` — §5b Readings-Unification pure `deriveReadingAnchors`: guard (date ≥ asOf; null asOf always applies; idempotent already-anchored → empty patch), select-by-DATE-not-ts (edited older reading with a newer ts does NOT win), delete/date-move fallback (date+value proxy re-points to the survivor; no survivor → unchanged; KNOB-SET IMMUNITY — unrelated same-day delete whose value ≠ the knob-set anchor doesn't clobber), cbLiqPrice omit/present, Strike-only reading leaves CB anchors alone. (`dailyModeStore.test.ts` §5b block: add re-anchors advisorActualBlocBalance/cbLoanBalance/cbLiquidationPrice + asOf=today; `setDayLog` merge folds cbCollateralBtc but NOT the balance anchors; delete-fallback; `advisorActualBlocBalanceAsOf` synced/default-null/stamped. `eventSheet.test.ts`: `reading.cbLiqPrice` omitted when blank/0, present when entered, never on a collateral move.)
+- `src/simulation/__tests__/readingAnchors.test.ts` — §5b's answers, asked of Batch 3's rule (`settleBalance`, `wordsOwed`): a reading for a later day than a typed balance sets it, one for an earlier day doesn't; never dated → it applies; already said → nothing written; the newest by DATE, not ts (an edited older reading does NOT win), the last logged of one day; its reading deleted → the newest left, and with none left the figure stays and its date goes (it kept the deleted reading's day until then); KNOB-SET IMMUNITY (an unrelated same-day delete doesn't take a typed balance); a Strike-only reading leaves Coinbase alone. (`dailyModeStore.test.ts` §5b block, on the store: a reading sets both balances and their dates, never a price; a stored price is put away; `setDayLog` — a merge — sets the balances too; deletion falls back.)
 - **Hotfix 1 — the journal's order** (spec `pbloc-spec-hotfix-1-v1` — audit A2-1, A2-2, A2-3, A2-4 from Hardening 1; the
   suite 2,766 → 2,818 (+6 skipped), 175 → 178 files; e2e unchanged. Every ⭐ red under its named mutation, spec §5):
-  - `src/simulation/__tests__/journalOrder.test.ts` (24, pure) — `orderTs`; ⭐ A2-1 the Coinbase collateral by date, then
+  - `src/simulation/__tests__/journalOrder.test.ts` (25, pure) — `orderTs`; ⭐ A2-1 the Coinbase collateral by date, then
     `orderTs` (edited, restored, backfilled; same day; a tie to the later in the list; the cache); ⭐ exact ties as each
-    ts rule had them (≥ to the later in the list, > to the first); ⭐ A2-4 a month's close,
+    ts rule had them (≥ to the later in the list, > to the first; the two balances' to the larger id, in either order:
+    Batch 3); ⭐ A2-4 a month's close,
     the carry-forward and `correctionDurability` on the same reading; ⭐ A2-3 the LD6 pair stays inside its reading, edited
     or restored, and the anchor by place; HJ-04 (Hardening 1's held GAP) a backfilled deposit is not re-summed; the other
-    "after" rules — `unreconciledCbFlows`, the cold anchor, `deriveReadingAnchors` — and the prefill; ⭐ `ownReadingAfterEdit`
-    (the change in whole sats, a withdrawal, found by place after earlier edits, and nine nulls); ⭐ SWEEP — 400 random
+    "after" rules — `unreconciledCbFlows`, the cold anchor, the two balances (`settleBalance`) — and the prefill; ⭐ `ownReadingAfterEdit`
+    (the change in whole sats, a withdrawal, found by place after earlier edits, and nine nulls; Batch 3: ⭐ a Coinbase move's, only where the reading holds the move); ⭐ SWEEP — 400 random
     journals (Strike, Coinbase and cold moves with and without their readings, borrows, pledged buys, backfills, several
     saves a day), a third of each re-saved unchanged and the list re-ordered by ts: every figure unchanged, the sweep
     reaching re-saves, backfills, LD6 pairs and the cold anchor's own day.
@@ -2586,7 +2588,7 @@ goes red.)
   - Red first — the base's code with these tests: WORKER CALLS (seven files restart the app; the list names six) and
     RULES DIET (no full text) red; NO WORD green (its premise moved, not its rule).
 - `src/lib/nostr/__tests__/establishOwner.test.ts` — Phase 1.5 `establishLocalOwner` (5 cases, mocked wrapSecretKey/syncNow/NSecSigner; nip06Key NOT mocked → real derivation): PIN path persists the wrapped pair + sets nostrPubkey(from sk)/nostrSigningMethod='local'/isAuthenticated=true IN ORDER (invocationCallOrder pubkey<method<auth) + calls syncNow/markSignerFresh + zeros the payload, wrap 5th arg 'sk'; PRF path forwards the passkey label (not a pin), 5th arg 'sk'; **R2b-1 entropy path** — `generatePlanKey()` entropy wrapped with 5th arg 'nip06-entropy' + **nostrPubkey === getPublicKey(sk) DERIVED INTERNALLY (never passed in)** + the entropy buffer zeroed; **R2c-4b words-import** — `entropyFromWords(VECTOR_WORDS)` wrapped as 'nip06-entropy' and **nostrPubkey === getPublicKey(skFromWords(VECTOR_WORDS))** (⚠ wrapping entropy instead of the sk did NOT change who we signed in as) + buffer zeroed; **the asymmetry** — an nsec import (no `payloadKind`) still wraps 'sk'
-- `src/lib/backup/__tests__/exportPlan.test.ts` — Plan Export/Backup Tool: `buildPlanBackup` excludes viewerNpub/viewerPubkey/viewerLabel/nostrRelays (sharing/transport config) while including real plan settings (income/creditLine/cbLtvTriggerPct); includes the full records set (monthlyLog/deletedMonths/dayLog/deletedDayEvents); the wrapper has format/schemaVersion/storeVersion/exportedAt/plan; device-local/session fields (devMode/viewerMode/planDirty/initialSettingsPullDone/nostrPubkey) stay naturally absent; ⭐ WHEN EACH BALANCE WAS SAID (Restore v1.9: `figureTimes`)
+- `src/lib/backup/__tests__/exportPlan.test.ts` — Plan Export/Backup Tool: `buildPlanBackup` excludes viewerNpub/viewerPubkey/viewerLabel/nostrRelays (sharing/transport config) while including real plan settings (income/creditLine/cbLtvTriggerPct); includes the full records set (monthlyLog/deletedMonths/dayLog/deletedDayEvents); the wrapper has format/schemaVersion/storeVersion/exportedAt/plan; device-local/session fields (devMode/viewerMode/planDirty/initialSettingsPullDone/nostrPubkey) stay naturally absent; ⭐ WHEN EACH BALANCE WAS SAID (Restore v1.9: `figureTimes`; the words themselves, Batch 3: `fileWords.test.ts` and `restorePlan.test.ts` SAID)
 - `src/store/__tests__/settingsClobber.test.ts` — Fresh-install seed-clobber — the pull gate (4e: the successor to Fix C/D, both retired with the bridge, and to Fix B, retired with the settings branch): with `!initialSettingsPullDone` both `publishPlanEventsNow` and `publishPrefsNow` refuse at the gate, before `setNostrSyncing`, and the edit waits (`planDirty` stays true); after the pull the plan publish passes the gate (publishing not broken)
 - `src/simulation/__tests__/safetyView.test.ts` — Viewer Revamp V1 `deriveSafetyView`/`deriveViewerOverall` (19 cases): credit bands at the new 0.75/0.90 edges + creditLine-0 guard; Strike LTV bands (0.646/0.697 at 85% liq) + crashLtv (20%-of-price) + zero-collateral guard; CB LTV gating (!hasCbLoan → cbLtv 0/safe even with cb inputs) + bands + cbCollateral-0 guard; overall = worst of gauges SHOWN, credit INCLUDED, cb folded only when hasCbLoan. The plan of record's Run 4 (D7): the selector test also maps the plan's Coinbase limit at support (`cbLimitAtSupport`, through its clamp); the at-support reading's own tests are `safetyAtSupport.test.ts` (ATS, VERDICT, VIEWER)
 - `smartBloc.test.ts` — uses `runBLOC` (not `runBlocYearOne`)
@@ -2598,7 +2600,7 @@ goes red.)
 - `src/store/__tests__/planBars.test.ts` — `showPlan*Bar` default true, setters, device-local (neither `hydratePrefs` nor `applyViewerSettings` can write them — absent from SETTINGS_FIELDS)
 - `src/store/__tests__/relaySync.test.ts` — Option C: `buildSettingsPayload` INCLUDES `nostrRelays` + `buildViewerSnapshotPayload` settings STRIPS it; 4e — the `hydrateSettings` relay guard retired: a folded `nostrRelays` event replaces the local list (add + remove propagate) and ⭐ a folded `DEFAULT_RELAYS` replaces a custom one (RELAYS defaults); a fold without the field leaves the list alone while a sibling lands; + the publish-trigger follow-on (`setNostrRelaysAndSync` sets the list AND marks `planDirty` — a plan event; plain `setNostrRelays` sets it RAW — fake timers swallow the debounce)
 - `src/store/__tests__/viewerPublishGate.test.ts` — `publishRecordsNow` viewerMode backstop: with full publish creds + `viewerMode:true` → returns false at the gate (`setNostrSyncing` never called); with `viewerMode:false` → passes the gate (`setNostrSyncing(true)` called) and only then fails at the stub-signer publish step (owner baseline unchanged); the plan-events and prefs publishes are blocked for a read-only viewer too (4e — they replaced the settings publish)
-- `cbMetrics.test.ts` — `cbMetrics` (ltv/liqPrice/triggerPrice/pctTo* + divide-by-zero guards), `accruedCbBalance` (null/0-day/30-day compounding), `activeLiqPrice` entered-vs-computed authority + cushion divergence, `barLevel`/`worseLevel` state selection, Strike 85% gauge, refactor-safety (cbMetrics == old inline Main/Sidebar formulas)
+- `cbMetrics.test.ts` — `cbMetrics` (ltv/liqPrice/triggerPrice/pctTo* + divide-by-zero guards), `accruedCbBalance` (null/0-day/30-day compounding), `barLevel`/`worseLevel` state selection, Strike 85% gauge, refactor-safety (cbMetrics == old inline Main/Sidebar formulas)
 - `emergencyModel.test.ts` — the Emergency Console's retained model (crash playbook Run 2): `classifyStage` (the liquidation price, the ladder band prices, a positive distance), the two last-resort walls (`wall3Sale` / `wall4External` round-trip to a target liquidation price), `CB_LADDER` pinned, and the LTV through `ltvOf` (⭐ no debt and no collateral stays 0 / normal; ⭐ zero-collateral Coinbase debt is ∞ / liquidated). Deleted in Run 2 with their tests: `firepower`, `drawToLtv`, `floorTable`, `direSwitch`, `surplus`
 - `src/simulation/__tests__/cycleModel.test.ts` — Almanac CycleClock P1 (12 cases): `epochFromHeight` epoch-5 classification + 2028 rollover (Epoch 6/1.5625, no code change); `epochProgress.fraction` 0..1 single-source (half-open — ~1 just below endBlock, 0 at rollover) + `blocksRemaining === 1_050_000 − h` exactness; `dateAtBlock` 144-blocks≈1-day; `blockAtDate(H4.date)===H4.block`; `CYCLE_TURNS` IMG_7080 premise (14 turns, anchor high @ 6 Oct 2025, first low Mon 5 Oct 2026 @ +364d, every turn `getUTCDay()===1`, strictly increasing, strict high/low alternation); `nextTurnAfter` selection + null past end
 - `living.test.ts`
@@ -2906,8 +2908,8 @@ goes red.)
 - `src/lib/nostr/__tests__/session.test.ts` — `waitForNostrExtension` (the async-injection-race fix): already-present → true immediately; injected mid-poll (fake timers) → true; absent through the timeout → false
 - `src/lib/nostr/__tests__/restoreSignerSingleFlight.test.ts` — `restoreSigner` single-flight (Bug 2): two concurrent calls share ONE ceremony (`unwrapSecretKey` invoked once) + resolve to the SAME signer (stub NSecSigner + mocked unwrapSecretKey, no real crypto); a later non-concurrent call runs the worker again (guard cleared on settle); + #5 live-method re-verify: a method flipped to 'nip46' between the entry destructure and the pre-unwrap guard (counter-backed getter on a `getState` spy) bails BEFORE `unwrapSecretKey` (no spurious passkey) and returns the current signer. **P0 pin-forwarding + the pin-aware guard** (5 cases, a deferred `unwrapSecretKey` impl holds a call genuinely in-flight; `beforeEach` re-installs the default impl since `mockClear` keeps the old one): a supplied pin reaches `unwrapSecretKey(ct, meta, '1234')`; no pin → `undefined` (the PRF path is byte-identical); ⭐ **a pin-bearing call does NOT join a pinless in-flight restore** (two workers — it would otherwise inherit the doomed promise's failure and report a wrong PIN); a pinless call DOES join a pinned one (one ceremony, same signer); two pinless PRF callers still share ONE ceremony
 - `src/simulation/__tests__/strikeCreditHardening.test.ts` — Hardening 1 (HS-01); each title starts with its GAP id and names the rule it pins: `STRIKE_MAX_DRAW_LTV`: `fullyBackedPrice` is the line over collateral at the 50% draw LTV
-- `src/simulation/__tests__/cbMetricsHardening.test.ts` — Hardening 1 (HS-02, HS-03); each title starts with its GAP id and names the rule it pins: `accruedCbBalance` and `accruedCbLiquidationPrice` never age backwards (a future as-of returns the figure unchanged)
-- `src/simulation/__tests__/safetyViewHardening.test.ts` — Hardening 1 (HS-04…HS-11); each title starts with its GAP id and names the rule it pins: an entered liq price with a null as-of is never aged (HS-04); the trusted viewer's Coinbase balance is the owner's accrued balance (HS-05); the trusted Strike liq price is bloc ÷ (btcHeld × liq LTV fraction) (HS-06); drop% floors at 0 past the liquidation LTV (HS-07); the safe viewer's Strike bands sit at 0.76/0.82 × the liquidation LTV (HS-08); `scaleSafetyView` with no price keeps factor 1 (HS-09); Safety's CB bar reds at the liq price's fraction × 0.93, not Morpho's 86% (HS-10); the safe viewer's CB bands sit at the sealed `cbLiqFrac` × 0.93 (HS-11)
+- `src/simulation/__tests__/cbMetricsHardening.test.ts` — Hardening 1 (HS-02; HS-03 went with `accruedCbLiquidationPrice`, Batch 3); each title starts with its GAP id and names the rule it pins: `accruedCbBalance` never ages backwards (a future as-of returns the figure unchanged)
+- `src/simulation/__tests__/safetyViewHardening.test.ts` — Hardening 1 (HS-05…HS-11; HS-04 went with the typed price, Batch 3); each title starts with its GAP id and names the rule it pins: the trusted viewer's Coinbase balance is the owner's accrued balance (HS-05); the trusted Strike liq price is bloc ÷ (btcHeld × liq LTV fraction) (HS-06); drop% floors at 0 past the liquidation LTV (HS-07); the safe viewer's Strike bands sit at 0.76/0.82 × the liquidation LTV (HS-08); `scaleSafetyView` with no price keeps factor 1 (HS-09); Safety's CB bar reds at Morpho's 86% × 0.93 on every plan — no typed price moves it (HS-10, turned over by Batch 3); the safe viewer's CB bands sit at the sealed `cbLiqFrac` × 0.93 (HS-11)
 - `src/simulation/__tests__/runCoinbaseLoanHardening.test.ts` — Hardening 1 (HS-13, HS-14); each title starts with its GAP id and names the rule it pins: at exactly the liquidation price the loan is already liquidatable (HS-13); the LIF penalty is never negative when the seizure is capped by the collateral (HS-14)
 - `src/simulation/__tests__/logUtilsHardening.test.ts` — Hardening 1 (HJ-05, HJ-06, HJ-07, HJ-25, HJ-26); each title starts with its GAP id and names the rule it pins: the Strike collateral anchor is the latest by (date, ts), a same-day tie going to the later ts (HJ-05); the CB anchor likewise (HJ-06); `deriveCurrentPosition` reads the last LOGGED month whatever the array order (HJ-07); the expenses re-anchor prompt fires above 5% drift, exactly 5% does not (HJ-25); a non-finite as-of in `coldStorageBtc` is no anchor, like null (HJ-26)
 - `src/simulation/__tests__/cyclingSimHardening.test.ts` — Hardening 1 (HE-02, HE-06, HE-07, HE-10, HE-11, HE-27…HE-31); each title starts with its GAP id and names the rule it pins: the draw stops at Strike's ceiling AT SUPPORT (HE-02); a Strike cure's cold at support counts in `coldRetrievedAboveSupportBtc` (HE-06); a 68% stop under a 90% cap runs at the engine's 66.5% clamp (HE-07); collateral leaving Strike starts no hold (HE-10); a migration landing exactly ON the 50% draw line is refused (HE-11); a sub-half-cent Strike residue clears to exactly zero (HE-27); a cure's cold deposit holds the migration two months (HE-28); no sweep after the seizure month (HE-29); on the support line the engine shifts first (HE-30); a top-up landing an ulp over the line holds it (HE-31)
@@ -2978,10 +2980,10 @@ goes red.)
     "absent") · `syncNowHardening2.test.ts` (HY-14 the foreground rebuild is NIP-46 only).
   - `src/store/__tests__/`: `dailyRoutingHardening2.test.ts` (HJ-02, HJ-03 a Coinbase draw re-rolls and lags no month;
     HJ-14 a journal-made month is dated at its anniversary; HJ-17 an emptied month goes only when the journal owns it;
-    HJ-20 the reading context carries the CB liquidation price) · `advisorJournalSliceHardening2.test.ts` (HJ-15 the
+    HJ-20 went with the reading context, Batch 3) · `advisorJournalSliceHardening2.test.ts` (HJ-15 the
     reconcile re-rolls month 12; HJ-16 it leaves a current signed month signed; HJ-18 a signed provisional month stays
-    provisional; HY-09 a month-log write kicks the records publish) · `dayLogSliceHardening2.test.ts` (HY-16 a
-    `cbLiquidationPrice` of 0 is never stamped on a reading).
+    provisional; HY-09 a month-log write kicks the records publish) · `dayLogSliceHardening2.test.ts` (HY-16 a Coinbase
+    balance saved from the Safety card carries no liquidation price, whatever price is stored).
   - `src/hooks/__tests__/useNostrSyncHardening2.test.ts` (HY-13 `isAuthenticated` in the retry effect's deps — a source
     read).
   - `src/components/Almanac/__tests__/`: `planMonthViewHardening2.test.ts` (HS-15 the catch-up moves cold that exactly
@@ -3140,9 +3142,8 @@ goes red.)
   - `src/utils/__tests__/fmtBufferPct.test.ts` (3, new): ⭐ BUFFER (the round loan's 41.86% is "41.8%"; rounded down;
     "0.0%" at or under the line; "—" for a figure that isn't one) · ⭐ NEVER MORE ROOM (7,300 buffers from none to all:
     never above the true figure, never a tenth below) · ⭐ ONE FORMATTER (the Engine's `bufferPctText` is it; the Safety
-    card's three lines print through it with the word "buffer"; no "drop away" left on the card, and its stale-price
-    warning in the same word — "the buffer is smaller than shown" (v1.2); a grep of
-    `src/components/` finds no `(…DropPct * 100).toFixed(…)`).
+    card's lines print through it with the word "buffer"; no "drop away" left on the card, nor the stale-price warning,
+    which went with the typed price (Batch 3); a grep of `src/components/` finds no `(…DropPct * 100).toFixed(…)`).
   - `e2e/engine.spec.ts` ⭐ SAME WORDS (Daily: Coinbase's line "· 41.8% buffer ·", Strike's after its flip "· 76.4%
     buffer ·", no "drop away"; then the Engine's status). `e2e/planOfRecord.spec.ts` SAFETY reads Coinbase's line on
     THIS MONTH.
@@ -3386,7 +3387,7 @@ goes red.)
     or wider than 700) · ⭐ GEOMETRY · ⭐ SERIES (the run's path and support line; month-ends on the Decision chart's
     own liquidation line, today's the Dashboard's; the zones; every line inside the scale) · ⭐ ROW VIEW ×2 (a travelled
     month's status is `deriveSafetyView` on the row — levels, liquidation price, buffer, at-support reading; the
-    Dashboard's as-of date and an entered liquidation price never reach a row: the debt is not accrued again) ·
+    Dashboard's as-of date never reaches a row: the debt is not accrued again) ·
     ⭐ TODAY ×2 (month 0 is Micro's card, the very object; with a move to make this month, the liquidation price, the
     loans at support, "over" and cold storage are still the position as it stands — never the run's opening — and the
     move shows as month 1's) · ⭐ LOANS (each loan at that month's support by `ltvOf`, under the plan's own stops; "over"
@@ -3560,8 +3561,9 @@ goes red.)
 
 - **Restore — the journal added, a preview, an Undo (BL74's call 1; the queue's 5b; 2026-12-16)** (spec
   `pbloc-spec-restore-v1` v1.2; Heavy; one device-local store key, no store bump; +5 unit files, +79 unit tests; +1 e2e
-  file, +6 e2e tests; every ⭐ red with its line planted out — the lists below are v1.1's, and **v1.2's changes are the
-  last item**):
+  file, +6 e2e tests; every ⭐ red with its line planted out — the lists below are v1.1's; v1.2's changes and what v1.3 to
+  v1.10 left are the last two items. ⚠ What a balance is after a restore, and what an Undo makes of it, is **Batch 3's** rule
+  now: its tests are in that section, at the end of this file):
   - `src/lib/backup/__tests__/restorePlan.test.ts` (40 since v1.2, new; `planRestore`, PURE): ⭐ LATER ENTRY (an entry logged after
     the backup stays, counted "kept") · ⭐ BROUGHT BACK (with the dates of what comes back) · ⭐ BACKUP'S NOTE (a
     "deleted" note in the backup, newer than this device's copy, removes nothing — its premise: the journal's plain
@@ -3575,11 +3577,8 @@ goes red.)
     plan the earlier one reads as the old writers' early date, and the newer copy wins both times) · ⭐ TIE (the same stamp: this
     device's copy) · NEWER COPY (and its date is among what comes back) · ⭐ DELETED HERE · OLD DELETION (past 90 days
     it comes back — BL74's call 2) · ⭐ SETTINGS (APPLY_FIELDS only) · ⭐ PREFS STAY (v1.1: a device in use keeps its
-    layout, tabs, unit and colours, and none is in the Undo; a device with no plan takes the file's) · ⭐ NEWER DATE
-    STAYS (v1.1: a balance this device dated after the file's stays, typed or read, and is still written; not on a
-    device not in use) · ⭐ OLDER
-    DATE GOES (the file's where its date is newer or the same; a figure the file never dated is the older) · EVERY
-    DATED FIGURE (Coinbase's two by day, cold storage by stamp; a file with none is untouched) · ⭐ UNITS (only what
+    layout, tabs, unit and colours, and none is in the Undo; a device with no plan takes the file's) · ⭐ NEWER DATE STAYS, ⭐ OLDER DATE GOES, EVERY DATED FIGURE
+    (Batch 3's section) · ⭐ UNITS (only what
     changes; a figure with its date) · ⭐ UNPRINTABLE (a number JSON cannot carry is never recorded) · ⭐ STALE MONTH
     and its three controls · ⭐ START DATE (a device in use — one with no key by its journal — and not one with nothing
     of its own) · ⭐ NO OVERLAP · ⭐ CAN UNDO (v1.1: `undoable` — an Undo is promised only where a record is left: in
@@ -3594,15 +3593,14 @@ goes red.)
     no fewer; prefs written only on a device not in use; and a NON-VACUITY check that the sweep reached all 29 kinds it
     names) · ⭐ TWICE IS ONCE (the journals compared by
     content: a merge writes the notes' map in the order it met the ids) · ⭐ EMPTY DEVICE (no plan loaded, nothing
-    logged — though it typed a balance after the file's and chose a layout: the journal as a pull's merge holds it; the
-    settings the file's, key for key).
+    logged — though it chose a layout: the journal as a pull's merge holds it; the settings the file's, key for key; each
+    balance what the backup's phone showed, but one typed here for a later day stays).
   - `src/store/__tests__/restoreMerge.test.ts` (22 since v1.2, new; the REAL store, one fixed clock for the file): ⭐ ONE DEVICE ·
     ⭐ BROUGHT BACK · ⭐ SAME COUNTS (what `planRestore` counted on the state before is what `applyPlanBackup` returns
     and writes — all four parts of the journal, months and "deleted" notes included) · ⭐ ONE COMMIT (a watcher sees
-    one change) · ⭐ BALANCE EVENTS (this device's newer-dated balance and its date ride the events at ONE ts) · EVERY
-    FIELD AN EVENT · ⭐ UNDO (forward events newer than the restore's; a setting the restore did not change gets none;
-    the record used up) · ⭐ NEVER THE JOURNAL · ⭐ AN EDIT SINCE STAYS · ⭐ A FIGURE AND ITS DATE (back at one ts; whole
-    when the date alone moved since) · ⭐ PREFS STAY (in use: the layout stays, nothing to send, the Undo holds plan
+    one change) · EVERY FIELD AN EVENT · ⭐ UNDO (forward events newer than the restore's; a setting the restore did not change gets none;
+    the record used up) · ⭐ NEVER THE JOURNAL · ⭐ AN EDIT SINCE STAYS · ⭐ A FIGURE AND ITS DATE (Batch 3's
+    section) · ⭐ PREFS STAY (in use: the layout stays, nothing to send, the Undo holds plan
     settings only; no plan: the file's, and they go out) · ⭐ THE RECORD (none on a device not in use, none when
     nothing changed — an earlier one is not kept; replaced by the next; Dismiss) · ⭐ NO KEY (v1.1: a device that never
     signed in never "loads a plan" — it is in use by its journal, so its restore has an Undo, and the Undo works; a
@@ -3642,10 +3640,7 @@ goes red.)
     one month → THE MONTH BEFORE, SUPERSET · P4c no early date allowed for (v1.0's rule) → THE MONTH BEFORE · P4d the
     plan's month by this device's start date → A MONTH APART, TWICE IS ONCE · P5 a
     tie to the backup → TIE · P6 this device's own notes left out → DELETED HERE, DELETED STAYS · P7 every key
-    applied → SETTINGS, `applyPlanBackup.test.ts`'s gate test · P8 a newer-dated figure replaced by the file's →
-    NEWER DATE STAYS, EVERY DATED FIGURE, BALANCE EVENTS · P9 a dated figure always this device's → OLDER DATE GOES, A
-    FIGURE AND ITS DATE · P9b the same day to this device · P9c a never-dated file figure wins → OLDER DATE GOES · P9d the rule on a device
-    not in use → NEWER DATE STAYS, EMPTY DEVICE · P10
+    applied → SETTINGS, `applyPlanBackup.test.ts`'s gate test (P8 and P9–P9d went with the rule they broke, Batch 3) · P10
     a figure and its date in separate units → UNITS, A FIGURE AND ITS DATE · P11 the Undo lists every field → UNITS
     (both), THE RECORD, ROUND TRIP · P12 no month ever stale → STALE MONTH, THE COUNTS ADD UP (non-vacuity) · P13 a
     journal-only entry makes one stale → its controls · P14 a start date on a device not in use · P14b only where the plan was loaded (v1.0) → START DATE · P15 a
@@ -3674,9 +3669,8 @@ goes red.)
       its premise: the plain merge keeps the file's copy) · TWICE IN THE FILE · ⭐ DELETED, LISTED (`deletedHere`,
       `deletedSpan`; a copy newer than the note comes back and is not listed) · ⭐ OLD NOTE HOLDS (a note past its 90
       days holds the entry back and is KEPT, for an entry and a month; the same file again answers the same; its
-      premise: the plain merge drops the note) · NEWER DATE STAYS and OLDER DATE GOES re-pinned (a kept pair is NOT
-      written) · ⭐ DATE WITHOUT A FIGURE · ⭐ A DATE TO COME (a year ahead: the file's; within two days: this device's;
-      the file's undated figure gets no date) · ⭐ NO OVERLAP re-pinned · ⭐ NOT THIS PLAN (another plan whose months
+      premise: the plain merge drops the note) · ⭐ DATE WITHOUT A FIGURE · ⭐ A DATE TO COME (Batch 3's section) · ⭐ NO
+      OVERLAP re-pinned · ⭐ NOT THIS PLAN (another plan whose months
       line up is still warned — its premise: the month IS shared by number) · ⭐ LOGGED SINCE (a device whose every
       entry is newer than the backup is not warned; an old entry edited since still asks — `at`) · ⭐ A NOTE IS
       EVIDENCE (either side's "deleted" notes; an empty backup never warns) · ⭐ IN USE (a month alone; a note alone —
@@ -3685,10 +3679,9 @@ goes red.)
       an id twice on the DEVICE, months and no entries, notes and nothing else, an empty backup, a signed-in device
       without its plan, a month with no date (the test's own statement of the month rule says so too); SUPERSET also reads `counts.lost` (0) and that no id is in the journal twice; THE COUNTS ADD
       UP also: the list of what stays deleted is its count, absent from the journal, each note kept as this device
-      held it; a kept dated pair is never written; an empty backup never warns; TWICE IS ONCE also compares what stays
+      held it; an empty backup never warns; TWICE IS ONCE also compares what stays
       deleted.
-    - `restoreMerge.test.ts` (16 → 22): BALANCE EVENTS became ⭐ THE BALANCE STANDS (this device's newer-dated balance
-      gets NO event of the restore's — another device's event for it is still the newest) · ⭐ PAST THE LOG (the
+    - `restoreMerge.test.ts` (16 → 22): ⭐ THE BALANCE STANDS (Batch 3's section) · ⭐ PAST THE LOG (the
       restore's events are stamped past an event stamped ahead) · ⭐ CB COLLATERAL (the merged journal's newest
       reading, either side) · ⭐ FIRST PULL (the gate, in all four starts) · ⭐ STAYS DELETED · ⭐ BRING BACK (past the
       note, in its old place, the month re-rolled, `revived`; twice is once) · BRING BACK, nothing to bring.
@@ -3710,10 +3703,8 @@ goes red.)
     - `applyPlanBackup.test.ts`: "sets initialSettingsPullDone true" became "does NOT force the first-pull gate open".
     - `e2e/restore.spec.ts` (5 → 6): ⭐ DELETED, OFFERED (the line and the switch, off; restored — it stays deleted and
       its note holds; the same file again says the same; switched on — it is back and its note lifted).
-    - New mutations (41; P8, P9 and P15 re-cut to the new code): P22 a kept pair re-written at the restore's ts (v1.1) → NEWER DATE
-      STAYS, THE COUNTS ADD UP, THE BALANCE STANDS, ONE COMMIT · P23 a date with no figure → DATE WITHOUT A FIGURE ·
-      P24, P24b, P24c the date to come (always wins; no slack; left on the file's undated figure) → A DATE TO COME ·
-      P25 months as evidence beside entries → NOT THIS PLAN · P26, P26b the warning asks of entries logged since; by
+    - New mutations (41; P15 re-cut to the new code; P22 and P24–P24c went with the rule they broke, Batch 3): P23 a date with no
+      figure → DATE WITHOUT A FIGURE · P25 months as evidence beside entries → NOT THIS PLAN · P26, P26b the warning asks of entries logged since; by
       the last edit → LOGGED SINCE · P27, P27b notes no evidence · P28 an empty backup warns → A NOTE IS EVIDENCE ·
       P29 `''` read as a month → NO DATE · P30, P30b an old note dropped → OLD NOTE HOLDS, TWICE IS ONCE · P31, P31b
       an id held twice read at its first copy → HELD TWICE, SUPERSET · P32, P32b notes / months do not make a device
@@ -3728,289 +3719,50 @@ goes red.)
       deleted, or came back → AFTER · V12 no words for a refusal → REFUSED · E7 the choice not passed on · E8 no
       choice shown · E9 on by default → DELETED, OFFERED. ⚠ The runner refuses a plant that goes red by an error (a
       name that does not exist, a failed transform) and not by an assertion — two of v1.1's did.
-  - **v1.3 (2026-12-18; after Claude Code's run of v1.2: its Medium A — the reviewer's — and Minors 1, 3–6, 9).** +18
-    unit tests (in the five files), +1 e2e test (6 → 7); 121 planted bugs (111 unit, 10 browser), each red where named.
-    - `restorePlan.test.ts` (40 → 51): ⭐ R4B TIE (a backup with a morning reading, a reading logged here that afternoon:
-      the afternoon's three figures stand, none written; its premise: the newest reading is this device's own) · ⭐ R4B
-      TO COME · ⭐ R4B THE FILE'S OWN (the file's figure against the file's own newer reading stays the file's) · ⭐ R4B
-      A NEWER COPY (a reading both hold, edited here) · ⭐ R4B NOT KEPT (a pair R4 keeps is never written — its premise:
-      R4b runs, the file's newer price is written) · ⭐ SAME READING (`latestReading` is `deriveReadingAnchors`' choice
-      over 400 seeded journals; same-day ties reached) · ⭐ UNREADABLE (merged, and held back) · ⭐ A DELETED MONTH GAINS
-      AN ENTRY · ⭐ MONTH NOTES ARE EVIDENCE (either side; mutants N3, N4) · ⭐ A MONTH'S AGE (by `loggedAt`; N2) · A
-      DATE TO COME re-pinned (the undated file figure takes the day the backup was made, never a day ahead; the horizon
-      day is within the slack — N6). **The sweep is 900 pairs**: seeds 601–900 enrich the same worlds with every kind of
-      entry, `at` ≠ `ts`, signed-off months and months edited since, stamps and an export ahead of the clock, Coinbase's
-      and cold's dated pairs, and the three figures IN STEP with each side's own newest reading — with a reading this
-      device logged after the backup on a day it holds one, and one dated ahead; THE COUNTS ADD UP also: a pair is
-      written whole, and `datedKept` is the pairs the file carries and the restore does not write; ⭐ NEXT ENTRY KEEPS IT
-      (over the enriched worlds: the journal's own rule moves nothing after the restore — Medium A, as a property).
-    - `restoreMerge.test.ts` (22 → 26): ⭐ R4B ON THE STORE (the afternoon's balance stands, with no event; the next
-      entry keeps it) · ⭐ REOPENED · ⭐ STALE AFTER A BRING-BACK · ⭐ UNREADABLE REFUSED (nothing written).
-    - `restoreView.test.ts` (7 → 10): ⭐ DONE MONTHS (L5) · ⭐ DONE REOPENED · ⭐ UNREADABLE.
-    - `e2e/restore.spec.ts` (6 → 7): ⭐ UNREADABLE (refused at the read, in plain words; nothing changes).
-    - New mutations (22; P24c, S15, S16, S16b, S16c, S16d and E3 re-cut): P24d the undated figure left undated · P24e a
-      backup dated ahead dates the figure ahead → A DATE TO COME · S15b an unreadable backup applied → UNREADABLE
-      REFUSED · R1 R4b off (v1.2) → R4B TIE, TO COME, A NEWER COPY, NEXT ENTRY KEEPS IT, R4B ON THE STORE · R2 R4b over
-      a kept pair (Claude Code's fix6) → R4B NOT KEPT · R3 R4b from the file's own readings (fix6c) → R4B THE FILE'S OWN
-      · R4 a landing on this device's pair written → R4B TIE, R4B ON THE STORE · R5, R6 the choice of reading (a tie to
-      the earlier; by the last edit) → SAME READING · U1, U2 unreadable not counted (at all; where held back) →
-      UNREADABLE · M1 a deleted month's entry unnamed → A DELETED MONTH GAINS AN ENTRY · M2 a rolled month still named →
-      STALE AFTER A BRING-BACK · M3 a reopened month unreported → REOPENED · V20, V21 the done line silent on months →
-      DONE MONTHS · V22 … on a reopened month → DONE REOPENED · V23 no words for an unreadable file → UNREADABLE · W1–W4
-      Claude Code's four surviving mutants (N2, N3, N4, N6) → A MONTH'S AGE, MONTH NOTES ARE EVIDENCE, A DATE TO COME ·
-      E10 an unreadable file offered at the read → UNREADABLE (e2e). Not planted: the screen's catch of an error the
-      checks did not foresee (a backstop — no file the checks pass is known to throw).
-  - **v1.4 (2026-12-19; the reviewer's, found before Claude Code ran v1.3 — R4b's trigger).** +4 unit tests; e2e
-    unchanged; 123 planted bugs (113 unit, 10 browser).
-    - `restorePlan.test.ts` (51 → 54): ⭐ R4B DELETED HERE (two readings of one day in the backup, the later deleted
-      here since: the journal's newest is a reading the file HOLDS, not the file's newest — the three figures stand,
-      none written, the next entry moves nothing; its second half pins the limit: a deleted reading dated AFTER what is
-      left brings its figure back with the backup's settings) · ⭐ R4B MOVED HERE (the same, the file's newest moved to
-      an earlier day here) · R4B BROUGHT IN (the limit, pinned: a reading the backup brings in is newer than a pair
-      this device keeps — not written, and the next entry takes it).
-    - `restoreMerge.test.ts` (26 → 27): ⭐ HISTORIES — 1,200 seeded histories MADE by the store's own actions on a
-      moving clock (`vi.setSystemTime`): readings (Strike's figure alone on a plan with no Coinbase loan), balances
-      typed in Settings, draws, readings deleted and edited; two devices share a history, part, one exports, the other
-      restores. After each restore: a figure the restore WROTE moves at the next entry only as it would have on the
-      device that made the file; a figure it LEFT moves only as before it; the store's next entry does exactly what
-      the rule said; the same file again changes nothing; the Undo puts every figure back; with the switch on, a
-      brought-back reading leaves nothing for the next entry to move. It reaches what it claims: this device's own
-      reading newest (561), a Coinbase plan whose newest reading carries Strike's figure alone (132), v1.4's ground
-      (50), "as the file" moves (48), "as before" moves (26), restores with an Undo (518), with a bring-back (217).
-      Red on v1.3's code at seed 38 ("written by the restore, moves at the next entry"). ⚠ Its clock fakes `Date` — the
-      file's other tests do not; `afterEach` restores it — and starts at a fixed moment (1 June 2026, noon on the
-      device), so the histories are the same whenever and wherever it runs: the same counts in eight time zones.
-    - New mutations (2; R1 and R3 re-cut): R7 R4b asking whether the file HOLDS the journal's newest reading (v1.3) →
-      R4B DELETED HERE, R4B MOVED HERE, HISTORIES · R8 the file's own newest by its id alone → R4B A NEWER COPY. R1
-      (R4b off) is now also red by R4B DELETED HERE, R4B MOVED HERE and HISTORIES; R3 (R4b always) by HISTORIES — no
-      figure then moves "as the file", which the replay requires it to reach.
-  - **v1.5 (2026-12-20; after Claude Code's run of v1.4: its Medium M-1 and Minors 1–8, 10).** +20 unit tests, +5
-    browser tests; 172 planted bugs (156 unit, 16 browser).
-    - `restorePlan.test.ts` (54 → 63): ⭐ R4B DELETED HERE's second half turned over (a deleted reading dated after
-      what is left no longer brings its figure back: none of the three is written) · ⭐ R4B THE TRAP (the fallback is
-      never written over a figure this device dated later) · ⭐ R4B FALLS BACK, WRITTEN (where this device's own figure
-      is older than the newest reading left, that reading's figure is written — settled at the restore) · ⭐ R4B NO
-      READING LEFT (nothing to fall back to: this device's stands; a figure typed on the file's device is still the
-      file's) · ⭐ R4B FILE'S OWN, ONE PAIR ORPHANED (the journal's newest IS the file's own, and still a pair resting on
-      a deleted reading is not written) · R4B BROUGHT IN (its premise: all three pairs kept) · R4B MOVED THERE (the
-      limit's other story, pinned) · ⭐ UNREADABLE SHAPES (29 shapes, each refused, merged or held back — four of them a
-      date that is not a day) · ⭐ READABLE (15 entries as the app's own file can hold them — a blank LTV or price, a buy with no
-      dollars, a leap day — and two that are wrong, not unreadable: an amount below zero, a real day still to come) · ⭐ KEPT, DIFFERING · ⭐ THE BACKUP'S DAY IS THIS DEVICE'S (TZ pinned, New York: 9 pm is
-      that day, not UTC's next) · A DELETED MONTH GAINS AN ENTRY (`staleDeleted`). The sweep: variant D in 87 of its 300
-      enriched worlds (an older reading of the same day on both sides, the file's newest deleted here — v1.4's ground
-      and v1.5's, which no world made before: Claude Code's finding), and three more kinds NON-VACUITY requires it to
-      reach (`variantD` 87, `keptByTheRule` 511 pairs, `restsOnDeleted` 288 pairs), with the assertion that a figure resting on a deleted reading is never
-      written as the file has it.
-    - `restoreMerge.test.ts` (27 → 34): ⭐ A DELETED READING'S BALANCE (stays out with its reading — no event, not in
-      the Undo, the next entry keeps this device's; the switch brings both back and the Undo leaves what the reading
-      set) · THE SWITCH, UNDER A STRIKE-ONLY READING (a limit, pinned: the brought-back reading is not the newest, so a
-      Coinbase figure the newest does not carry stays this device's) · ⭐ THE UNDO FOLLOWS (`follows`: 1 where the backup brought in a newer reading, and the next entry does
-      set it again; 0 otherwise) · ⭐ BRING-BACK, RECOUNTED · ⭐ BRING-BACK STOPS (the journal's undo made to throw on
-      its second call: nothing thrown, one entry back, the commit stands, the Undo offered) · ⭐ REOPENED, ONLY THOSE
-      (a signed-off month left alone is not named; one the COMMIT brought back signed is) · ⭐ UNREADABLE SHAPES
-      REFUSED (seven shapes, nothing written; the app's own export of a reading with LTV ∞ validates, holds it blank,
-      and is restored). ⭐ HISTORIES gains: nothing the app wrote is unreadable; no balance the restore writes rests
-      on a reading the journal does not hold, and none is dated before this device's own; `revivedMoved` and the
-      Undo's `follows` are exact, with and without the bring-back; the limit's count is exact for these 1,200 (0).
-      It reaches v1.5's ground (306 pairs; 18 dated after this device's own — what v1.4 wrote), a bring-back that set
-      a balance (65), an Undo a reading follows (364 of 495; 46 after a bring-back). At 30,000 (not in the suite; the
-      reviewer's run and Claude Code's extended replay): nothing fails; the limit is 1 and 2.
-    - `restoreView.test.ts` (10 → 14): ⭐ KEPT, SAID · ⭐ MONTH, WITH THE SWITCH · ⭐ DELETED MONTH, NOTED · ⭐
-      BRING-BACK, SAID; LINES, DELETED, SAID, DONE REOPENED and AFTER re-worded ("No settings will change"; "is open
-      again and awaits sign-off"; the Undo's `follows`).
-    - `e2e/restore.spec.ts` (7 → 12): ⭐ UNREADABLE SHAPES (six shapes refused one after another, then a blank LTV
-      taken) · ⭐ KEPT, SAID · ⭐ THE SWITCH, SAID (on: the month line adds its "unless", and no balance a reading sets
-      is promised to stay) · ⭐ AN ERROR, SAID (the screen's two catches, reached through the
-      page's own store module — `import()` of the dev build's `/src/store/useStore.ts`: an error made where a real one
-      would come from) · ⭐ THE DIALOG HOLDS (320×568: on the body, its top on the screen — it was −22 px — a press on
-      the left edge lands on it, and two edge swipes leave it open; each of the four red on its own without the portal).
-    - New mutations (49; six re-cut where their line moved): R9 no fallback (v1.4) · R10 the fallback written bare
-      (fix14a's trap) · R11 nothing to fall back to, written all the same · R12 "rests on" by the date alone · R13
-      "does not hold" asked of the journal before the restore · R14 the fallback by the plain rule · U3–U12 each
-      clause of `unreadableEntry` out, and each blank the app's own file holds refused (U5b, U9b, U10b, U12) · U13–U13c
-      the date not checked, checked by its shape alone, or a day to come refused · K1, K2
-      `keptDiffering` · M1b a deleted month not named apart · D1 the backup's day by UTC · S19, S19b the bring-back's
-      catch · S20, S20b its recounts · S21 `revivedMoved` · S22, S23 the reopened months (Claude Code's mutants M7,
-      M8) · S24, S24b `follows` · V24–V31 the words · E11 no portal · E12 the switch not passed · E13, E14 the two
-      catches (his M9, M10) · E15, E16 a shape and a word, seen in the browser.
-  - **v1.6 (2026-12-20; v1.5 withdrawn before its run — the leads of Claude Code's plan for it: 1, 2, 4, 5, 6, 7, 8, 9).**
-    +6 unit tests (121 → 127 in the five files), +1 browser test (12 → 13); 186 planted bugs (168 unit, 18 browser).
-    - `restorePlan.test.ts` (63 → 66): ⭐ R4B NO FIGURE HERE (a device that never dated the figure has none to keep:
-      the file's three pairs are written though their reading is deleted here, the next entry moves nothing, the same
-      file again changes nothing; pair by pair beside a dated figure, which stands; a dated 0 — a loan paid off — is a
-      figure of its own; with a reading left, the journal's) · ⭐ FROM READINGS (`fromReadings`: 1 where the fallback
-      writes the reading left, 0 where R4 writes the backup's own, where the figure is kept, on a device not in use) ·
-      ⭐ ONE ID TWICE, ONE UNREADABLE (the restore reads the first copy of an id, as the merge does: an unreadable
-      second copy is never merged or offered; an unreadable first copy refuses the file). The sweep's three R4b counts
-      are now pinned exactly (87, 511, 288 — "above 0" passed on one world), and its assertion on a figure resting on
-      a deleted reading is scoped to a device with a dated figure of its own.
-    - `restoreMerge.test.ts` (34 → 36): ⭐ NO BALANCE OF ITS OWN (on the store: the journal held, the note for the
-      backup's only reading, the balances never set — the backup's three figures land with their dates and the loan
-      switch, nothing is "kept", the next entry keeps them, the switch on gives the same; the control: a dated figure
-      of this device's stands) · ⭐ BRING-BACK STOPS, THE LAST ENTRY (`upsertLogEntry` made to throw inside the
-      journal's undo of a delete: the entry is back, its month not rolled — `bringBackStopped` with none left, and the
-      month in `staleMonths`; the control names no month) · THE UNDO FOLLOWS gains the re-dated case (the backup's
-      newer reading carries the same figure: `follows` 0, and the next entry moves the date alone). ⭐ HISTORIES: one
-      seed in twelve (100) is a device that holds the journal and never had the balances — never left without a
-      figure the file carries (its ground, 22 pairs: the file's figure taken though its reading is deleted in this
-      journal); "rests on a reading the journal does not hold" is asserted of a figure written over a figure of this
-      device's; the Undo's `follows` is checked BY DOING IT — one journal-only entry logged on the store, the figures
-      read, the store put back — and `revivedMoved` against the figures observed after the same restore without the
-      switch (neither shares a formula with the code now: Claude Code's lead 8). It reaches: v1.5's ground 303 pairs
-      (14 dated after this device's own), a bring-back that set a balance 63, an Undo a reading follows 408 of 560 (83
-      after a bring-back), an Undo whose balance is only re-dated 11.
-    - `restoreView.test.ts` (14 → 15): ⭐ TO THE BACKUP'S, ONLY THEN ("Changes N settings" alone where `fromReadings`
-      is above 0) · KEPT, SAID re-worded ("Your Strike balance here is kept, not the backup's"; "loan figures" for
-      three; no claim about dates; no line for cold storage or a figure with no name; nothing with the switch on) ·
-      BRING-BACK, SAID re-worded ("updated from your newest reading"; stopped with every entry back).
-    - `e2e/restore.spec.ts` (12 → 13): ⭐ NO BALANCE OF ITS OWN (the preview: "Changes 7 settings to the backup's",
-      no "kept" line; saved: the loan on with its balance, the liquidation price, the Strike balance, the reading still
-      deleted) · KEPT, SAID and THE SWITCH, SAID re-worded.
-    - New mutations (14; six re-cut where their line moved — R10, R11, S20, S24b, V28, V31): R15 v1.5's rule (a device
-      with no figure keeps its starting one) → R4B NO FIGURE HERE, NO BALANCE OF ITS OWN, HISTORIES · R16 "its own" read
-      off the figure's size · R17 "its own" never (v1.4's limit, back) · F1, F2 `fromReadings` never, or always · V32
-      "to the backup's" regardless · V33 "more up to date … so it stays" · V34 cold storage named · V35 "updated to
-      match" · V36 a stop inside the last entry unsaid · S25 the last entry taken for rolled · S26 `follows` counting a
-      re-dating → THE UNDO FOLLOWS, HISTORIES · E17, E18 R15 and V33 seen in the browser.
-  - **v1.7 (2026-12-22; v1.6 withdrawn before its run — the owner's call: a dated figure is sent with when it was true).**
-    +10 unit tests (127 → 137 in the five files); 201 planted bugs (183 unit, 18 browser).
-    - `restorePlan.test.ts` (66 → 67): ⭐ SAID (`said`, per dated figure written: the end of its own day; the backup's
-      own never after the backup was made; a reading's own day for a figure R4b takes from a reading; cold storage's own
-      stamp; 0 for one never dated; nothing for a pair that is kept).
-    - `restoreMerge.test.ts` (36 → 42): ⭐ STAMPED WHEN TRUE (the pair at one stamp, the end of its day; every other
-      setting said now; past this device's own last word on either half, and the log folds to it) · ⭐ NEVER PAST NOW (a
-      balance taken from a reading of today, which reached the journal by a sync: one typed a minute later elsewhere
-      still wins) · ⭐ TWO RESTORES, ONE STAMP (two devices restoring past the same last word stamp the pair the same:
-      forty draws, always one device's pair whole) · ⭐ PUT BACK, NOT SAID NOW (the Undo) · ⭐ BROUGHT BACK, NOT SAID NOW
-      (the balances the switch's readings set; the journal's own stamp does not stay in the log) · ⭐ TWO DEVICES (1,500
-      seeded worlds on a moving clock: two devices part, one makes the backup or a third does, one restores before it has
-      pulled the other — three in ten a new device that has the journal and not the plan — some bring entries back, some
-      Undo, and the two logs meet by `unionPlanEvents` + `foldPlanEvents`: never one's figure with the other's date, and
-      no older dated figure the restore wrote over a newer one — but for the Undo's limit, counted). ⭐ HISTORIES also
-      folds this device's own log after the restore, the Undo and the bring-back: it says what the screen shows.
-    - `restoreSync.test.ts` (7 → 10; the harness's relays can now hold back one d-tag): ⭐ NEWER ELSEWHERE (a phone that
-      has not synced restores an older backup: the balances typed at home since are every device's once it syncs; the
-      same with the Undo tapped first) · ⭐ THE PLAN COMES LATE (a new device whose journal came and whose plan did not,
-      without and with the switch) · ⭐ NO PLAN COMES (the control: nothing newer on the relays — the backup's balances
-      are the plan's, here and on the next new device).
-    - New mutations (15; four re-cut where their line moved — S7, S9, S13, S18): A1 said now (v1.6, `main`) · A2, A3
-      behind, or level with, this device's own last word · A4 past now · A5 a figure and its date stamped apart · A6 a
-      mark per event · A7 the backup's figure said after the backup was made · A8 a reading's capped by it · A9 the start
-      of the day · A10 an undated figure said now · A11 cold storage left out · A12 the Undo's said now · A13, A14 the
-      bring-back's said now, or re-stamped beside the journal's own · A15 the other settings not this device's newest word.
-  - **v1.9 (2026-12-23; v1.7 and v1.8 withdrawn before their runs — each plan of Claude Code's for a run found the rules
-    wrong; v1.8's own tests and mutations went with its rules).** +45 unit tests (137 → 182: 181 in seven files, one in
-    `exportPlan.test.ts`); 244 planted bugs (226 unit, 18 browser; `plants.py` runs only the tests a plant names). Since then
-    a device that never had a Coinbase balance starts at the app's own 60,000, undated, in every story here (it was 0).
-    - `exportPlan.test.ts` (+1): ⭐ WHEN EACH BALANCE WAS SAID (the file's two times, off the plan log and the last contact;
-      the validator takes the file with them and without).
-    - `restorePlan.test.ts` (67 → 68): ⭐ SAID, BY THE FILE (typed that day at nine: at nine; logged days later: the
-      end of its day; set back by a deletion after the last contact: at that contact; in contact since: when it was said;
-      never in contact: the same; a clock three hours fast there; a time no clock gave; times it can't read: the day; and a
-      reading's figure by its own day, or now while that lasts).
-    - `restoreMerge.test.ts` (42 → 53): ⭐ BROUGHT BACK, SAID WHEN TRUE (was NOT SAID NOW; and never past now) · ⭐ FOLLOWS THE
-      JOURNAL, A READING BROUGHT BACK (what the deletion had set comes later: it stands until the journal has been read since —
-      not as a publish of this device's own ends — then the reading's balance is said just past it, once — nine cases, each
-      with the plan first and with the journal first: a reading for an earlier day since, one of the same day, a balance for that
-      day of no reading, one typed after the deletion or before it, a newer reading, a word said after the restore, the reading deleted again, and every
-      reading with it) · ⭐ FOLLOWS THE JOURNAL, ITS READING GONE (no bring-back: the reading a balance came from was deleted,
-      corrected, moved or gone past elsewhere; nothing left to go back to; the newest without the figure; corrected, then
-      deleted; an answer at the restore's own stamp, the clock held; restored twice, also where its reading was gone by then; one the restore only kept; one the
-      bring-back took; the backup's device's own word with the very same time — and what does not follow: a typed one, in the
-      file or since, and one another device said since) ·
-      ⭐ NEVER STOPS A SYNC (a journal the rule can't read) · ⭐ UNDER ANOTHER KEY (void there, and what was brought back with it; one made before there was a
-      key stands) · ⭐ GONE PAST (no bring-back: another device's balance for an earlier day, or of a reading that is not the
-      newest, gives way; one typed for the newest reading's own day stays) · ⭐ STILL BACK (the same file restored again, another one, an Undo of either: the answer stands) · ⭐ NOT
-      THE UNDO'S (a balance the Undo put back stays through a sync; another device's word is answered) · ⭐ A COPY WRITTEN
-      AFTER THE NOTE (no switch: by its device's times; an old backup's limit, pinned) · ⭐ ITS OWN WORD, KEPT ×2 (over 90 days
-      old; a log past its budget) · ⭐ THE PAIR GOES BACK WHOLE (the Undo). ⭐ TWO DEVICES: half its backups are old ones,
-      without the times; devices in use that hold the other's deletions and not its plan's last words, devices nothing had
-      reached yet, phones that deleted their newest reading and are lost, restores over 90 days after a deletion; the two
-      then sync in the app's order. ⭐ HISTORIES: every other backup is an old one.
-    - `restoreDevices.test.ts` (new, 3; about 25 s), judged by what every device ever HELD, never by the rule's stamps or
-      by a log that has been tidied: ⭐ A PHONE LOST (500 histories: offline it deletes, corrects, types, logs late, restores,
-      undoes, goes over a balance within seconds of sending it, waits 100 days, or is itself a phone restored and never
-      synced; then its backup goes on a new phone before the first sync. None it had put behind it is back; one it never
-      heard of, for a later day, wins; with none of those the backup's own stand) · ⭐ BACK WITH ITS BALANCES (400 histories
-      of three devices, some closed with the journal out and the plan not: where the reading brought back is the journal's
-      newest, each of the three balances is its own or a later day's, restored before a sync or after one, the same file
-      or another restored after it, or the restore undone — and the same histories without the answer, to show it is what
-      does it) · ⭐ IN STEP WITH ITS READINGS (300 histories: any of three devices restores, with the switch or without, while
-      the others log, correct and delete what it has not heard of. No balance a restore took from a reading is left as that of
-      one that is gone, where the newest has one, and no other device's stands that the journal has gone past — and the same
-      without following, for the ground).
-    - `restoreRows.test.ts` (new, 29; about 20 s): Claude Code's two tables, and a third, row by row, through the real `syncNow`,
-      publish and pull. Every timer is fake, so an app is left open or closed at once by the clock. PUT BEHIND IT (six, and the
-      one limit pinned: a wrong reading a relay had stored though the phone never heard its OK) · NEVER HEARD OF, LOGGED LATE ·
-      BACK (eleven things home may do after the deletion; the same backup restored again, and another one undone; the reading
-      deleted again — also with every other reading, and a publish of the phone's own ending between the plan and the journal;
-      a deletion over 90 days old) · LIVE (home's plan word comes alone on the live line: the journal is read, then it is
-      answered, or not; a sync that answers asks the relays no more than the next one) · FOLLOWS (a restore, with the
-      switch or without, took a balance from a newer reading that home, offline, had deleted; a new phone's, from one home had
-      corrected, from one home had deleted with nothing to say of it — four runs, the two words tie by a random id — and one
-      logged late there over home's for an earlier day).
-    - `restoreSync.test.ts` stays at v1.7's ten.
-    - New mutations (43; A2–A5, A7, A8, A11–A15, S5, S7, S9–S11 and R12 re-cut where their line moved): A4b a reading of
-      today brought back said at the end of today · B2 this device's last word read after the bring-back · B9 the Undo
-      writes what changed alone · G1 nothing follows the journal (v1.7) · G2 answered before the journal is in · G3 a word
-      said since answered too · G4 answered as said now · G5 after a bring-back only a balance for an earlier day gives way · G6 the record taken
-      away by an Undo · G7 a journal the rule can't read stops the sync · G8, G9 left by the two resets · G10 a word that comes
-      alone not looked into · G11 the journal asked for twice in a sync · G12 no times in the backup · G13 a date said again
-      alone missed · G14 the first word, not the last · G15 the start of the second of the last contact · G16 never in contact
-      taken for long ago · G17 the contact not looked at · G18 as its device said it · G19 the contact alone · G20 later than
-      it was said · G21 any time taken · G22 held to now · G23 times that are no whole numbers · G24 this device's own word
-      answered too · G25 answered as a publish of its own ends · G26 the last sync's reading of the journal taken for one
-      since · G27 only another device's word looked at, not the balance as the restore left it · G28 the rule not asked
-      afresh: a balance of a later day than any reading left stays · G29 what it said not followed in turn · G30 the same said
-      again at every sync · G31 no record in the commit: only a bring-back leaves one · G32 a balance no reading gave followed
-      too · G33 the bring-back leaves none · G34 a typed balance of the newest reading's own day gives way with nothing brought
-      back · G35 used under another key · G36 void where it was made before there was one · G37 only this device's own word
-      followed · G38 an answer at the restore's own stamp not followed · G39 what is back forgotten at a later restore · G40 what an earlier
-      restore left forgotten at a later one, its reading gone.
-  - **v1.10 (2026-12-23; v1.9 withdrawn before its run, on Claude Code's plan for it: every lost phone here had been restored
-    before its first sync, and a new phone signs in first).** +22 unit tests (182 → 204), +1 browser test (13 → 14); 302
-    planted bugs (283 unit, 19 browser).
-    - `restoreDevices.test.ts` (3; about 40 s): ⭐ A PHONE LOST plays each of its 500 histories in BOTH ORDERS from one start
-      — the backup on a new phone before its first sync, and after it — and asks that the journal and the balances end
-      the same. (Four ways they need not, each counted and bounded: an entry the lost phone had deleted STAYS on the
-      phone that signs in first; home's own balance is of a reading it deleted, with none to go back to — signed in first
-      it gives way; a balance typed at home and never heard of, for a later day than the newest reading left, once the
-      reading behind the backup's is gone — TYPED THERE's limit; a deletion over 90 days old, its note gone from one device and not yet from the other.) About 1 balance
-      in 20 is `laterDay`'s: the lost phone's own said again over one for an earlier day.
-    - `restoreRows.test.ts` (29 → 38): `onANewPhone` runs every lost-phone row in both orders. New rows: corrected, moved
-      offline to an earlier day, typed and then read; what an Undo had left on a phone itself restored; an old reading
-      corrected at home, then again on the phone; a balance typed on the phone over one for an earlier day entered at home
-      later — and not where it may be a deleted reading's, LEFT SHOWING; TYPED THERE (its reading was deleted at home, which
-      had typed a balance it never heard of: with no reading left it stands; with an older one left the two orders part,
-      pinned as they are); ⭐ HEARD OF, AND GONE PAST; ⭐ STAYS,
-      AND IS SAID (a wrong draw: it stays, is counted with its date, its month is named, and one tap ends it on every
-      device); ⭐ NEVER ANSWERED FOR GOOD (`relay.hides`: a page one phone can't read; `relay.sent`: the sends counted).
-    - `restorePlan.test.ts` (68 → 76): ⭐ STAYS, SAID (the entries and months held under a newer note of the backup's; not one
-      written since that note; a month not beside the entry that keeps it) · ⭐ STALE MONTH, THE OTHER WAY (the month is the
-      backup's, an entry only this device's) · ⭐ BY WHEN IT WAS SAID (fourteen rows) · ⭐ …BUT NOT WHERE THE BACKUP'S MAY BE A
-      DELETED READING'S, LEFT SHOWING · ⭐ …ASKED AGAIN · ⭐ …TYPED AFTER THAT READING · ⭐ R4B CHANGED THERE · ⭐ R4B AS IT WAS (a
-      balance this device holds beside its own readings, out of step, is not moved by a restore that changes none of
-      them) · ⭐ R4B BY ITS OWN JOURNAL (the same file again) · R4B BROUGHT IN and R4B MOVED THERE, once pinned limits, now
-      say what is right.
-    - `restoreMerge.test.ts` (53 → 57): ⭐ THE LATER DAY STANDS (R4 again, once the others' words are in: seven cases, the Undo,
-      a device that never had a balance, an answer whose own reading goes too, the very stamp of the restore, a log out of
-      order) · ⭐ KEPT THROUGH A BRING-BACK ·
-      ⭐ TYPED, AND ITS DAY'S READING WRITTEN AGAIN · ⭐ NEVER ANSWERED IN TURN (and what is no answer: said by hand, for an
-      earlier day, said before) · ⭐ NOT THE UNDO'S, wider (what the restore had left is not said again over one that comes in) · ⭐ ITS READING GONE, wider (one
-      of this device's own, which the restore kept, with none left to go back to: it stays).
-      ⭐ HISTORIES: no balance the restore LEFT moves at the next entry because of the restore (`broughtIn` must be 0; it
-      counted a limit). ⭐ TWO DEVICES knows the two new ends: the restore's again, and the other's again.
-    - `exportPlan.test.ts` (WHEN EACH BALANCE WAS SAID: a phone itself restored hands on what its backup's device had heard) ·
-      `restoreView.test.ts` (15 → 16): ⭐ STAYS, SAID · `e2e/restore.spec.ts` (13 → 14): ⭐ STAYS, SAID; THE DIALOG HOLDS with
-      that line in it.
-    - New mutations (58; 41 re-cut where their line moved): R3b, R18–R22 whose readings and whose balance R4b asks of · H1, H2,
-      H4–H10, H17–H20 R4 by when each was said, clause by clause · H11–H16 what stays, and the months · G5b–G5d, G20b, G24b, G39b,
-      G42–G47, G50–G58 the second asking, clause by clause · J1–J8 Claude Code's eight for v1.9, as they read now · V40–V42
-      the words · E19 H11 seen in the browser. ⚠ Conditions that no replay (200,000 histories) and no test could tell from
-      their absence were taken out of the code rather than pinned. And one step was cut back: the others' last word was
-      asked again over a reading that was left, too, and of this device's own balance, and could bring a deleted reading's back (IN STEP asks for it by
-      name now: what is said again after a restore is a balance a reading that is there gives, or the backup's own, which no
-      reading of its journal gave).
+  - **v1.3 to v1.10 (2026-12-18 to 2026-12-23) — what of them still holds.** Most of those eight versions asked which balance
+    stands after a restore (R4b, a stamp for each figure, the balance that followed the journal, the record kept for it). Batch 3
+    took that machinery out, and with it its tests and its mutations: R1–R22, A1–A8, A11–A15, B2, B9, G1–G11, G16–G58, H1–H10,
+    H17–H20, J2–J8, D1, F1, F2, K1, K2, S24, S24b, S26, V30, V33, V34, W4, E17, E18. The stories are asked again of the one rule, in
+    Batch 3's section. The rest, by file, with today's counts:
+    - `restorePlan.test.ts` (71): ⭐ UNREADABLE (merged, and held back) · ⭐ UNREADABLE SHAPES (29 shapes, each refused, merged or
+      held back — four of them a date that is not a day) · ⭐ READABLE (15 entries as the app's own file can hold them — a blank LTV
+      or price, a buy with no dollars, a leap day — and two that are wrong, not unreadable: an amount below zero, a real day still
+      to come) · ⭐ ONE ID TWICE, ONE UNREADABLE (the first copy of an id is the one read, as the merge does) · ⭐ A DELETED MONTH
+      GAINS AN ENTRY (`staleDeleted`) · ⭐ MONTH NOTES ARE EVIDENCE · ⭐ A MONTH'S AGE (by `loggedAt`) · ⭐ STALE MONTH, THE OTHER WAY
+      (the month is the backup's, an entry only this device's) · ⭐ STAYS, SAID (what this device holds under a newer note of the
+      backup's; not one written since that note; a month not beside the entry that keeps it). **The sweep is 900 pairs**, 55 kinds,
+      each reached: seeds 601–900 add every kind of entry, `at` ≠ `ts`, signed-off months and months edited since, stamps and an
+      export ahead of the clock, the dated figures in step with each side's own newest reading, and every other backup carries its
+      phone's words; the grounds of the balances' rule are counted exactly (87, 296, 192, 30, 84), for "above 0" passes on one world.
+      ⭐ NEXT ENTRY KEEPS IT (all 900: the journal's next action moves nothing after a restore).
+    - `restoreMerge.test.ts` (44): ⭐ REOPENED, ⭐ REOPENED, ONLY THOSE (a signed-off month left alone is not named; one the commit
+      brought back signed is) · ⭐ STALE AFTER A BRING-BACK, ⭐ BRING-BACK, RECOUNTED · ⭐ BRING-BACK STOPS, and THE LAST ENTRY (an
+      error inside it: nothing thrown, the commit stands, what is back is counted, and the month left unrolled is named) ·
+      ⭐ UNREADABLE REFUSED, ⭐ UNREADABLE SHAPES REFUSED (seven; the app's own export of a reading with LTV ∞ validates and is
+      restored) · ⭐ HISTORIES — 1,200 seeded histories MADE by the store's own actions on a moving clock (`vi.setSystemTime`):
+      readings, typed balances, draws, deletions, edits; two devices share a history, part, one exports, the other restores; half the
+      backups carry their phone's words, half of the rest are from before v1.9; one in twelve is a device that never had the balances.
+      ⚠ It starts at a fixed moment, so the histories are the same whenever and wherever it runs.
+    - `restoreGuard.test.ts` (3) as v1.2 left it.
+    - `restoreDevices.test.ts` (3) and `restoreRows.test.ts` (38): Batch 3's section. Rows with no balance in them: ⭐ STAYS, AND IS
+      SAID (a wrong draw stays, is counted with its date, its month is named, and one tap ends it on every device).
+    - `restoreSync.test.ts` (10; its relays can hold back one d-tag): v1.2's seven, and three of Batch 3's.
+    - `restoreView.test.ts` (17): ⭐ DONE MONTHS · ⭐ DONE REOPENED · ⭐ UNREADABLE · ⭐ KEPT, SAID (a balance that differs and is kept is
+      named: "Your Strike balance here is kept, not the backup's"; no claim about dates; none for cold storage; nothing with the
+      switch on) · ⭐ MONTH, WITH THE SWITCH · ⭐ DELETED MONTH, NOTED · ⭐ BRING-BACK, SAID · ⭐ TO THE BACKUP'S, ONLY THEN ("Changes N
+      settings" alone where a reading's figure is written) · ⭐ STAYS, SAID.
+    - `exportPlan.test.ts`: ⭐ WHEN EACH BALANCE WAS SAID (`figureTimes`, for an app from before Batch 3: off the plan log and the last
+      contact; a phone itself restored hands on what its backup's device had heard).
+    - `e2e/restore.spec.ts` (15): ⭐ UNREADABLE · ⭐ UNREADABLE SHAPES (six refused one after another, then a blank LTV taken) · ⭐ KEPT,
+      SAID · ⭐ THE SWITCH, SAID · ⭐ AN ERROR, SAID (the screen's two catches, reached through the page's own store module —
+      `import()` of the dev build's `/src/store/useStore.ts`) · ⭐ THE DIALOG HOLDS (320×568: on the body, its top on the screen, a
+      press on the left edge lands on it, two edge swipes leave it open; each red on its own without the portal) · ⭐ NO BALANCE OF
+      ITS OWN · ⭐ STAYS, SAID · ⭐ YOUR BALANCES, SAID (Batch 3).
+    - Mutations of theirs that still stand, each run again for Batch 3: P25–P34c · S1–S3, S8, S12, S14–S17, S19–S23, S25 · U1–U13 ·
+      M1–M3, M1b · W1–W3 · V1–V9, V11–V13, V20–V29, V31, V32, V35, V36, V40–V42 · A9, A10 · G12–G15, J1 · H11–H16 · E1–E16, E19. ⚠ Their
+      findings on how to test stand too: a condition no replay and no test can tell from its absence comes out of the code; a
+      device that "never saw the plan" must be a real one; a lost phone's backup is restored in BOTH orders — before the first
+      sync and after it.
 - **Sharing — a change reads the relays first, and a removed viewer stays removed (BL74's call 3; the queue's 5c; 2026-12-24)**
   (spec `pbloc-spec-sharing-v1` v1.7; Heavy; one plan field, `removedViewers`, and one device-local flag, `viewerCopiesOwed`, no store bump; a random number for each new
   viewer, BL86; no plan over one unseen, BL87; silence is no answer, BL89; the relays looked at right before each send, BL90; a removal dated ahead of the clock, a change read
@@ -4294,6 +4046,67 @@ goes red.)
     `mount(() => useThing())`).
   - `src/lib/__tests__/rulesDiet.test.ts` — the budget 86 → 90 KiB, raised on purpose in this change: it had 3 bytes left, and "What wipes a viewer's
     copy" is a rule (89,191 bytes with it).
+
+- **Batch 3 — one rule for what each loan owes (BL96, BL97, 2026-12-28)** (spec `pbloc-spec-batch-3-v1` v1.0 with its §9; no store-version bump; `restoreFollows` out of
+  the blob: 113 keys; +8 unit files, +1 e2e file). Every ⭐ is red, by an assertion of its own, with its line planted out: a test's bugs are on its `mutations:` line, and
+  those of the restore's older files are listed below.
+  - `src/store/__tests__/balanceWorld.ts` — no test: several devices of one plan, played one after another in the one store, and the relay between them, applied as `sync.ts`
+    applies a pull. ⚠ **Its `right` keeps what was really read and typed, for which day and when, apart from the app.** A fresh device that pulls everything runs the same code:
+    it shows that devices agree, never that they are right.
+  - `src/simulation/__tests__/balances.test.ts` (20, new; the rule alone, on a journal and a log): ⭐ THE NEWEST THAT STATES IT (by day, then by when it was first logged; each loan
+    apart) · ⭐ TYPED LATER WINS · ⭐ TYPED EARLIER THAT DAY YIELDS · ⭐ CARRIED SETS NOTHING (no balance, no date, no coins) · ⭐ CARRIED COINS STAND IN (v1.1) · ⭐ DELETED TAKES ITS DATE (with nothing left, the last
+    figure and no date) · ⭐ AHEAD WAITS (two days on, a reading, its coins, a typed balance) · ⭐ AHEAD HIDES NOTHING (D6) · an old word (no `by`; one with no date was never typed) · ⭐ ANY ORDER, ONE ANSWER · ⭐ THE
+    TIDY-UP KEEPS THE TYPED ONE (a hundred days on, in a burst, with no room left; under a backup's word, or one that waits for its day; one Undo's mark for many; with no history left to
+    drop, what says the balance as things stand goes never, and two hundred restores never undone still fit; and measured: 4,000 logs, tidied or whole, give one answer under any journal,
+    now or months on) · ⭐ A MOVE WAITS FOR ITS DAY (D3: the move, its other half and the reading saved with it, together). ⚠ Two entries whose ids
+    run in the order they were logged hide a rule that forgets the time: here the ids run the other way.
+  - `readingAnchors.test.ts` (11): the old rule's stories, asked of this one.
+  - `src/store/__tests__/balancesStore.test.ts` (21, new; the store's own actions): ⭐ SAID NOW IS NEVER BEHIND (D4: a clock ten minutes slow, a day behind; a balance typed elsewhere;
+    Coinbase's coins; and past no other figure's words: a setting changed on a clock a month ahead) · ⭐ A PULL SENDS NOTHING (at each step: what moved, what is owed or sent, the words nobody had said — also where the plan's words come alone, ahead of the journal:
+    a pull that brings nothing new can't show a word written on the way) · ⭐ THE JOURNAL ALONE (a new phone that got the journal and not the plan) · ⭐ OLD WORDS
+    SETTLE ONCE (and one with no date, the sample a plan starts with; a balance typed notes nothing of the other loan; what a reading gave is noted at its own time) · ⭐ FROM BEFORE THE LOG · ⭐ PUT AWAY (the typed liquidation price) · ⭐ IN ORDER,
+    NOTHING MOVES (a year of readings) · ⭐ WHEN ITS DAY COMES, IT COUNTS (D7: at opening, on the open screen, as a pull ends; never on a viewer's app; and a day that brings nothing sets
+    nothing: a page left open in another tab would save its older copy over this one's). ⚠ That a balance typed, or an Undo, notes nothing of the other loan shows only where a note would be
+    said NOW: where the log's last word isn't what the journal gives. Elsewhere it goes in at its old word's own time, and the test passes with the rule gone.
+  - `src/store/__tests__/balancesRestore.test.ts` (59, new; a backup restored, and its Undo, on two or three devices): ⭐ RESTORE FIRST OR SIGN IN FIRST · ⭐ TWICE IS ONCE · ⭐ WHAT COMES
+    IN AFTER A RESTORE (28 stories: what the others logged, corrected, moved, deleted or typed, before the restore or since) · ⭐ UNDO TAKES BACK ONLY ITS OWN · ⭐ NO UNDO TO PROMISE ·
+    ⭐ THE SAME FIGURE, A LATER DAY · ⭐ THE OFFER · ⭐ WHAT IT OWES A WORD (and with an entry brought back) · ⭐ THE SAME BACKUP ON TWO DEVICES · ⭐ THE BACKUP'S WORD ALONE (D5; one of them 400 stories, each played
+    twice: with the restore and its Undo, and with the backup's entries alone; and an Undo card from before the update, whose words are found by what they say and the one mark that restore ended everything in, with what settled them, on this device or another; an Undo notes nothing of the loan it isn't of; one typed elsewhere before that device's update, heard before the Undo) · ⭐ THE LOG STILL FITS (D5: sixty restores undone, a hundred and four, sixty never undone, and one file
+    that says a balance a hundred and fifty times — the plan still goes out, and each balance is right. ⚠ Before one mark took over the names of those before it, nothing of the plan went out from the 33rd on).
+  - `src/lib/backup/__tests__/fileWords.test.ts` (12, new): ⭐ A FILE'S WORDS (D1: a word for another field, a part of the wrong kind, too many of them, or a note or a mark that names too many:
+    refused; the backup made after the fullest file it takes is a good one; the file's ids are never used; `reading.carried` a list of known figures; an entry at a time no clock says, refused
+    — and one already here passed over; an older file's date, a day or none).
+  - `restorePlan.test.ts`, its R4 (25; most stories asked of two files: one made since Batch 3, and one from before) · `restoreMerge.test.ts` (44; its ⭐ HISTORIES judge the next entry, the
+    same file again and the Undo) · `restoreRows.test.ts` (38) and `restoreSync.test.ts` (10), through the real sync · `restoreDevices.test.ts` (3: ⭐ A PHONE LOST · ⭐ BACK WITH ITS
+    BALANCES · ⭐ IN STEP WITH ITS READINGS, judged by `right`) · `restoreView.test.ts` (17: ⭐ CHECK YOUR BALANCES, and what the last step says of each balance). Bugs planted for them,
+    each red: the log's last word winning whatever the journal says, the newest reading taken by when it was last written, a pull that works nothing out, the last
+    figure taken from the screen; the backup's words left out, or said at the restore's own time; brought in twice; its note taken for a typed balance, or the other way round; worked out on one side's
+    journal; a file from before always typed, never typed, or judged by this device's journal; said later than the file was made; the liquidation price written; a figure and its date
+    counted as two; an Undo promised, offered or counted where the journal sets the balance; the balance of before said again; a mark that voids every word before it, names its words
+    by their time alone, or still takes back once taken back itself; a note that outlives the word it repeats; "Check your balances" always, never, or promising a sync to a device with no key.
+  - `src/components/Daily/__tests__/sheetBalances.test.ts` (18, new): ⭐ STAYS CARRIED (D2: an edit, the Safety card's boxes, Quick Setup, and what the sheet starts from) · ⭐ SAID NOW, a save from the sheet · ⭐
+    AHEAD-ENTRY, the sentence · ⭐ THE COINS FOLLOW THE MOVE (at Coinbase: saved, corrected; from what is held now; wired) · "Total holdings after" and the withdrawal warning (N4, N18). `datedAhead.test.tsx` (4, new): ⭐ AHEAD-ENTRY (the group's entries, its Delete and undo, who
+    may).
+  - `src/components/CoinbaseLoan/__tests__/workedOut.test.tsx` (9, new): ⭐ WORKED OUT (a wall: no component reads a stored liquidation price; and on the screens, one changes nothing) · ⭐
+    CB-FIELDS (the field starts from what is owed today; one typed today shows as it was typed; the Safety card, drawn: its nudge asks for the balance, then the coins). ⚠ `accruedCbBalance` counts from the start of the as-of day in UTC, so a balance typed
+    today reads up to a day's interest more on the Dashboard at once: known, and left.
+  - `e2e/balances.spec.ts` (5, new): ⭐ TWO DEVICES, ONE BALANCE (two pages on one relay) · ⭐ THE SAFETY CARD · ⭐ A WITHDRAWAL FROM COINBASE · ⭐ DATED AHEAD · ⭐ CHECK YOUR BALANCES. `e2e/restore.spec.ts` (+1): ⭐ YOUR
+    BALANCES, SAID.
+  - `src/store/__tests__/balancesBench.test.ts` (5, new): **THE BENCHES, SMALL** — 400 invented histories of each kind, on two devices and on three; 400 new phones that get the journal and not
+    the plan, for a while; 400 phones lost and restored five ways; 400 restores undone. ⚠ Each step is judged, not the end alone: a phone that held the journal without the plan kept a figure since
+    corrected, and once the plan came every end state was right. And against a phone with nothing on its screen, given the same journal and log. Each counts the cases it reached, so one that stops
+    reaching a case goes red. **The full ones** (outside the repo; the counts on this code, and on `main` before it):
+    - BENCH 1, 40,000 histories (in order; one device; two and three; long gaps; dated ahead), 80,000 balances: 0 wrong, and no two devices differ. On `main`, 8,531 histories ended with
+      one wrong — none of the 3,000 in order.
+    - BENCH 2, the update, and a device that never takes it. 5,000 plans kept by `main`: 2,460 of 20,000 balances were wrong at the update; 1,178 are put right by it, 92 turn wrong, and 105 of
+      10,000 are still wrong a few entries later. One device left on the old app: 954 of its 10,000 are wrong, and 445 of the updated one's. Both updated: 0 of 12,000.
+    - BENCH 3, a lost phone's backup on a new one: restored first, signed in first, twice, or with the switch. Files made since: 0 wrong of 40,000. From before: 68 of 40,000, and older ones that
+      carry no times: 170 — two figures of one day are told apart by the file's time alone.
+    - BENCH 4, 16,000 restores: 1,512 promise an Undo; in 135 a sync moved a balance before it (passed over). In the others the restore had moved 1,636 balances: 1,427 went back, and are right once
+      all have synced and a few entries later; 181 stayed with the journal; 28 became the newest one left, 25 times out of 27 an entry the restore had brought (D5). The Undo counts them so.
+    - The small ones at size (46,000 histories, 16,000 lost phones, 40,000 restores with 8,584 undone), and 5,100 histories played through the app's real `syncNow` on a fake relay, 3,700 of them
+      with clocks up to a day and a half apart, judged by what was read, typed and heard: 0 wrong (two right figures are dated a day behind). On `main`, 661 of 4,000. ⚠ Judge three devices once their
+      journals agree: an entry whose deletion note is over 90 days old comes back from a phone put away that long, and may need a third round of syncs to reach them all.
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

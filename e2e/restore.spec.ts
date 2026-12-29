@@ -85,6 +85,7 @@ test.describe('⭐ Restore — the preview, the add, the Undo', () => {
     expect(await saved(page), 'DONE the journal gained one and lost none; the settings are the backup\'s').toEqual(
       { income: 5000, expenses: 2500, ids: ['rs-both', 'rs-lost', 'rs-since'], undo: 2 });
 
+    await expect(dialog.getByRole('button', { name: 'Undo settings change' }), 'DONE offers the Undo').toBeVisible();
     await dialog.getByRole('button', { name: 'Undo settings change' }).click();
     await expect(page.getByTestId('restore-undone'), 'UNDO says what went back').toHaveText('2 settings put back.');
     expect(await saved(page), 'UNDO the settings are back; the entry brought back stays').toEqual(
@@ -263,7 +264,9 @@ test.describe('⭐ Restore — the preview, the add, the Undo', () => {
   test('⭐ NO BALANCE OF ITS OWN — a device that never had the balances takes the backup\'s, though their reading is deleted in its journal: not left at zero, and not called "kept" (v1.6)', async ({ page }) => {
     // This device holds its journal and the "deleted" note for the backup's only reading; its Strike and Coinbase
     // figures were never set. The backup carries them, with the Coinbase loan switched on. v1.5 wrote the switch and
-    // left the three figures at the app's starting 0, saying "Your balances here are more up to date".
+    // left them at the app's starting 0, saying "Your balances here are more up to date". Batch 3 — a figure and its date are
+    // one setting, so three change (the loan, the two balances), and a balance no reading says any more shows no date (before: the
+    // deleted entry's). A liquidation price typed before comes from no backup: it is worked out.
     const READ = { id: 'rs-read', date: '2026-11-15', ts: 1_794_600_000_000, kind: 'balanceReading', reading: { strikeBal: 6400, strikeLtv: 0.3, cbBal: 300, cbLiqPrice: 41000 } };
     await page.addInitScript(seed({ planLoaded: true, journal: true, deleted: { 'rs-read': READ.ts + 86_400_000 } }));
     await openBackupPage(page);
@@ -275,13 +278,40 @@ test.describe('⭐ Restore — the preview, the add, the Undo', () => {
     await page.locator('input[type="file"]').setInputFiles({ ...file, buffer: Buffer.from(JSON.stringify(parsed)) });
     const dialog = page.getByRole('dialog');
     const settingsLine = dialog.getByRole('listitem').filter({ hasText: /settings?/ });
-    await expect(settingsLine, 'NO BALANCE OF ITS OWN the three figures, their dates and the switch change — to the backup\'s; none is "kept"').toHaveText(/^✓Changes 7 settings to the backup’s$/);
+    await expect(settingsLine, 'NO BALANCE OF ITS OWN the two balances and the switch change — to the backup\'s; none is "kept"').toHaveText(/^✓Changes 3 settings to the backup’s$/);
     await expect(dialog.getByRole('listitem').filter({ hasText: 'deleted in your journal' }), 'NO BALANCE OF ITS OWN premise: the reading is deleted here').toHaveText(/^✓1 entry in the backup is deleted in your journal/);
     await dialog.getByRole('button', { name: 'Restore this backup' }).click();
-    await expect(page.getByTestId('restore-done'), 'NO BALANCE OF ITS OWN the last step').toContainText('1 deleted entry stayed deleted. 7 settings changed.');
+    await expect(page.getByTestId('restore-done'), 'NO BALANCE OF ITS OWN the last step').toContainText('1 deleted entry stayed deleted. 3 settings changed.');
     const state = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('personal-bloc-store') || '{}').state;
       return [s.hasCbLoan, s.advisorActualBlocBalance, s.advisorActualBlocBalanceAsOf, s.cbLoanBalance, s.cbLoanBalanceAsOf, s.cbLiquidationPrice, s.cbLiquidationPriceAsOf, (s.dayLog || []).some((e: { id: string }) => e.id === 'rs-read')]; });
-    expect(state, 'NO BALANCE OF ITS OWN the loan is on with its balance; the reading stays deleted').toEqual([true, 6400, '2026-11-15', 300, '2026-11-15', 41000, '2026-11-15', false]);
+    expect(state, 'NO BALANCE OF ITS OWN the loan is on with its balance; the reading stays deleted').toEqual([true, 6400, null, 300, null, 0, null, false]);
+  });
+
+  test('⭐ YOUR BALANCES, SAID — a backup that turns the Coinbase loan off says so before the tap; one that sets a balance says to check it, with no word of a sync on a device that has none; and the Undo names the balance the journal keeps (Batch 3)', async ({ page }) => {
+    // Mutations: the preview silent on the loan → red; the sentence not shown, or promising a sync → red; the Undo putting Strike back, or silent on it → red
+    // This device: $6,000 at Strike typed Dec 1, and a Coinbase loan. The backup: a reading of $6,400 at Strike, of Dec 15, and no Coinbase loan.
+    const READ = { id: 'rs-read', date: '2026-12-15', ts: 1_797_300_000_000, kind: 'balanceReading', reading: { strikeBal: 6400, strikeLtv: 0.3 } };
+    await page.addInitScript(seed({ planLoaded: true, journal: true, more: { hasCbLoan: true, cbLoanBalance: 300, cbLoanBalanceAsOf: '2026-12-01', advisorActualBlocBalance: 6000, advisorActualBlocBalanceAsOf: '2026-12-01' } }));
+    await openBackupPage(page);
+    await page.getByRole('button', { name: 'Restore from backup' }).click();
+    const file = backupFile({ hasCbLoan: false, advisorActualBlocBalance: 6400, advisorActualBlocBalanceAsOf: '2026-12-15' });
+    const parsed = JSON.parse(file.buffer.toString());
+    parsed.plan.records.dayLog.push(READ);
+    await page.locator('input[type="file"]').setInputFiles({ ...file, buffer: Buffer.from(JSON.stringify(parsed)) });
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText('The Coinbase loan will be switched off.', { exact: true }), 'YOUR BALANCES, SAID the loan, before the tap').toBeVisible();
+    await dialog.getByRole('button', { name: 'Restore this backup' }).click();
+    const made = new Date(parsed.exportedAt), day = made.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(made.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    await expect(page.getByTestId('restore-balances'), 'YOUR BALANCES, SAID and no sync promised').toHaveText(`Check your balances: this backup is from ${day}.`);
+    const now = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('personal-bloc-store') || '{}').state;
+      return [s.hasCbLoan, s.income, s.advisorActualBlocBalance, s.advisorActualBlocBalanceAsOf, s.cbLoanBalance, s.cbLoanBalanceAsOf]; });
+    expect(await now(), 'YOUR BALANCES, SAID the reading sets Strike; Coinbase\'s own stands').toEqual([false, 5000, 6400, '2026-12-15', 300, '2026-12-01']);
+
+    await expect(page.getByTestId('restore-undo'), 'YOUR BALANCES, SAID what would go back: the income, the expenses, the loan').toContainText('Undo puts 3 settings back');
+    await dialog.getByRole('button', { name: 'Undo settings change' }).click();
+    await expect(page.getByTestId('restore-undone'), 'YOUR BALANCES, SAID the one left alone').toHaveText('3 settings put back. Your Strike balance stays: your journal sets it.');
+    await expect(page.getByTestId('restore-balances'), 'YOUR BALANCES, SAID and the backup\'s are no longer there to check').toHaveCount(0);
+    expect(await now(), 'YOUR BALANCES, SAID the reading is still in the journal').toEqual([true, 4000, 6400, '2026-12-15', 300, '2026-12-01']);
   });
 
   test('⭐ AN ERROR, SAID — a restore that stops on an error nothing foresaw says so in plain words, at the read and at the tap: never a "Checking…" or a "Restoring…" that does not end', async ({ page }) => {

@@ -1,10 +1,11 @@
 // Daily-routing helpers (Phase 1c) — moved verbatim out of the store module. Store-touching helpers receive zustand's
 // set/get (so this file never imports the composed store — the cycle rule); pure ones are unchanged. The only body
 // change is getState()→get() / setState()→set(). Called from the dayLog + monthlyLog slice actions (which pass set/get).
-import type { StoreSet, StoreGet } from './types';
-import type { PlanField } from './settingsFields';
+import type { StoreState, StoreSet, StoreGet } from './types';
 import type { DayEvent, MonthlyLogEntry } from '../simulation/types';
-import { bucketEventToMonth, rollupMonth, flowVenue, deriveCbCollateral, deriveStrikeCollateral, deriveReadingAnchors, priorStocksForMonth, type ReadingMutationCtx } from '../simulation/logUtils';
+import { bucketEventToMonth, rollupMonth, flowVenue, deriveCbCollateral, deriveStrikeCollateral, priorStocksForMonth } from '../simulation/logUtils';
+import { BALANCE_FIGURES, asOfField, settleBalance, wordsOwed, type Balance, type BalanceFigure } from '../simulation/balances';
+import { stampBalances } from './balanceWords';
 
 // ISO first-day of a strategy month (month 1 = advisorStartDate's month). advisorStartDate is a
 // date-only 'yyyy-mm-dd' string → new Date(...) parses it at UTC MIDNIGHT (JS spec). The output feeds
@@ -33,30 +34,23 @@ export function refreshStrikeCollateralCache(set: StoreSet, get: StoreGet): void
   set({ strikeCollateralBtc: deriveStrikeCollateral(s.dayLog, s.strikeCollateralBtc) });
 }
 
-// §5b Readings-Unification seam — couple the live safety anchors (advisorActualBlocBalance / cbLoanBalance /
-// cbLiquidationPrice) to the DATE-latest balanceReading. Runs on LOCAL dayLog actions ONLY (add/update/delete),
-// NEVER in setDayLog — a sync/merge must not jolt this device's SafetyDashboard; the anchor travels cross-device
-// via the PLAN-EVENTS channel (4c: emitPlanSets — was syncSettingsToNostr) instead, like a manual re-anchor.
-// Distinct from cbCollateralBtc's continuous derive (that IS refreshed in setDayLog — a sum over ordered events,
-// not a synced scalar). `removed` = the pre-mutation reading (deleted / date-moved) for the delete-fallback source
-// proxy (nuance 5). Idempotent (deriveReadingAnchors returns an empty patch when nothing changed) → no redundant
-// publish. The whole patch (≤3 anchor+AsOf pairs) rides ONE emitPlanSets → one shared ts (atomic; the AsOf halves
-// can never tear from their values).
-export function refreshBalanceAnchors(_set: StoreSet, get: StoreGet, removed?: ReadingMutationCtx): void {
-  const s = get();
-  const patch = deriveReadingAnchors(s.dayLog, {
-    advisorActualBlocBalance: s.advisorActualBlocBalance, advisorActualBlocBalanceAsOf: s.advisorActualBlocBalanceAsOf,
-    cbLoanBalance:            s.cbLoanBalance,            cbLoanBalanceAsOf:            s.cbLoanBalanceAsOf,
-    cbLiquidationPrice:       s.cbLiquidationPrice,       cbLiquidationPriceAsOf:       s.cbLiquidationPriceAsOf,
-  }, removed);
-  if (Object.keys(patch).length === 0) return;
-  get().emitPlanSets(Object.entries(patch) as [PlanField, unknown][]);
+// Batch 3 — the two loans' balances as this device's journal and plan log give them (simulation/balances.ts), in the shape a set() takes.
+export const balanceShown = (s: Record<BalanceFigure, number> & Partial<Record<`${BalanceFigure}AsOf`, string | null>>): Record<BalanceFigure, Balance> =>
+  Object.fromEntries(BALANCE_FIGURES.map((f) => [f, { value: s[f], asOf: s[`${f}AsOf`] ?? null }])) as Record<BalanceFigure, Balance>;
+/** `was` — the journal before a pull: the one the figures on the screen were worked out from. */
+export function settled(s: Pick<StoreState, 'dayLog' | 'planEvents'> & Parameters<typeof balanceShown>[0], now: number = Date.now(), was: DayEvent[] = s.dayLog): Partial<StoreState> {
+  const out: Record<string, unknown> = {}, shown = balanceShown(s);
+  for (const f of BALANCE_FIGURES) { const b = settleBalance(s.dayLog, s.planEvents, f, shown[f], now, was); out[f] = b.value; out[asOfField(f)] = b.asOf; }
+  return out as Partial<StoreState>;
 }
-
-// The pre-mutation reading context for the delete-fallback proxy — only a balanceReading can be an anchor source.
-export function readingCtx(ev: DayEvent | undefined): ReadingMutationCtx | undefined {
-  if (!ev || ev.kind !== 'balanceReading') return undefined;
-  return { oldDate: ev.date, strikeBal: ev.reading.strikeBal, cbBal: ev.reading.cbBal, cbLiqPrice: ev.reading.cbLiqPrice };
+/** After a journal action (`was`: the journal before it): the balances, and what the log is owed of them. A typed liquidation price from before this piece is
+ *  put away with it (0, no date): every screen works the price out. */
+export function refreshBalances(set: StoreSet, get: StoreGet, was: DayEvent[]): void {
+  const s = get(), words = wordsOwed(was, s.dayLog, s.planEvents, balanceShown(s), Date.now());
+  const planEvents = stampBalances(s.planEvents, words);
+  set({ planEvents, ...settled({ ...s, planEvents }), ...(words.length > 0 ? { planDirty: true } : {}) });
+  if (s.cbLiquidationPrice !== 0 || s.cbLiquidationPriceAsOf !== null) get().emitPlanSets([['cbLiquidationPrice', 0], ['cbLiquidationPriceAsOf', null]]);
+  else if (words.length > 0) void import('../lib/nostr/syncEngine').then((m) => m.schedulePlanPublish());
 }
 
 // A day event is "monthly-meaningful" if it can affect a monthlyLog entry. cbCollateralReading is clock-only, and a

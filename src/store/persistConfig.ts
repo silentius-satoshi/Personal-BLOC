@@ -5,6 +5,7 @@ import { createJSONStorage, type PersistOptions } from 'zustand/middleware';
 import type { StoreState } from './types';
 import type { DayEvent } from '../simulation/types';
 import { deriveCbCollateral, deriveStrikeCollateral } from '../simulation/logUtils';
+import { settled } from './dailyRouting';
 import { todayLocalISO } from '../utils/format';
 import { CURRENT_STORE_VERSION } from '../lib/storeVersion';
 import { PLAN_POLICY_DEFAULTS } from '../lib/planPolicy';
@@ -24,7 +25,9 @@ export function partializeState(state: StoreState) {
     // carries them, merge spreads them back into memory, and ...rest would write them back forever (the store stays v21,
     // so migrateState never runs on it). Naming them here drops them on the first write after the upgrade.
     settingsDirty: _sd, lastSettingsSyncAt: _lss, lastV1FallbackApplyAt: _lv1,
-    ...rest } = state as StoreState & { settingsDirty?: unknown; lastSettingsSyncAt?: unknown; lastV1FallbackApplyAt?: unknown };
+    // Batch 3: what a restore left to settle once the others' words had come. Nothing is left to settle any more; dropped the same way.
+    restoreFollows: _rf,
+    ...rest } = state as StoreState & { settingsDirty?: unknown; lastSettingsSyncAt?: unknown; lastV1FallbackApplyAt?: unknown; restoreFollows?: unknown };
   return rest;
 }
 
@@ -216,6 +219,7 @@ export const persistOptions: PersistOptions<StoreState, ReturnType<typeof partia
         if (state) {
           state.cbCollateralBtc = deriveCbCollateral(state.dayLog ?? [], state.cbCollateralBtc);
           state.strikeCollateralBtc = deriveStrikeCollateral(state.dayLog ?? [], state.strikeCollateralBtc);   // Collateral-Truth v20
+          if (!state.viewerMode) Object.assign(state, settled(state));   // Batch 3 (D7) — and the two loans' balances: a reading dated ahead may have come to its day. Nothing is sent
         }
       },
 };

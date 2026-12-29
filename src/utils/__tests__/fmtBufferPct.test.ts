@@ -51,8 +51,8 @@ describe('fmtBufferPct — the room to a liquidation price', () => {
     expect(SAFETY, 'ONE FORMATTER Coinbase\'s headline, open').toContain('a <b>{fmtBufferPct(liqDropPct)} buffer</b> to the {fmtUSDCents(activeLiqPrice)} liquidation price');
     expect(SAFETY, 'ONE FORMATTER Strike\'s line, which mirrors Coinbase\'s').toContain('· {fmtBufferPct(strikeDropPct)} buffer · {fmtUSDCents(advisorActualBlocBalance)} balance</span>');
     expect(SAFETY, 'ONE FORMATTER the old words gone from the card').not.toMatch(/drop away|% drop<|drop to liquidation is/);
-    // the card's own stale-price warning speaks of the same figure, so in the same word. Mutation: "BTC drop to liquidation is smaller" → red
-    expect(SAFETY, 'ONE FORMATTER the stale-price warning, in the card\'s word').toContain('liq price may be low — the buffer is smaller than shown');
+    // (The stale-price warning went with the typed price, Batch 3: the price is worked out from today's debt, so the buffer never is smaller than shown.)
+    expect(SAFETY, 'ONE FORMATTER no warning of a stale price').not.toContain('smaller than shown');
     const hits = execSync(`grep -rnE "${OPEN_CODED_DROP}" src/components/ || true`, { cwd: process.cwd(), encoding: 'utf8' }).trim().split('\n').filter(Boolean);
     expect(hits, `ONE FORMATTER a drop formatted by hand:\n${hits.join('\n')}`).toEqual([]);
     // the guard's pattern catches what the card had, and not another percent

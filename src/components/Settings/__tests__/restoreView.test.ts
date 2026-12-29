@@ -1,13 +1,14 @@
 // Restore (BL74, call 1) — the Restore screen's words (`restoreView.ts`), as functions of the counts: a few plain lines,
 // each said only when it is true, and in the singular when it is one. ⚠ Invented counts; no amount is worded there.
 import { describe, it, expect } from 'vitest';
-import { previewLines, previewWarnings, newPlanLine, undoPromise, doneLine, doneNote, undoOffer, undoneLine, refusedLine, entriesAndMonths, fmtDay, DELETED_NOTE_DAYS, bringBackLabel } from '../restoreView';
+import { readFileSync } from 'node:fs';
+import { previewLines, previewWarnings, newPlanLine, undoPromise, doneLine, doneNote, undoOffer, undoneLine, refusedLine, entriesAndMonths, fmtDay, DELETED_NOTE_DAYS, bringBackLabel, balancesLine } from '../restoreView';
 import type { RestoreCounts } from '../../../lib/backup/restorePlan';
 
 const tally = (over: Partial<RestoreCounts['days']> = {}) => ({ broughtBack: 0, updated: 0, already: 0, kept: 0, stayDeleted: 0, ...over });
 const counts = (over: Partial<RestoreCounts> = {}): RestoreCounts => ({
-  inUse: true, days: tally(), months: { ...tally(), otherMonth: 0 }, broughtBackSpan: null, settingsChanged: 0, undoable: false, startDate: null,
-  datedKept: 0, keptDiffering: [], fromReadings: 0, staleMonths: [], staleDeleted: [], noOverlap: false, deletedSpan: null, stays: { days: 0, months: 0, span: null }, lost: 0, revived: 0, unreadable: 0, reopened: [],
+  inUse: true, days: tally(), months: { ...tally(), otherMonth: 0 }, broughtBackSpan: null, settingsChanged: 0, undoable: false, undoableAnyway: false, startDate: null,
+  datedKept: 0, keptDiffering: [], fromReadings: 0, balancesSet: false, cbLoanOff: false, staleMonths: [], staleDeleted: [], noOverlap: false, deletedSpan: null, stays: { days: 0, months: 0, span: null }, lost: 0, revived: 0, unreadable: 0, reopened: [],
   revivedMoved: 0, bringBackStopped: false, ...over,
 });
 
@@ -93,10 +94,16 @@ describe('⭐ Restore\'s words', () => {
       'This backup doesn’t seem to be from this plan. Check you picked the right file.',
       'Your plan’s start date will change to Jun 1, 2025.',
     ]);
+    // Batch 3 — a loan switched off takes its tabs, its coins and its debt off every screen
+    expect(previewWarnings(counts({ cbLoanOff: true }), 1), 'WARNINGS the loan').toEqual(['The Coinbase loan will be switched off.']);
   });
 
-  it('⭐ THE PROMISE — "You can undo…" only where the restore will leave an Undo, however many settings change', () => {
+  it('⭐ THE PROMISE — "You can undo…" only where the restore will leave an Undo, however many settings change; and with the switch on, only where one is left whatever comes back', () => {
+    // mutation: promised with the switch on for a balance alone → red (the entry brought back can be the reading that sets it: then nothing goes back)
     expect(undoPromise(counts({ undoable: true, settingsChanged: 2 }))).toBe('You can undo the settings change afterwards.');
+    const back = (undoableAnyway: boolean, stayDeleted: number, on: boolean) => undoPromise(counts({ undoable: true, undoableAnyway, settingsChanged: 1, days: tally({ stayDeleted }) }), on) !== null;
+    expect([back(false, 1, true), back(false, 1, false), back(true, 1, true), back(false, 0, true)], 'THE PROMISE a balance alone, the switch on; off; another setting too; nothing deleted').toEqual([false, true, true, true]);
+    expect(readFileSync('src/components/Settings/RestoreBackupFlow.tsx', 'utf8').match(/undoPromise\(preview[^)]*\)/g), 'THE PROMISE the screen hands the switch on').toEqual(['undoPromise(preview, bringBack)', 'undoPromise(preview, bringBack)']);
     expect(undoPromise(counts({ undoable: false, settingsChanged: 2 })), 'THE PROMISE settings change, no record (a signed-in device without its plan)').toBeNull();
     expect(undoPromise(counts({ inUse: false, undoable: false, settingsChanged: 30 })), 'THE PROMISE a device not in use').toBeNull();
   });
@@ -124,10 +131,25 @@ describe('⭐ Restore\'s words', () => {
     expect(undoneLine({ putBack: 2, left: 0 })).toBe('2 settings put back.');
     expect(undoneLine({ putBack: 1, left: 1 })).toBe('1 setting put back. 1 setting changed since the restore was left as it is.');
     expect(undoneLine({ putBack: 0, left: 2 })).toBe('No settings were put back. 2 settings changed since the restore were left as they are.');
-    // R5's limit, said (v1.5): a balance put back to a day before a reading the restore brought in
-    expect(undoneLine({ putBack: 2, left: 0, follows: 1 }), 'AFTER the Undo says a reading will set the balance again').toBe('2 settings put back. Your balance will update from your newest reading the next time you log an entry.');
-    expect(undoneLine({ putBack: 4, left: 1, follows: 2 })).toBe('4 settings put back. 1 setting changed since the restore was left as it is. Your balances will update from your newest reading the next time you log an entry.');
-    expect(undoneLine({ putBack: 2, left: 0, follows: 0 }), 'AFTER nothing follows: no clause').toBe('2 settings put back.');
+    // Batch 3 (the owner's B) — a balance that didn't go back is named, with what sets it. Until then the Undo put it back and said "Your balance will
+    // update from your newest reading the next time you log an entry": it moved again at the next entry.
+    const said = (over: Partial<Parameters<typeof undoneLine>[0]>) => undoneLine({ putBack: 2, left: 0, ...over });
+    expect(said({ stays: ['advisorActualBlocBalance'] }), 'AFTER one stays').toBe('2 settings put back. Your Strike balance stays: your journal sets it.');
+    expect(said({ stays: ['advisorActualBlocBalance', 'cbLoanBalance'], left: 1 }), 'AFTER both stay').toBe(
+      '2 settings put back. 1 setting changed since the restore was left as it is. Your Strike balance and Coinbase balance stay: your journal sets them.');
+    expect(said({ putBack: 0, stays: ['cbLoanBalance'] }), 'AFTER never "nothing to undo" beside a balance left alone').toBe('No settings were put back. Your Coinbase balance stays: your journal sets it.');
+    expect(said({ moves: ['cbLoanBalance'] }), 'AFTER one fell to a newer reading than the one it had').toBe('2 settings put back. Your Coinbase balance is now the newest one in your plan.');
+    expect(said({ moves: ['advisorActualBlocBalance', 'cbLoanBalance', 'coldStorageBtc'] }), 'AFTER the same backup restored on another device too').toBe(
+      '2 settings put back. Your Strike balance, Coinbase balance and cold storage balance are now the newest ones in your plan.');
+    expect(said({ stays: [], moves: [] }), 'AFTER none left: no clause').toBe('2 settings put back.');
+  });
+
+  it('⭐ CHECK YOUR BALANCES — where the restore set one: it is as old as the backup, and another device\'s newer one comes with the next sync, only where this device syncs', () => {
+    const now = new Date(2026, 11, 28), made = new Date(2026, 11, 15, 21).toISOString(), set = counts({ balancesSet: true });
+    expect(balancesLine(set, made, true, now)).toBe('Check your balances: this backup is from Dec 15, and a newer one from another device comes with the next sync.');
+    expect(balancesLine(set, made, false, now), 'CHECK no key: it hears of no other device').toBe('Check your balances: this backup is from Dec 15.');
+    expect(balancesLine(set, new Date(2025, 11, 15).toISOString(), false, now), 'CHECK another year\'s').toBe('Check your balances: this backup is from Dec 15, 2025.');
+    expect(balancesLine(counts({ settingsChanged: 4 }), made, true, now), 'CHECK this device\'s own balances stand: nothing to check').toBeNull();
   });
 
   it('HELPERS — a device not in use; counts print with thousands; a day prints in the reader\'s calendar, never shifted', () => {
@@ -166,13 +188,11 @@ describe('⭐ Restore\'s words, v1.5 (Claude Code\'s run of v1.4)', () => {
     expect(settingsLine({}), 'KEPT, SAID nothing kept: no second line').toEqual({ text: 'No settings will change' });
     expect(settingsLine({ keptDiffering: ['advisorActualBlocBalance'] }), 'KEPT, SAID one')
       .toEqual({ text: 'No settings will change', sub: 'Your Strike balance here is kept, not the backup’s' });
-    expect(settingsLine({ settingsChanged: 2, keptDiffering: ['cbLoanBalance', 'cbLiquidationPrice'] }), 'KEPT, SAID two, beside a change')
-      .toEqual({ text: 'Changes 2 settings to the backup’s', sub: 'Your Coinbase balance and Coinbase liquidation price here are kept, not the backup’s' });
-    expect(settingsLine({ keptDiffering: ['advisorActualBlocBalance', 'cbLoanBalance', 'cbLiquidationPrice'] })?.sub, 'KEPT, SAID three: one short line, and not "balances" (one is a price)')
-      .toBe('Your loan figures here are kept, not the backup’s');
+    expect(settingsLine({ settingsChanged: 2, keptDiffering: ['advisorActualBlocBalance', 'cbLoanBalance'] }), 'KEPT, SAID two, beside a change')
+      .toEqual({ text: 'Changes 2 settings to the backup’s', sub: 'Your Strike balance and Coinbase balance here are kept, not the backup’s' });
     // v1.6 — never "more up to date": a figure dated EARLIER than the backup's is kept too, where the backup's rests on a
     // reading deleted here (Claude Code's plan for v1.5's run, its lead 2)
-    for (const kept of [['advisorActualBlocBalance'], ['cbLoanBalance', 'cbLiquidationPrice'], ['advisorActualBlocBalance', 'cbLoanBalance', 'cbLiquidationPrice']]) {
+    for (const kept of [['advisorActualBlocBalance'], ['advisorActualBlocBalance', 'cbLoanBalance']]) {
       expect(settingsLine({ keptDiffering: kept })?.sub, 'KEPT, SAID no claim about dates').not.toMatch(/up to date|newer|stays?\b/);
     }
     // Cold storage is not said to be kept: the figure kept is its anchor, and the balance shown is the anchor plus the
@@ -187,7 +207,6 @@ describe('⭐ Restore\'s words, v1.5 (Claude Code\'s run of v1.4)', () => {
     const subOf = (on: boolean, c: RestoreCounts) => previewLines(c, on).find((l) => /settings?/.test(l.text))?.sub;
     expect(subOf(false, both), 'KEPT, SAID the switch off: both are kept').toBe('Your Strike balance and Coinbase balance here are kept, not the backup’s');
     expect(subOf(true, both), 'KEPT, SAID the switch on: nothing claimed').toBeUndefined();
-    expect(subOf(true, { ...both, keptDiffering: ['advisorActualBlocBalance', 'cbLoanBalance', 'cbLiquidationPrice'] }), 'KEPT, SAID the switch on: nothing claimed of three').toBeUndefined();
     expect(subOf(true, counts({ keptDiffering: ['advisorActualBlocBalance'] })), 'KEPT, SAID nothing to bring back: the flag changes nothing').toMatch(/Strike balance/);
     // no word of the old claim anywhere
     expect(JSON.stringify(previewLines(counts())), 'KEPT, SAID never "already match"').not.toMatch(/already match/);

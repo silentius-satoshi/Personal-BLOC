@@ -15,6 +15,7 @@ import type { NostrSigner } from '@nostrify/nostrify';
 import type { PlanEvent, PlanState } from '../lib/planEvents/types';
 import type { PlanField, PrefsField } from './settingsFields';
 import type { PlanPolicySettings } from '../lib/planPolicy';
+import type { DatedWord } from '../simulation/balances';
 import type { RearmableBreakerState } from '../simulation/supportPolicy';
 
 // Multi-viewer roster (M1) — one provisioned viewer. `index` is the number their key was made with, theirs for good:
@@ -77,14 +78,14 @@ export interface StoreState {
   strikeCollateralBtc:  number;   // Collateral-Truth v20 — derived cache (deriveStrikeCollateral over dayLog); reading-anchored; NOT synced (rides ...rest)
   cbAprPct:             number;
   cbMonthlyPayment:     number;
-  cbLiquidationPrice:   number;
+  cbLiquidationPrice:   number;            // inert since Batch 3: no screen reads it, the first journal action sets it to 0 (the price is cbMetrics().liqPrice); the key stays, for sync
   cbPaymentStrategy:    'monthly' | 'ltvTriggered';
   cbLtvTriggerPct:      number;
   cbLtvTargetPct:       number;
   cbRotateBackPct:      number;
   cbEmergencyCeilingPct: number;           // retained for sync compatibility — no UI consumer since the crash playbook (Run 2); clamped 20–50 in the setter
-  cbLoanBalanceAsOf:      string | null;   // ISO date — when cbLoanBalance was last re-anchored (interest accrues daily from here)
-  cbLiquidationPriceAsOf: string | null;   // ISO date — when cbLiquidationPrice was last re-entered (drifts up as interest accrues)
+  cbLoanBalanceAsOf:      string | null;   // ISO date cbLoanBalance was read or typed for (interest accrues daily from here); null = nothing left says one
+  cbLiquidationPriceAsOf: string | null;   // inert since Batch 3, with cbLiquidationPrice (null)
   strikeLiquidationLtvPct: number;         // Strike partial-liquidation LTV (published terms: 85%)
   blocMinPaymentSource:  'income' | 'roll';  // how the monthly BLOC minimum (interest) is paid: 'roll' (capitalize, default) or 'income'
   blocStatementMinimum:  number | null;      // this month's Strike statement minimum (user-entered); null → fall back to the computed estimate
@@ -136,7 +137,7 @@ export interface StoreState {
   // Advisor tab inputs
   advisorStartDate:         string;
   advisorActualBlocBalance: number;   // LIVE drawn BLOC balance right now (CURRENT box, Advisor, SafetyDashboard, NDP)
-  advisorActualBlocBalanceAsOf: string | null;   // §5b — ISO date the Strike balance was last set (manual=today, reading=reading.date); the deriveReadingAnchors freshness guard
+  advisorActualBlocBalanceAsOf: string | null;   // ISO date the Strike balance was read or typed for (simulation/balances.ts); null = nothing left says one
   advisorMonthStartBalance: number;   // BLOC balance at the START of the current month — was the Advisor projection's base (deriveAdvisorStart, gone at 5e); inert since the plan of record's Run 3, the key stays
   advisorActualBtcHeld:     number;   // DEPRECATED — feeds no computation (monthly btcHeld is recorded, not chained). Kept for sync compatibility (Fix D's seed sentinel, its other reader, retired with the bridge at 4e). LEAVE IT ALONE — never zero or "tidy" it
   sandboxCollateralBtc:     number | null;   // Smart BLOC what-if collateral — in-memory ONLY (not persisted/synced); null = tracks current
@@ -174,6 +175,7 @@ export interface StoreState {
   deleteDayEvent: (id: string) => void;
   undoDayEventDeletion: (event: DayEvent) => void;   // P2 — restore a just-deleted event (Snackbar undo)
   setDayLog:      (events: DayEvent[]) => void;   // P3 — raw write-back from records merge; folds the Seam-2 cbCollateralBtc derive
+  settleToday:    () => void;   // Batch 3 (D7) — the coins and the two balances worked out again from what this device holds, when the local day turns (AppShell), and set only where one moved. No word is written, nothing is sent; never on a viewer's app
   setCbLtvAction: (v: 'paydown' | 'addCollateral') => void;
 
   // Simple Mode plan-card status bars — device-local display prefs (NOT synced, like devMode)
@@ -223,23 +225,19 @@ export interface StoreState {
   setColdStorageBtc:      (v: number) => void;
   setColdStorageBtcAsOf:  (v: number | null) => void;
   setCbMonthlyPayment:    (v: number) => void;
-  setCbLiquidationPrice:  (v: number) => void;
   setCbPaymentStrategy:   (v: 'monthly' | 'ltvTriggered') => void;
   setCbLtvTriggerPct:     (v: number) => void;
   setCbLtvTargetPct:      (v: number) => void;
   setCbRotateBackPct:     (v: number) => void;
   setCbEmergencyCeilingPct: (v: number) => void;
-  setCbLoanBalanceAsOf:      (v: string | null) => void;
-  setCbLiquidationPriceAsOf: (v: string | null) => void;
   setStrikeLiquidationLtvPct: (v: number) => void;
 
   // Setters — Advisor tab
   setAdvisorStartDate:         (date: string) => void;
   setAdvisorActualBlocBalance: (v: number)    => void;
-  setAdvisorActualBlocBalanceAsOf: (v: string | null) => void;
   setAdvisorMonthStartBalance: (v: number)    => void;
   setAdvisorActualBtcHeld:     (v: number)    => void;
-  emitBalanceReading: (overrides: { strikeBal?: number; strikeCollateral?: number; cbBal?: number; cbLiqPrice?: number }) => void;   // §5b — SafetyDashboard/position-modal emit a full reading (un-edited half synthesized) → the seam re-anchors. v20: strikeCollateral override → collateral anchor (LTV from the NEW collateral)
+  emitBalanceReading: (overrides: { strikeBal?: number; strikeCollateral?: number; cbBal?: number }) => void;   // §5b — the Safety card's two boxes and Quick Setup log a reading of what was read there; the rest is carried, and named so (Batch 3). Nothing given: nothing logged. v20: strikeCollateral → the collateral anchor (the LTV from the NEW collateral)
 
   advisorSkipBlocDraw:  boolean;
   advisorSkipCbPayment: boolean;
@@ -475,17 +473,9 @@ export interface StoreState {
   restoreUndo:          RestoreUndo | null;
   // Puts back each unit of settings the restore changed that is still as the restore left it; a unit changed since stays.
   // Never touches the journal. Returns how many settings went back and how many were left.
-  undoRestore:          () => { putBack: number; left: number; follows: number };   // follows — balances put back that the journal's newest reading sets again at the next entry
+  // `stays`, `moves` (Batch 3) — the dated figures (by field) that didn't go back: a reading sets it as restored, or it is the newest one left; `follows` counts them.
+  undoRestore:          () => { putBack: number; left: number; follows: number; stays: string[]; moves: string[] };
   dismissRestoreUndo:   () => void;
-  // Restore (v1.9, v1.10) — a restore was made here, and the balances said no later than it are settled again as the others'
-  // words and the rest of the journal come in, until someone says a newer one (syncSlice's followJournal). `at` — when: the
-  // stamp this device's next plan event would have had; `heard` — when the backup's device had last heard from the others
-  // (ms; exportPlan hands it on until this device has); `left` — each of the three balances as the restore left it: the
-  // figure with its date, when it was said, whether it rested on a reading, and whether it stands over one for an earlier
-  // day (it surely stood in the backup); `pubkey` — the key it was made under: void under another. DEVICE-LOCAL PERSISTED,
-  // like restoreUndo. A later restore writes it anew, and follows on what the earlier one left; an Undo leaves it, but for
-  // the balances it puts back. null: nothing was restored here, or the plan was reset in place.
-  restoreFollows:       { pubkey: string | null; at: number; heard: number; left: Partial<Record<string, { pair: [unknown, unknown]; said: number; rested: boolean; stands: boolean }>> } | null;
 
   // Phase 4c — plan-events channel (device-local persisted, NOT in SETTINGS_FIELDS/payload; ride ...rest).
   // The append-only PlanEvent log is the source of truth for the plan partition; emitPlanSets is the sole
@@ -509,7 +499,7 @@ export interface StoreState {
   setPrefsDirty:           (v: boolean) => void;
   lastPrefsSyncAt:         number | null;
   setLastPrefsSyncAt:      (ts: number) => void;
-  emitPlanSets:            (pairs: [PlanField, unknown][], said?: Record<string, number>) => void;   // `said`: a restore's Undo's dated figures (v1.7)
+  emitPlanSets:            (pairs: [PlanField, unknown][], more?: { past?: number; marks?: DatedWord[] }) => void;   // Batch 3 — `past`: said no earlier than this; `marks`: a restore's Undo's
   applyPlanFold:           (folded: Partial<PlanState>) => void;
   emitPrefs:               (patch: Partial<Pick<StoreState, PrefsField>>) => void;
 }

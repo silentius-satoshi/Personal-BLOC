@@ -20,13 +20,13 @@ const lastReading = () => {
 };
 
 describe('Hardening 2 — dayLogSlice', () => {
-  it('HY-16 · general.md "`cbLiquidationPrice` — 0 = not set" — a Coinbase re-anchor with no liquidation price set stamps none on the reading', () => {
-    useStore.setState({ cbLiquidationPrice: 0 } as never);
-    useStore.getState().emitBalanceReading({ cbBal: 10_000 });
-    expect('cbLiqPrice' in lastReading(), 'HY-16 the not-set sentinel is no price').toBe(false);
-    // Premise — a price that IS set rides the reading.
-    useStore.setState({ cbLiquidationPrice: 60_000 } as never);
-    useStore.getState().emitBalanceReading({ cbBal: 10_000 });
-    expect(lastReading().cbLiqPrice, 'HY-16 premise: a set price is stamped').toBe(60_000);
+  it('HY-16 · general.md "`cbLiquidationPrice`" — a Coinbase balance saved from the Safety card carries no liquidation price, whatever price is stored', () => {
+    // Before batch 3 a stored price rode the reading, and the calendar and the backup kept it.
+    for (const stored of [0, 60_000]) {
+      useStore.setState({ cbLiquidationPrice: stored } as never);
+      useStore.getState().emitBalanceReading({ cbBal: 10_000 });
+      expect(lastReading().cbBal, `HY-16 premise: the reading states the balance (${stored})`).toBe(10_000);
+      expect('cbLiqPrice' in lastReading(), `HY-16 no price rides it (${stored})`).toBe(false);
+    }
   });
 });

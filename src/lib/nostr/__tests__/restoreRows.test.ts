@@ -1,16 +1,20 @@
 // Restore (BL74; spec `pbloc-spec-restore-v1`, v1.9, v1.10) — Claude Code's tables, row by row, THROUGH THE SYNC ITSELF: one owner
 // key, devices that are opened in turn (each time a fresh module graph on what the device had stored, as a reload is), and one
 // relay that keeps the newest event of a kind. The real store actions, publishes, pull and merge.
+// Batch 3 — each device works its two balances out from the journal and the plan's log (`simulation/balances.ts`), and none sends another
+// an answer. The stories are the same; where a phone shows something else on the way, or at the end, the row says what it showed before.
 //  1. PUT BEHIND IT — a phone, offline, puts a wrong balance right, is backed up and lost; its backup goes on a new phone. The
 //     wrong balance is on the relays: it must come back on no device. Each row both ways: restored before the new phone's
 //     first sync, and signed in first, as a phone that is online is — the same end, but for an entry the lost phone had
 //     deleted: the one that signs in first holds it, a restore removes nothing, and the screen says that it stays.
 //  2. BACK WITH ITS BALANCE — a reading is deleted at home and the app closed at once: the journal is out, the plan is not.
-//     A phone that has heard of the deletion alone brings the reading back. Whatever home did next, once all have synced the
-//     balance is that reading's — or one for a later day.
+//     A phone that has heard of the deletion alone shows what its journal leaves (before Batch 3: still the deleted reading's
+//     balance), and brings the reading back. Whatever home did next, once all have synced the balance is that reading's — or one
+//     for a later day.
 //  3. FOLLOWS THE JOURNAL — a restore takes a balance from a reading that home, offline, had deleted or corrected. Once all
 //     have synced it is the newest reading's, never the one that is gone.
-//  4. NEVER ANSWERED FOR GOOD — two phones restored, whose journals cannot meet, do not answer each other at every sync.
+//  4. NEVER ANSWERED FOR GOOD — two phones restored, whose journals cannot meet, do not answer each other at every sync: each
+//     shows its own journal's balance, and nothing is sent for it.
 // Every timer is fake, so an app stays open or is closed at once by the clock: closing it drops what was still waiting to go
 // out (a plan edit waits 2 s). Figures invented (the repo is public).
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -148,13 +152,15 @@ describe('⭐ PUT BEHIND IT — what a lost phone had put right does not come ba
       await on('phone', T - 2 * HOUR, () => { st().applyPlanBackup(old as never); }); await on('phone', T - HOUR, () => { st().undoRestore(); }, { offline: true });
     }));
   }, 150_000);
-  it('THE LIMIT, pinned — a wrong reading a relay had stored though the phone never heard its OK, deleted offline: it comes back', async () => {
+  // Before Batch 3 a limit, pinned: 64,000 came back on every device, dated June 10, with no reading of it left anywhere. Now the relays' word is
+  // only a note of what a reading gave, and no journal gives it any more.
+  it('⭐ a wrong reading a relay had stored though the phone never heard its OK, deleted offline: it does not come back either', async () => {
     const WRONG = [64000, '2026-06-10'];
     begin(); await on('home', T - 5 * DAY, () => reading('r0', '2026-06-05', 6400)); await on('phone', T - 5 * DAY + HOUR);
     await on('phone', T, () => reading('wrong', '2026-06-10', 64000), { deaf: true });
-    expect((relay.events.get(PLAN_LOG) as Ev).content, 'THE LIMIT premise: the relay has it').toContain('64000');
+    expect((relay.events.get(PLAN_LOG) as Ev).content, 'NO OK HEARD premise: the relay has it').toContain('64000');
     await deletes(T + 10 * MIN)(); let backup: unknown; await on('phone', T + HOUR, async () => { backup = await exported(); }, { offline: true });
-    await onANewPhone('THE LIMIT', backup, T + 2 * DAY, WRONG, { shown: RIGHT, stays: WRONG, right: RIGHT });
+    await onANewPhone('NO OK HEARD', backup, T + 2 * DAY, RIGHT, { stays: WRONG });
   }, 90_000);
   it('⭐ …and what it never heard of still wins: a newer balance typed at home before the phone deleted its newest reading', async () => {
     begin();
@@ -176,20 +182,21 @@ describe('⭐ PUT BEHIND IT — what a lost phone had put right does not come ba
     await on('home', T - 3 * DAY, fix(6300)); let backup: unknown; await on('phone', T - 2 * DAY, async () => { fix(6400)(); backup = await exported(); }, { offline: true });
     await onANewPhone('CORRECTED TWICE', backup, T, [6400, '2026-06-01'], { days: ['r0'] });
   }, 90_000);
-  it('⭐ a balance typed on the phone, offline, stands over one for an earlier day entered at home later — but not one that may be a deleted reading\'s (v1.10)', async () => {
+  it('⭐ a balance typed on the phone, offline, stands over one for an earlier day entered at home later — and a deleted reading\'s is gone from the phone, and from its backup, as soon as it hears of the deletion alone', async () => {
     begin();
     await on('home', T - 9 * DAY, () => reading('r0', '2026-06-01', 6000)); await on('phone', T - 8 * DAY);
     let backup: unknown; await on('phone', T - 3 * DAY, async () => { st().setAdvisorActualBlocBalance(6500); backup = await exported(); }, { offline: true });
     await on('home', T - 2 * DAY, () => reading('E', '2026-06-04', 6200));
     await onANewPhone('THE LATER DAY', backup, T, [6500, '2026-06-07'], { days: ['E', 'r0'] });
-    // Home deletes its newest reading, the app closed at once: the phone hears of the deletion alone, and still shows that balance.
+    // Home deletes its newest reading, the app closed at once: the phone hears of the deletion alone. Before Batch 3 it still showed that reading's 6,400,
+    // dated June 2, and so did its backup, until home's word came; now it goes back to the reading left, by itself.
     begin();
     await on('home', T - 9 * DAY, () => { reading('r0', '2026-06-01', 6000); reading('R', '2026-06-02', 6400); }); await on('phone', T - 8 * DAY);
     await on('home', T - 4 * DAY, () => st().deleteDayEvent('R'), { closedAtOnce: true });
     await on('phone', T - 3 * DAY, async () => { backup = await exported(); });
-    expect([held('phone'), balance('phone')], 'LEFT SHOWING premise').toEqual([['r0'], [6400, '2026-06-02']]);
+    expect([held('phone'), balance('phone')], 'GONE AT ONCE on the phone that has heard of the deletion alone').toEqual([['r0'], [6000, '2026-06-01']]);
     await on('home', T - 2 * DAY);
-    await onANewPhone('LEFT SHOWING', backup, T, [6000, '2026-06-01'], { shown: [6400, '2026-06-02'], days: ['r0'] });
+    await onANewPhone('GONE AT ONCE', backup, T, [6000, '2026-06-01'], { days: ['r0'] });
   }, 150_000);
 });
 
@@ -214,8 +221,8 @@ describe('⭐ STAYS, AND IS SAID — a draw the lost phone had deleted, on a new
 describe('⭐ BACK WITH ITS BALANCE — whatever happened at home after the deletion (v1.9; Claude Code\'s table 2)', () => {
   const R = [6400, '2026-06-09'], MIDDLE = [6100, '2026-06-05'];
   const middle = () => st().dayLog.find((e) => e.id === 'rm')!;
-  /** The reading R is deleted at home, the app closed at once; the phone hears of the deletion alone. Home goes on, offline
-   *  (`then`). The phone, not having heard, brings R back from an older backup. */
+  /** The reading R is deleted at home, the app closed at once; the phone hears of the deletion alone, and shows what is left (before Batch 3 it went on
+   *  showing R's 6,400, dated June 9). Home goes on, offline (`then`). The phone, not having heard, brings R back from an older backup. */
   let file: unknown;   // the older backup
   async function broughtBack({ then, before, bringBack = true }: { then?: (at: number) => Promise<void>; before?: () => Promise<void>; bringBack?: boolean } = {}) {
     begin();
@@ -224,8 +231,8 @@ describe('⭐ BACK WITH ITS BALANCE — whatever happened at home after the dele
     await on('phone', T - DAY + HOUR, async () => { file = await exported(); });
     await before?.();
     await on('home', T, () => st().deleteDayEvent('R'), { closedAtOnce: true });
-    const shows = balance('phone'); await on('phone', T + MIN);
-    expect([held('phone').includes('R'), balance('phone')], 'BACK premise: the phone has the deletion, and not what it set').toEqual([false, shows]);
+    const left = balance('home'); await on('phone', T + MIN);
+    expect([held('phone').includes('R'), balance('phone'), JSON.stringify(left) === JSON.stringify(R)], 'BACK premise: the phone has the deletion alone, and shows what is left, as home does').toEqual([false, left, false]);
     await then?.(T + 10 * MIN);
     await on('phone', T + HOUR, () => { st().applyPlanBackup(file as never, { bringBack }); expect(st().dayLog.some((e) => e.id === 'R'), 'BACK premise: the reading is back').toBe(bringBack); }, { offline: true });
   }
@@ -257,7 +264,7 @@ describe('⭐ BACK WITH ITS BALANCE — whatever happened at home after the dele
   ];
   for (const [what, want, how] of rows) it(`⭐ ${what}`, async () => { await broughtBack(how); expect(await allSynced(), `BACK ${what}`).toEqual(want); }, 60_000);
 
-  it('⭐ …the same backup restored again before the phone has heard, then another and its Undo: still answered — the reading is still back', async () => {
+  it('⭐ …the same backup restored again before the phone has heard, then another and its Undo: the reading is still back, and so is its balance', async () => {
     await broughtBack();
     await on('phone', T + HOUR + MIN, () => { st().applyPlanBackup(file as never); }, { offline: true });
     expect(await allSynced(), 'BACK restored again').toEqual(R);
@@ -273,19 +280,22 @@ describe('⭐ BACK WITH ITS BALANCE — whatever happened at home after the dele
     expect(await allSynced(T + 4 * HOUR), 'BACK deleted again').toEqual(MIDDLE);
     expect(held('home'), 'BACK deleted again').toEqual(['r0', 'rm']);
   }, 60_000);
-  it('⭐ …deleted again there before the phone has heard what the first deletion had set, and an entry logged on the phone as it syncs: a publish of its own ends between the plan and the journal, and answers nothing', async () => {
-    await broughtBack();
-    await on('phone', T + 2 * HOUR); await on('home', T + 3 * HOUR);   // home hears that it is back; its own word on the balance stands
-    await on('home', T + 3 * HOUR + MIN, () => { for (const id of ['R', 'r0', 'rm']) st().deleteDayEvent(id); });   // every one, and it has nothing new to say of the balance: there is nothing to go back to but its older word
-    expect([balance('home'), balance('phone')], 'BACK premise: the phone has not heard').toEqual([MIDDLE, R]);
+  // With every reading deleted there is no balance to go back to: the last figure stays, and its date goes. (Before Batch 3: 6,100 as of June 5, the day
+  // of a reading that is gone.)
+  it('⭐ …deleted again there with every other, and an entry logged on the phone as it syncs: a publish of its own ends between the plan and the journal, and both end alike — the last figure, with no date', async () => {
+    await broughtBack(); const LEFT = [6100, null];
+    await on('phone', T + 2 * HOUR); await on('home', T + 3 * HOUR);   // home hears that it is back
+    expect(balance('home'), 'BACK premise: home shows it as soon as it hears (before Batch 3: its own older word stood, until the phone had answered)').toEqual(R);
+    await on('home', T + 3 * HOUR + MIN, () => { for (const id of ['R', 'r0', 'rm']) st().deleteDayEvent(id); });
+    expect([balance('home'), balance('phone')], 'BACK premise: the phone has not heard').toEqual([LEFT, R]);
     await on('phone', T + 4 * HOUR, async () => {
       st().addDayEvent({ id: 'draw', date: '2026-06-10', ts: Date.now(), kind: 'draw', amount: 5, target: 'cb' } as never);
       const { publishRecordsNowImmediate } = await import('../syncEngine'), { syncNow } = await import('../syncNow');
       relay.off = false; const publishing = publishRecordsNowImmediate();   // on its way out…
       await syncNow({} as never); await publishing;                         // …as the sync begins: its pull of the journal waits behind it
     }, { offline: true });
-    expect([balance('phone'), held('phone')], 'BACK deleted again, a publish in between').toEqual([MIDDLE, ['draw']]);
-    expect(await allSynced(T + 5 * HOUR), 'BACK deleted again, a publish in between').toEqual(MIDDLE);
+    expect([balance('phone'), held('phone')], 'BACK deleted again, a publish in between').toEqual([LEFT, ['draw']]);
+    expect(await allSynced(T + 5 * HOUR), 'BACK deleted again, a publish in between').toEqual(LEFT);
   }, 60_000);
 
   it('⭐ …deleted over 90 days ago, by devices that have both heard all since: the word said after the deletion has left the phone\'s log with the bring-back, comes from the relays again, and still does not win', async () => {
@@ -299,30 +309,38 @@ describe('⭐ BACK WITH ITS BALANCE — whatever happened at home after the dele
     expect(held('home'), 'LONG AGO').toEqual(['R', 'r0', 'r1']);
   }, 60_000);
 
-  it('⭐ LIVE — home\'s word comes alone, on the live line, while the phone is open: the phone reads the journal, then answers, and it goes out; where the reading had been deleted again it says nothing; and in a sync the journal is read once, as ever', async () => {
+  // Before Batch 3 home's word was an answer: the open phone showed 6,100 at once, read the journal, said 6,400 again and sent it. Now it is a note, and
+  // moves nothing by itself: what the phone shows is worked out from what it holds, before the journal comes and after.
+  it('⭐ LIVE — home\'s word comes alone, on the live line, while the phone is open: nothing moves and nothing is answered; where the reading had been deleted again, that shows once the journal has been read; and in a sync the journal is read once, as ever', async () => {
     const shown = () => [st().advisorActualBlocBalance, st().advisorActualBlocBalanceAsOf];
     const homesWord = async () => {
-      const before = relay.events.get(PLAN_LOG)!; await on('home', T + 2 * HOUR);   // home opens: its word goes out, and stands there for now
-      expect(balance('home'), 'LIVE at home, before the phone has answered').toEqual(MIDDLE);
+      const before = relay.events.get(PLAN_LOG)!; await on('home', T + 2 * HOUR);   // home opens: its word goes out
+      expect(balance('home'), 'LIVE at home, which has not heard that it is back').toEqual(MIDDLE);
       const word = relay.events.get(PLAN_LOG)!; relay.events.set(PLAN_LOG, before);   // …on its way to the phone, which is open
       return async () => { await (await import('../sync')).applyRemoteEvent(signer as never, 'ownerpk', word as never, 1000); };   // what the live line calls
     };
+    /** …and what it calls when home's journal has come: the phone reads it. */
+    const journalComes = async () => { const reads = relay.asked; (await import('../sync')).scheduleJournalPull(); await passes(6000); expect(relay.asked > reads, 'LIVE the journal has been read').toBe(true); };
     await broughtBack(); let comes = await homesWord();
     await on('phone', T + 2 * HOUR + MIN, async () => {
-      expect(shown(), 'LIVE premise').toEqual(R);
-      await comes(); expect(shown(), 'LIVE not before the journal has been read').toEqual(MIDDLE);
-      await passes(6000); expect(shown(), 'LIVE answered').toEqual(R);
+      expect(shown(), 'LIVE premise').toEqual(R); const words = st().planEvents.length;
+      await comes(); expect([shown(), st().planEvents.length > words], 'LIVE home\'s word is in the log, and moves nothing').toEqual([R, true]);
+      await passes(4000); const log = JSON.stringify(st().planEvents), sent = relay.sent;   // (the relays' copy lacks the phone's own words: its log has gone out, once)
+      await journalComes(); expect([shown(), JSON.stringify(st().planEvents) === log, relay.sent - sent], 'LIVE nor once the journal has been read; and nothing is said in answer').toEqual([R, true, 0]);
     });
-    await on('home', T + 3 * HOUR); expect(balance('home'), 'LIVE …and at home').toEqual(R);
-    // Deleted again at home, which has heard that it was back — with every other: there is nothing to go back to but home's word.
+    await on('home', T + 3 * HOUR); expect(balance('home'), 'LIVE …and at home, once it has heard').toEqual(R);
+    // Deleted again at home, which has heard that it was back — with every other: the last figure, with no date.
     await broughtBack(); comes = await homesWord(); await on('phone', T + 2 * HOUR + MIN);
     await on('home', T + 3 * HOUR, () => { for (const id of ['R', 'r0', 'rm']) st().deleteDayEvent(id); }, { closedAtOnce: true });
-    await on('phone', T + 4 * HOUR, async () => { relay.off = false; await comes(); await passes(6000); expect([shown(), st().dayLog], 'LIVE deleted again').toEqual([MIDDLE, []]); }, { offline: true });
-    // In a sync the journal comes next anyway: one that answers asks the relays no more than the one after it.
+    await on('phone', T + 4 * HOUR, async () => {
+      relay.off = false; await comes(); expect(shown(), 'LIVE deleted again, not heard yet').toEqual(R);
+      await journalComes(); expect([shown()[1], st().dayLog], 'LIVE deleted again: the journal has been read').toEqual([null, []]);
+    }, { offline: true });
+    // In a sync the journal comes right after the plan: one that brings home's word asks the relays no more than the one after it.
     await broughtBack(); await on('home', T + 2 * HOUR);
     const asked = async (at: number) => { relay.asked = 0; await on('phone', at); return relay.asked; };
-    const answering = await asked(T + 3 * HOUR); expect(balance('phone'), 'LIVE premise: this one answers').toEqual(R);
-    expect(answering, 'LIVE a sync that answers reads the journal once').toBe(await asked(T + 4 * HOUR));
+    const bringing = await asked(T + 3 * HOUR); expect(balance('phone'), 'LIVE a sync that brings it').toEqual(R);
+    expect(bringing, 'LIVE a sync that brings it reads the journal once').toBe(await asked(T + 4 * HOUR));
   }, 60_000);
 
   /** Home logs a newer reading N, closed at once: the phone hears of it by the journal alone. Then home, offline, deletes it. */
@@ -351,13 +369,13 @@ describe('⭐ FOLLOWS THE JOURNAL — on a new phone too (v1.9), and on one that
     let backup: unknown; await on('phone', T, async () => { st().deleteDayEvent('wrong'); backup = await exported(); }, { offline: true });
     await onANewPhone('CORRECTED AT HOME', backup, T + DAY, [6150, '2026-06-05'], { shown: [6100, '2026-06-05'], stays: [64000, '2026-06-06'] });
   }, 90_000);
-  it('⭐ the reading its balance came from was deleted at home, which had no other and so nothing to say of the balance; the lost phone had logged one for an earlier day: the balance is that one\'s — though the relays still hold the lost phone\'s own word on it, with the very same time', async () => {
+  it('⭐ the reading its balance came from was deleted at home, which had no other: the figure stays there, with no date (before Batch 3: as of June 6, the day of the reading that is gone); the lost phone had logged one for an earlier day: the balance is that one\'s — though the relays still hold the lost phone\'s own word on it, with the very same time', async () => {
     for (let i = 0; i < 4; i++) {   // (of two words at one time, a random mark says which stands)
       begin();
       await on('phone', T - 4 * DAY, () => reading('r0', '2026-06-06', 6400)); await on('home', T - 3 * DAY);
       let backup: unknown; await on('phone', T - 2 * DAY, async () => { reading('late', '2026-06-04', 6200); backup = await exported(); }, { offline: true });
       await on('home', T - DAY, () => st().deleteDayEvent('r0'));
-      expect(balance('home'), 'NOTHING TO SAY premise').toEqual([6400, '2026-06-06']);
+      expect(balance('home'), 'NOTHING TO SAY premise: nothing left that says it').toEqual([6400, null]);
       await onANewPhone('NOTHING TO SAY', backup, T, [6200, '2026-06-04'], { shown: [6400, '2026-06-06'], days: ['late'] });
     }
   }, 120_000);
@@ -368,7 +386,9 @@ describe('⭐ FOLLOWS THE JOURNAL — on a new phone too (v1.9), and on one that
     let backup: unknown; await on('phone', T - 2 * DAY, async () => { reading('late', '2026-06-06', 6400); backup = await exported(); }, { offline: true });
     await onANewPhone('LOGGED LATE, OVER AN EARLIER DAY', backup, T, [6400, '2026-06-06'], { days: ['E', 'late', 'r0'] });
   }, 90_000);
-  it('⭐ TYPED THERE — the reading its balance came from was deleted at home, which had typed a balance of that day the lost phone never heard of: with no reading left, that one stands. THE LIMIT, pinned: with an older one left, a phone restored before its first sync goes by that reading, one that signs in first keeps the typed one', async () => {
+  // Before Batch 3, with an older reading left, the two orders ended apart: a phone restored before its first sync took every device to 6,000 as of June 1
+  // (a limit, pinned: home's word might have been the deleted reading's, for all it could tell). A typed balance is marked as one now.
+  it('⭐ TYPED THERE — the reading its balance came from was deleted at home, which had typed a balance of that day the lost phone never heard of: that one stands, with an older reading left or none, restored before the first sync or signed in first', async () => {
     const story = async (r0: boolean) => {
       begin();
       if (r0) await on('home', T - 9 * DAY, () => reading('r0', '2026-06-01', 6000));
@@ -380,16 +400,11 @@ describe('⭐ FOLLOWS THE JOURNAL — on a new phone too (v1.9), and on one that
       await on('home', T - DAY, () => st().deleteDayEvent('R')); expect(balance('home'), 'TYPED THERE premise').toEqual([6600, '2026-06-05']);
       return backup;
     };
-    await onANewPhone('TYPED THERE, no reading left', await story(false), T, [6600, '2026-06-05'], { shown: [6500, '2026-06-05'], days: [] });
-    // With r0 left: home's word may be of a deleted reading too, for all the phone can tell — it goes by the journal.
-    for (const [first, want] of [[false, [6000, '2026-06-01']], [true, [6600, '2026-06-05']]] as const) {
-      const backup = await story(true); if (first) await on('next', T - HOUR);
-      await on('next', T, () => { st().applyPlanBackup(backup as never); }, { offline: !first });
-      for (const [d, k] of [['next', 1], ['home', 2], ['next', 3], ['home', 4]] as const) await on(d, T + k * MIN);
-      expect([balance('next'), balance('home')], `TYPED THERE, an older reading left, ${first ? 'signed in first' : 'restored before the first sync'}`).toEqual([want, want]);
-    }
+    for (const r0 of [false, true]) await onANewPhone(`TYPED THERE, ${r0 ? 'an older' : 'no'} reading left`, await story(r0), T, [6600, '2026-06-05'], { shown: [6500, '2026-06-05'], days: r0 ? ['r0'] : [] });
   }, 150_000);
-  it('⭐ HEARD OF, AND GONE PAST — the lost phone\'s reading was deleted at home, which still shows the balance the phone had heard of before it logged it: that one does not come back — the balance is that of the reading left, or, with none, stays the backup\'s, as on one device', async () => {
+  // Before Batch 3 home showed 6,600 and the restored phone took every device away from it: to 6,000, the older reading's, or, with none left, to the
+  // backup's 6,500, a deleted reading's. Now what home typed is in force again the moment the reading that went past it is gone, there and everywhere.
+  it('⭐ HEARD OF, AND GONE PAST — the lost phone\'s reading was deleted at home, which goes back to the balance typed that day before it: so does every device, with an older reading left or none', async () => {
     for (const r0 of [true, false]) {
       begin();
       if (r0) await on('home', T - 9 * DAY, () => reading('r0', '2026-06-01', 6000)); await on('phone', T - 8 * DAY);
@@ -397,13 +412,14 @@ describe('⭐ FOLLOWS THE JOURNAL — on a new phone too (v1.9), and on one that
       let backup: unknown; await on('phone', T - 5 * DAY + 2 * HOUR, () => reading('R', '2026-06-05', 6500), { closedAtOnce: true });   // its journal is out, its plan is not
       await on('phone', T - 5 * DAY + 3 * HOUR, async () => { backup = await exported(); }, { offline: true });
       await on('home', T - DAY, () => st().deleteDayEvent('R')); expect([balance('home'), held('home')], 'HEARD OF premise').toEqual([[6600, '2026-06-05'], r0 ? ['r0'] : []]);
-      await onANewPhone(`HEARD OF, AND GONE PAST, ${r0 ? 'a reading' : 'none'} left`, backup, T, r0 ? [6000, '2026-06-01'] : [6500, '2026-06-05'], { shown: [6500, '2026-06-05'], days: r0 ? ['r0'] : [] });
+      await onANewPhone(`HEARD OF, AND GONE PAST, ${r0 ? 'a reading' : 'none'} left`, backup, T, [6600, '2026-06-05'], { shown: [6500, '2026-06-05'], days: r0 ? ['r0'] : [] });
     }
   }, 150_000);
 });
 
 describe('⭐ NEVER ANSWERED FOR GOOD — two phones restored, whose journals cannot meet (v1.10; Claude Code\'s lead 2)', () => {
-  it('⭐ each brings back another reading of one day, and one can\'t read the other\'s: each says its own balance once, and then no more', async () => {
+  // Before Batch 3 each said its own balance once, and the later of the two words won on both: home showed 6,500, a balance no entry of its journal held.
+  it('⭐ each brings back another reading of one day, and one can\'t read the other\'s: each shows what its own journal says, nothing more is sent for it — and the day the journals meet, the two agree', async () => {
     begin();
     // Two readings of one day, deleted since on every device; each of the two phones has a backup that holds one of them.
     await on('home', T - 9 * DAY, () => reading('r0', '2026-06-01', 6000)); const files: Record<string, unknown> = {};
@@ -416,6 +432,9 @@ describe('⭐ NEVER ANSWERED FOR GOOD — two phones restored, whose journals ca
     expect(held('home').includes('P'), 'NEVER ANSWERED premise: the journals do not meet').toBe(false);
     const settled = [relay.sent, balance('home'), balance('phone')];
     for (let k = 9; k <= 14; k++) await on(k % 2 ? 'phone' : 'home', T + k * MIN);
-    expect([relay.sent, balance('home'), balance('phone')], 'NEVER ANSWERED nothing more is sent, and the two agree').toEqual(settled); expect(settled[1], 'NEVER ANSWERED').toEqual(settled[2]);
+    expect([relay.sent, balance('home'), balance('phone')], 'NEVER ANSWERED nothing more is sent, and nothing moves').toEqual(settled);
+    expect(settled.slice(1), 'NEVER ANSWERED each its own journal\'s').toEqual([[6400, '2026-06-02'], [6500, '2026-06-02']]);
+    relay.hides = null; await on('phone', T + HOUR); await on('home', T + HOUR + MIN);
+    expect([balance('home'), balance('phone'), relay.sent], 'NEVER ANSWERED the journals meet: the later of the two readings, on both, and nothing was sent for it').toEqual([[6500, '2026-06-02'], [6500, '2026-06-02'], settled[0]]);
   }, 120_000);
 });

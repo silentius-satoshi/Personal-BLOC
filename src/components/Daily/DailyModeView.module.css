@@ -144,9 +144,16 @@
 /* P4b-2 — editable rows tap to open the edit sheet */
 .logRowClickable { cursor: pointer; transition: border-color 0.12s; }
 .logRowClickable:hover { border-color: var(--line-2); }
+/* AHEAD-ENTRY — a row with its own Delete, after the amount */
+.logRowDelete { grid-template-columns: 52px 1fr auto auto; }
+.logDelete { background: none; border: none; padding: 6px 0 6px 4px; color: var(--red); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .logTime { font-family: var(--mono); font-size: 10.5px; color: var(--text-faint); }
 .logType { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--text-primary); font-weight: 550; }
 .logAmt { font-family: var(--mono); font-size: 13px; text-align: right; }
+@media (max-width: 480px) {   /* a phone: the figure under its name, so a reading's two balances fit beside the Delete */
+  .logRowDelete { grid-template-columns: 52px 1fr auto; row-gap: 4px; }
+  .logRowDelete .logAmt { grid-area: 2 / 2 / 3 / 4; padding-left: 17px; text-align: left; }
+}
 .amtPos { color: var(--btc); }
 .amtCost { color: var(--red); }
 .amtNeu { color: var(--text-primary); }

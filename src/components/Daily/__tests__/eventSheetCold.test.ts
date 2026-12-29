@@ -15,7 +15,7 @@ const ids = () => { let n = 0; return () => `id-${n++}`; };
 const FULL: SheetState = {
   type: 'collateral', amount: 0.1, collateralDir: 'deposit', collateralTarget: 'cold', debtTarget: 'strike',
   strikeBal: 5000, strikeLtv: 11.2, strikeCollateral: 0.5, pledgeToStrike: false,
-  cbBal: 60000, cbLtv: 50, cbCollateral: 1.5, cbLiqPriceReading: null, buyUsd: null,
+  cbBal: 60000, cbLtv: 50, cbCollateral: 1.5, buyUsd: null,
 };
 
 describe('cold collateral moves — buildEventsFromSheet', () => {
@@ -44,10 +44,10 @@ describe('cold collateral moves — buildEventsFromSheet', () => {
 });
 
 describe('⭐ the per-target rules are three-way', () => {
-  it('cold needs no reading, no liq price, and has no LTV to warn about; strike/cb are unchanged', () => {
-    expect(COLLATERAL_TARGET_RULES.cold).toEqual({ needsReading: false, needsLiqPrice: false, ltvWarnVenue: null });
-    expect(COLLATERAL_TARGET_RULES.strike).toEqual({ needsReading: true, needsLiqPrice: false, ltvWarnVenue: 'strike' });
-    expect(COLLATERAL_TARGET_RULES.cb).toEqual({ needsReading: true, needsLiqPrice: true, ltvWarnVenue: 'cb' });
+  it('cold needs no reading and has no LTV to warn about; strike/cb are unchanged — and no move asks for a liquidation price (Batch 3)', () => {
+    expect(COLLATERAL_TARGET_RULES.cold).toEqual({ needsReading: false, ltvWarnVenue: null });
+    expect(COLLATERAL_TARGET_RULES.strike).toEqual({ needsReading: true, ltvWarnVenue: 'strike' });
+    expect(COLLATERAL_TARGET_RULES.cb).toEqual({ needsReading: true, ltvWarnVenue: 'cb' });
   });
 
   it('the withdraw cap reads the TARGET venue — a cold withdraw is capped at the cold balance, not Strike', () => {

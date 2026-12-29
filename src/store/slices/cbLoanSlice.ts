@@ -1,6 +1,6 @@
 // cbLoanSlice (Phase 1c) — Coinbase loan + Strike collateral/liq + bloc-min-payment + Strike API display fields.
+import { saidNow } from '../../simulation/balances';
 import type { StoreState, StoreSet, StoreGet } from '../types';
-import { todayLocalISO } from '../../utils/format';
 import { CB_APR_SEED_PCT } from '../../simulation/runCoinbaseLoan';
 import { refuseWithoutPlan } from '../../lib/nostr/planLoad';
 
@@ -10,9 +10,9 @@ type CbLoanSlice = Pick<StoreState,
   | 'cbMonthlyPayment' | 'cbLiquidationPrice' | 'cbPaymentStrategy' | 'cbLtvTriggerPct' | 'cbLtvTargetPct'
   | 'cbRotateBackPct' | 'cbEmergencyCeilingPct' | 'cbLoanBalanceAsOf' | 'cbLiquidationPriceAsOf' | 'strikeLiquidationLtvPct'
   | 'blocMinPaymentSource' | 'blocStatementMinimum' | 'blocMinPaymentDueDay' | 'setCbLoanBalance' | 'setCbCollateralBtc'
-  | 'setCbAprPct' | 'setCbMonthlyPayment' | 'setCbLiquidationPrice' | 'setCbPaymentStrategy' | 'setCbLtvTriggerPct'
-  | 'setCbLtvTargetPct' | 'setCbRotateBackPct' | 'setCbEmergencyCeilingPct' | 'setCbLoanBalanceAsOf'
-  | 'setCbLiquidationPriceAsOf' | 'setStrikeLiquidationLtvPct' | 'setBlocMinPaymentSource' | 'setBlocStatementMinimum'
+  | 'setCbAprPct' | 'setCbMonthlyPayment' | 'setCbPaymentStrategy' | 'setCbLtvTriggerPct'
+  | 'setCbLtvTargetPct' | 'setCbRotateBackPct' | 'setCbEmergencyCeilingPct'
+  | 'setStrikeLiquidationLtvPct' | 'setBlocMinPaymentSource' | 'setBlocStatementMinimum'
   | 'setBlocMinPaymentDueDay' | 'strikeUsdBalance' | 'strikeBtcAvailable' | 'strikeRate' | 'strikeApiConnected'
   | 'strikeLastFetched' | 'setStrikeUsdBalance' | 'setStrikeBtcAvailable' | 'setStrikeRate' | 'setStrikeApiConnected'
   | 'setStrikeLastFetched'
@@ -50,15 +50,18 @@ export const createCbLoanSlice = (set: StoreSet, get: StoreGet): CbLoanSlice => 
   blocMinPaymentSource:  'roll' as const,
   blocStatementMinimum:  null,
   blocMinPaymentDueDay:  15,
-  setCbLoanBalance:    (v) => get().emitPlanSets([['cbLoanBalance', v], ['cbLoanBalanceAsOf', todayLocalISO()]]),
+  setCbLoanBalance:    (v) => {   // Batch 3 — typed now: never behind a reading of it (saidNow)
+    const { date, ts } = saidNow(get().dayLog, get().planEvents, ['cbBal'], Date.now(), { typed: true });
+    get().emitPlanSets([['cbLoanBalance', v], ['cbLoanBalanceAsOf', date]], { past: ts });
+  },
   setCbCollateralBtc:  (v) => {
     if (refuseWithoutPlan(get(), 'collateral reading')) return;   // 5c — its reading is a journal write; no cache change without it
     // Daily Mode P2a Seam 2: emit a cbCollateralReading (clock-only — feeds the derived cache via deriveCbCollateral)
     // instead of syncing the field. NO plan event — cross-device sync rides the RECORDS event now (P3): the
     // cbCollateralReading is part of dayLog, and addDayEvent (Change 3) publishes records. addDayEvent's clock refresh
-    // sets cbCollateralBtc to v (today's reading — the latest by date, then orderTs); set explicitly too.
+    // sets cbCollateralBtc to v (today's reading — the latest by date, then orderTs: Batch 3's saidNow puts it past any other, whatever this clock says); set explicitly too.
     const id = globalThis.crypto?.randomUUID?.() ?? `cbcoll-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    get().addDayEvent({ id, date: todayLocalISO(), ts: Date.now(), kind: 'cbCollateralReading', cbCollateral: v });
+    get().addDayEvent({ id, ...saidNow(get().dayLog, get().planEvents, ['cbCollateral'], Date.now()), kind: 'cbCollateralReading', cbCollateral: v });
     set({ cbCollateralBtc: v });
   },
   setCbAprPct:         (v) => get().emitPlanSets([['cbAprPct', v]]),
@@ -67,14 +70,11 @@ export const createCbLoanSlice = (set: StoreSet, get: StoreGet): CbLoanSlice => 
   setColdStorageBtc:   (v) => get().emitPlanSets([['coldStorageBtc', v], ['coldStorageBtcAsOf', Date.now()]]),
   setColdStorageBtcAsOf: (v) => get().emitPlanSets([['coldStorageBtcAsOf', v]]),
   setCbMonthlyPayment:   (v) => get().emitPlanSets([['cbMonthlyPayment', v]]),
-  setCbLiquidationPrice: (v) => get().emitPlanSets([['cbLiquidationPrice', v], ['cbLiquidationPriceAsOf', todayLocalISO()]]),
   setCbPaymentStrategy:  (v) => get().emitPlanSets([['cbPaymentStrategy', v]]),
   setCbLtvTriggerPct:    (v) => get().emitPlanSets([['cbLtvTriggerPct', Math.max(0, Math.min(85, v))]]),
   setCbLtvTargetPct:     (v) => get().emitPlanSets([['cbLtvTargetPct', Math.max(0, Math.min(85, v))]]),
   setCbRotateBackPct:    (v) => get().emitPlanSets([['cbRotateBackPct', Math.max(0, Math.min(85, v))]]),
   setCbEmergencyCeilingPct: (v) => get().emitPlanSets([['cbEmergencyCeilingPct', Math.max(20, Math.min(50, v))]]),   // clamp preserved inside the value
-  setCbLoanBalanceAsOf:      (v) => get().emitPlanSets([['cbLoanBalanceAsOf', v]]),
-  setCbLiquidationPriceAsOf: (v) => get().emitPlanSets([['cbLiquidationPriceAsOf', v]]),
   setStrikeLiquidationLtvPct: (v) => get().emitPlanSets([['strikeLiquidationLtvPct', v]]),
   setBlocMinPaymentSource: (v) => get().emitPlanSets([['blocMinPaymentSource', v]]),
   setBlocStatementMinimum: (v) => get().emitPlanSets([['blocStatementMinimum', v]]),

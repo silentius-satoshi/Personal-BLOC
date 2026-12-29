@@ -240,7 +240,7 @@ export function loanY(L: Pick<MacroLayout, 'loan'>, v: number, top: number): num
 }
 
 /** The Dashboard's inputs for a month of the run: today's, with the row's coins, debts, price and support swapped in. A
- *  row carries no entered liquidation price and no as-of date: the Dashboard then works the price out itself. */
+ *  row carries no as-of date: its debt is that month's already, so no interest is added to it. */
 export function rowSafetyInputs(base: SafetyViewInputs, row: CyclingRow, support: number): SafetyViewInputs {
   return {
     ...base,
@@ -251,8 +251,6 @@ export function rowSafetyInputs(base: SafetyViewInputs, row: CyclingRow, support
     cbLoanBalance: row.cbDebt,
     cbLoanBalanceAsOf: null,
     cbCollateralBtc: row.cbCollateralBtc,
-    cbLiquidationPrice: 0,
-    cbLiquidationPriceAsOf: null,
     supportToday: support,
   };
 }

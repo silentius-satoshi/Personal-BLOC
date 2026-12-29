@@ -30,7 +30,6 @@ const base: SafetyViewInputs = {
   cbLoanBalanceAsOf: null,
   cbCollateralBtc: 0,
   cbLtvTriggerPct: 75,
-  cbLiquidationPrice: 0,
 };
 
 // BL73 — these bands sit on the line-bound side (base: a $10,000 line on 1 ₿ at $100,000 — Strike would lend $50,000 on
@@ -124,24 +123,19 @@ describe('deriveSafetyView — CB display intermediates (accruedBalance / cbLiqP
     expect(v.cbLiqPrice).toBe(0);
     expect(v.cbLiqFrac).toBe(CB_LLTV);
   });
-  it('hasCbLoan, no entered liq price → accruedBalance = accruedCbBalance, cbLiqPrice = m.liqPrice, cbLiqFrac = CB_LLTV', () => {
-    const cbInputs = { ...base, hasCbLoan: true, cbCollateralBtc: 2, cbLoanBalance: 100_000, cbAprPct: 5, cbLoanBalanceAsOf: null, cbLiquidationPrice: 0, cbLiquidationPriceAsOf: null };
+  it('hasCbLoan → accruedBalance = accruedCbBalance, cbLiqPrice = m.liqPrice, cbLiqFrac = CB_LLTV: one price, worked out (Batch 3)', () => {
+    const cbInputs = { ...base, hasCbLoan: true, cbCollateralBtc: 2, cbLoanBalance: 100_000, cbAprPct: 5, cbLoanBalanceAsOf: null };
     const v = deriveSafetyView(cbInputs);
     const accrued = accruedCbBalance(cbInputs.cbLoanBalance, cbInputs.cbAprPct, cbInputs.cbLoanBalanceAsOf);
     const m = cbMetrics(accrued, cbInputs.cbCollateralBtc, cbInputs.btcPrice, cbInputs.cbLtvTriggerPct);
     expect(v.accruedBalance).toBeCloseTo(accrued);        // asOf null → unchanged 100_000
-    expect(v.cbLiqPrice).toBeCloseTo(m.liqPrice);         // computed fallback
-    expect(v.cbLiqFrac).toBeCloseTo(CB_LLTV);             // no-entered-price case resolves to exactly CB_LLTV
-  });
-  it('hasCbLoan, entered liq price wins and moves cbLiqFrac', () => {
-    const v = deriveSafetyView({ ...base, hasCbLoan: true, cbCollateralBtc: 2, cbLoanBalance: 100_000, cbLoanBalanceAsOf: null, cbLiquidationPrice: 50_000, cbLiquidationPriceAsOf: null });
-    expect(v.cbLiqPrice).toBe(50_000);
-    expect(v.cbLiqFrac).toBeCloseTo(100_000 / (2 * 50_000)); // 1.0 — authoritative price drives the denominator
+    expect(v.cbLiqPrice).toBe(m.liqPrice);
+    expect(v.cbLiqFrac).toBe(CB_LLTV);
   });
 });
 
 describe('selectSafetyViewInputs — the single store→inputs mapping', () => {
-  it('maps the 12 store fields (getCurrentBtcHeld invoked) and the plan\'s Coinbase limit at support (Run 4, D7)', () => {
+  it('maps the 11 store fields (getCurrentBtcHeld invoked) and the plan\'s Coinbase limit at support (Run 4, D7) — never the stored liquidation price (Batch 3)', () => {
     const fake = {
       advisorActualBlocBalance: 5_000,
       creditLine: 10_000,
@@ -170,8 +164,6 @@ describe('selectSafetyViewInputs — the single store→inputs mapping', () => {
       cbLoanBalanceAsOf: '2026-01-01',
       cbCollateralBtc: 1.48,
       cbLtvTriggerPct: 75,
-      cbLiquidationPrice: 42_000,
-      cbLiquidationPriceAsOf: null,
       cbLimitAtSupport: 0.5,
     });
   });

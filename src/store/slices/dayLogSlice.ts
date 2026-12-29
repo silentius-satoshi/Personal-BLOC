@@ -3,16 +3,16 @@ import type { StoreState, StoreSet, StoreGet } from '../types';
 import type { DayEvent } from '../../simulation/types';
 import { deriveCbCollateral, deriveStrikeCollateral, orderTs, ownReadingAfterEdit } from '../../simulation/logUtils';
 import { computeStrikeLtv } from '../../simulation/strikeCredit';
-import { accruedCbBalance, cbMetrics } from '../../simulation/cbMetrics';
-import { todayLocalISO } from '../../utils/format';
+import { cbMetrics } from '../../simulation/cbMetrics';
+import { saidNow } from '../../simulation/balances';
 import { kickRecordsPublish } from '../bootstrap';
-import { refreshCbCollateralCache, refreshStrikeCollateralCache, refreshBalanceAnchors, readingCtx, monthOf, rerollMonth, buyDollarsOnlyEdit, monthEntryCurrent } from '../dailyRouting';
+import { refreshCbCollateralCache, refreshStrikeCollateralCache, refreshBalances, settled, monthOf, rerollMonth, buyDollarsOnlyEdit, monthEntryCurrent } from '../dailyRouting';
 import { refuseWithoutPlan } from '../../lib/nostr/planLoad';
 import { nextJournalStamp } from '../../simulation/mergeRecords';
 
 type DayLogSlice = Pick<StoreState,
   | 'dayLog' | 'cbLtvAction' | 'addDayEvent' | 'updateDayEvent' | 'deleteDayEvent' | 'undoDayEventDeletion'
-  | 'setDayLog' | 'setCbLtvAction' | 'emitBalanceReading'
+  | 'setDayLog' | 'settleToday' | 'setCbLtvAction' | 'emitBalanceReading'
 >;
 
 export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => ({
@@ -26,10 +26,11 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
   // Monthly-meaningful events publish twice (here + via rerollMonth→upsertLogEntry) — harmless (replaceable + idempotent merge).
   addDayEvent: (event) => {
     if (refuseWithoutPlan(get(), 'day event write')) return;   // 5c — every dayLog mutator: no journal write before the plan
+    const was = get().dayLog;
     set((s) => ({ dayLog: [...s.dayLog, event], recordsDirty: true }));
     refreshCbCollateralCache(set, get);
     refreshStrikeCollateralCache(set, get);   // Collateral-Truth v20 — reading-anchored Strike collateral cache
-    refreshBalanceAnchors(set, get);   // §5b — a new reading re-anchors the live safety gauges (no removed source on add)
+    refreshBalances(set, get, was);
     const m = monthOf(get, event);
     if (m !== null) rerollMonth(get, m);
     kickRecordsPublish();
@@ -45,23 +46,22 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     const ownBefore = before ? ownReadingAfterEdit(get().dayLog, before, event, 0) : null;
     const ts = nextJournalStamp(before?.ts, ownBefore ? get().dayLog.find((e) => e.id === ownBefore.id)?.ts : undefined);
     const bumped = (before ? { ...event, ts, at: orderTs(before) } : { ...event, ts }) as DayEvent;
-    // Hotfix 1 (A2-3) — a corrected Strike move carries its own reading (the one its Save wrote), so the total that
-    // reading states moves with it; same version clock, one write.
+    // Hotfix 1 (A2-3) — a corrected Strike or Coinbase move carries its own reading (the one its Save wrote), so the total
+    // that reading states moves with it; same version clock, one write.
     const own = before ? ownReadingAfterEdit(get().dayLog, before, bumped, ts) : null;
     // 5d — decided BEFORE the write: a dollars-only buy edit (buyDollarsOnlyEdit) on a month whose stored entry is current
     // (monthEntryCurrent) gets Income → BTC alone; any other edit, the full re-roll.
     const mBefore = monthOf(get, before);
     const dollarsRule = buyDollarsOnlyEdit(before, bumped);
     const dollarsOnly = dollarsRule && mBefore !== null && monthEntryCurrent(get, mBefore);
+    const was = get().dayLog;
     set((s) => ({ dayLog: s.dayLog.map((e) => (e.id === event.id ? bumped : own !== null && e.id === own.id ? own : e)), recordsDirty: true }));
     refreshCbCollateralCache(set, get);
     refreshStrikeCollateralCache(set, get);   // Collateral-Truth v20 — reading-anchored Strike collateral cache
-    // §5b — editing a reading re-anchors; a moved/changed source falls back via the ctx proxy. 5d: never on a dollars-only
-    // buy edit, its month's entry current or not — a buy feeds no reading, so the call could only re-assert a reading over
-    // an anchor out of step with it (a balance typed in Settings or the Advisor on the day of a reading, or a plan edit
-    // pulled without its reading): a safety figure moved by typing a buy's dollars (BL13's kill criterion). The next
-    // other journal action re-anchors.
-    if (!dollarsRule) refreshBalanceAnchors(set, get, readingCtx(before));
+    // §5b — editing a reading sets the balances again, by the one rule (simulation/balances). 5d: never on a dollars-only
+    // buy edit, its month's entry current or not — a buy says no balance, so there is nothing to work out, and nothing for
+    // the plan's log: typing a buy's dollars moves no safety figure (BL13's kill criterion).
+    if (!dollarsRule) refreshBalances(set, get, was);
     const months = new Set<number>();
     const mb = monthOf(get, before); if (mb !== null) months.add(mb);   // re-roll the OLD month (date may have crossed a boundary)
     const ma = monthOf(get, bumped); if (ma !== null) months.add(ma);   // and the NEW month
@@ -72,11 +72,12 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     if (refuseWithoutPlan(get(), 'day event write')) return;   // 5c
     const before = get().dayLog.find((e) => e.id === id);
     if (!before) return;
+    const was = get().dayLog;
     // A3-6 — the tombstone past the event's own stamp, so a slow clock's delete still holds at the merge.
     set((s) => ({ dayLog: s.dayLog.filter((e) => e.id !== id), deletedDayEvents: { ...s.deletedDayEvents, [id]: nextJournalStamp(before.ts) }, recordsDirty: true }));
     refreshCbCollateralCache(set, get);
     refreshStrikeCollateralCache(set, get);   // Collateral-Truth v20 — reading-anchored Strike collateral cache
-    refreshBalanceAnchors(set, get, readingCtx(before));   // §5b — deleting the anchor-source reading falls back to the date-latest survivor
+    refreshBalances(set, get, was);
     const m = monthOf(get, before);
     if (m !== null) rerollMonth(get, m);
     kickRecordsPublish();
@@ -91,6 +92,7 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     if (refuseWithoutPlan(get(), 'day event write')) return;   // 5c
     // A3-6 — past the tombstone it lifts and the copy it restores (nextJournalStamp), on any device's clock.
     const restored = { ...event, ts: nextJournalStamp(event.ts, get().deletedDayEvents[event.id]), at: orderTs(event) } as DayEvent;
+    const was = get().dayLog;
     set((s) => {
       const rest = { ...s.deletedDayEvents };
       delete rest[event.id];
@@ -102,22 +104,30 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     });
     refreshCbCollateralCache(set, get);
     refreshStrikeCollateralCache(set, get);
-    refreshBalanceAnchors(set, get, readingCtx(restored));
+    refreshBalances(set, get, was);
     const m = monthOf(get, restored);
     if (m !== null) rerollMonth(get, m);
     kickRecordsPublish();
   },
   // P3 — raw write-back from the records merge (sync.ts). FOLDS the Seam-2 derive: set dayLog AND recompute
   // cbCollateralBtc ONCE from the merged array. NO rollup / per-event derive — keeps the sync apply path actions-only.
-  setDayLog: (events) => set((s) => ({ dayLog: events, cbCollateralBtc: deriveCbCollateral(events, s.cbCollateralBtc), strikeCollateralBtc: deriveStrikeCollateral(events, s.strikeCollateralBtc) })),
+  setDayLog: (events) => set((s) => ({ dayLog: events, cbCollateralBtc: deriveCbCollateral(events, s.cbCollateralBtc), strikeCollateralBtc: deriveStrikeCollateral(events, s.strikeCollateralBtc), ...settled({ ...s, dayLog: events }, Date.now(), s.dayLog) })),
+  // Batch 3 (D7) — the day has turned: what was dated ahead may have come to its day. The same journal, worked out again as a pull does (persistConfig does it at
+  // opening): no entry, no word in the log, nothing sent. A viewer's app shows the owner's figures as they came. ⚠ Set only where something moved: a set saves the
+  // whole plan to the disk, and a page left open in another tab holds an older one.
+  settleToday: () => {
+    const s = get(), is: Partial<StoreState> = { cbCollateralBtc: deriveCbCollateral(s.dayLog, s.cbCollateralBtc), strikeCollateralBtc: deriveStrikeCollateral(s.dayLog, s.strikeCollateralBtc), ...settled(s) };
+    if (!s.viewerMode && (Object.keys(is) as (keyof StoreState)[]).some((k) => !Object.is(is[k], s[k]))) set(is);
+  },
   setCbLtvAction: (v) => set({ cbLtvAction: v }),
 
   // §5b — the emit-conversion for the SafetyDashboard inline editors + the Quick-Setup position modal: a manual
   // re-anchor becomes a journaled balanceReading (one write path). Synthesizes the UN-edited half from current
-  // derived state — the CB balance defaults to accruedCbBalance (re-basing accrued interest to today, restoring the
-  // R2 confirm-sheet auto-accrual), the Strike LTV to computeStrikeLtv, LTVs as fractions. addDayEvent → the seam
-  // re-anchors from it. Today-dated → "last action wins" (a manual re-anchor is the newest assertion).
+  // derived state, and names it as carried (Batch 3) — the Strike LTV by computeStrikeLtv, LTVs as fractions. addDayEvent →
+  // the one rule sets the balances from it. Said now (saidNow): today, or never behind the newest reading it answers.
   emitBalanceReading: (overrides) => {
+    const states = (['strikeBal', 'strikeCollateral', 'cbBal'] as const).filter((figure) => overrides[figure] !== undefined);
+    if (states.length === 0) return;   // Batch 3 (D2) — nothing read, nothing logged: a box saved for its other figures
     const s = get();
     const price = s.btcPrice;
     const btcHeld = s.getCurrentBtcHeld();
@@ -134,15 +144,15 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     // CB half only when a CB field is genuinely asserted (CB box) — a Strike-only re-anchor (Strike box /
     // Quick Setup) emits a Strike-only reading so it never re-bases the CB balance or fake-freshens the CB
     // freshness label. The FAB "Set balance" path is separate (buildEventsFromSheet) and requires both.
-    if (s.hasCbLoan && (overrides.cbBal !== undefined || overrides.cbLiqPrice !== undefined)) {
-      const cbBal = overrides.cbBal ?? accruedCbBalance(s.cbLoanBalance, s.cbAprPct, s.cbLoanBalanceAsOf);
-      reading.cbBal = cbBal;
-      reading.cbLtv = cbMetrics(cbBal, s.cbCollateralBtc, price, s.cbLtvTriggerPct).ltv;   // fraction
+    if (s.hasCbLoan && overrides.cbBal !== undefined) {
+      reading.cbBal = overrides.cbBal;
+      reading.cbLtv = cbMetrics(overrides.cbBal, s.cbCollateralBtc, price, s.cbLtvTriggerPct).ltv;   // fraction
       reading.cbCollateral = s.cbCollateralBtc;
-      const liq = overrides.cbLiqPrice ?? (s.cbLiquidationPrice > 0 ? s.cbLiquidationPrice : undefined);
-      if (liq !== undefined) reading.cbLiqPrice = liq;
     }
+    // Batch 3 — what nobody touched is carried, not read: it sets nothing and dates nothing.
+    const carried = [...(overrides.strikeBal === undefined ? ['strikeBal' as const] : []), ...(reading.cbCollateral !== undefined ? ['cbCollateral' as const] : [])];
+    if (carried.length > 0) reading.carried = carried;
     const id = globalThis.crypto?.randomUUID?.() ?? `read-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    get().addDayEvent({ id, date: todayLocalISO(), ts: Date.now(), kind: 'balanceReading', reading });
+    get().addDayEvent({ id, ...saidNow(s.dayLog, s.planEvents, states, Date.now()), kind: 'balanceReading', reading });
   },
 });
