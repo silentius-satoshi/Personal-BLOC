@@ -21,18 +21,22 @@ export interface JournalKnown {
   pages:         Map<string, ManifestPage>;   // page key → the listing (count + fingerprint) of the copy the relays hold
   manifestH:     string | null;               // the relays' manifest's fingerprint; null when there is none
   unreadable:    Map<string, ManifestPage>;   // listed pages this device could not read — carried in every manifest it publishes
+  unread:        Set<string>;                 // the months of which a listed page did not come in, and too few relays said they were done (a weak line), or whose page an entry left for one of them: the whole month waits (`waits`)
+  had:           Set<string>;                 // the pages the relays held before their last ones, read or sent here: their fingerprints
+  taken:         Set<string>;                 // the manifests and records:v1 copies merged in here, by id: a look that finds no other opens none
   v1:            string | null;               // the records:v1 bridge on the relays: its content's fingerprint, 'stub', or null (none)
   seenAt:        number;                      // the newest created_at among the journal events seen or published (a floor:
                                               // every journal publish goes out newer — a device whose clock is behind
                                               // still replaces what it read; without it a relay keeps the "newer" copy)
   sent:          { h: string; at: number } | null;   // the journal as this device last sent it and the relays took it: its fingerprint, and when (ms)
+  heard:         { of: string; by: string[]; at: number } | null;   // the journal's last look (`journalReadFirst`): the relays asked, those that answered, and when (ms)
   pulled:        boolean;                     // a pull read the relays' journal this session (every decrypt succeeded)
   fullCheckDone: boolean;                     // the session's full page check ran
   check:         JournalCheck | null;
 }
 
 const fresh = (): JournalKnown => ({
-  pages: new Map(), manifestH: null, unreadable: new Map(), v1: null, seenAt: 0, sent: null, pulled: false, fullCheckDone: false, check: null,
+  pages: new Map(), manifestH: null, unreadable: new Map(), unread: new Set(), had: new Set(), taken: new Set(), v1: null, seenAt: 0, sent: null, heard: null, pulled: false, fullCheckDone: false, check: null,
 });
 
 let owner = '';
@@ -43,6 +47,14 @@ export function journalKnown(pubkey: string): JournalKnown {
   if (pubkey !== owner) { owner = pubkey; known = fresh(); }
   return known;
 }
+/** The month a page is of: a busy one goes on ('2026-01', '2026-01.2'). */
+export const monthOfPage = (key: string): string => key.split('.')[0];
+/** The hunt's G2 — does this page wait? One of its month did not come in: each of them keeps its place in the list as it stood, and none of that month goes out from here.
+ *  Nor, while any month waits, does a page (`h`) that the relays have held before: what another device has taken off it since may stand in the month not in, and the two would send it back and forth. */
+export const waits = (known: JournalKnown, key: string, h?: string): boolean => known.unread.has(monthOfPage(key)) || (h !== undefined && known.unread.size > 0 && known.had.has(h));
+/** Those of these relays that answered the journal's last look, less than a minute ago, where not all did (pullGate's `answeredLast`, for this look): one that hung isn't waited for again at the next entry. */
+export const answeredLook = ({ heard }: JournalKnown, relays: string[]): string[] | undefined =>
+  (heard && heard.by.length && heard.by.length < relays.length && Math.abs(Date.now() - heard.at) < 60_000 && heard.of === String(relays) ? heard.by : undefined);
 /** The current state, for DevPanel (whatever key it belongs to). */
 export function peekJournalKnown(): Readonly<JournalKnown> { return known; }
 
@@ -55,6 +67,15 @@ export function inJournalLane<T>(fn: () => Promise<T>): Promise<T> {
   lane = run.catch(() => undefined);
   return run;
 }
+let readFirst: (() => Promise<boolean>) | null = null;
+/** sync.ts, as it loads: how to read the relays' journal from inside the lane. (Here, as pullGate's `setLook`: syncEngine doesn't import sync.ts.) */
+export const setJournalRead = (f: () => Promise<boolean>): void => { readFirst = f; };
+/**
+ * The hunt's B1 — right before the journal goes out: what the relays hold now is read, and merged in. The journal is a set of replaceable events: sent by
+ * a device that had not heard the last entry (its live line down for hours; opened on a network that answered nothing), it stood in for the newer one, and
+ * since Batch 3 the balance went with the entry. False: it could not be seen, and nothing goes out — it stays unsent, and the retry reads again.
+ */
+export const journalReadFirst = (): Promise<boolean> => (readFirst ? readFirst() : Promise.resolve(true));
 /** Resolves once every queued journal pull and publish has finished, repairs included — tests. */
 export async function journalIdle(): Promise<void> {
   let seen: Promise<unknown>;

@@ -225,6 +225,9 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
   const view    = isMonth ? monthRollup : dayActivity;
 
   const today        = todayLocalISO();
+  // The hunt's E7 — the day turned with the Journal open (AppShell re-draws it): today's day moves on with it, a day picked stays; an open sheet keeps its own.
+  const [openedOn, setOpenedOn] = useState(today);
+  if (openedOn !== today && !sheetOpen) { setOpenedOn(today); if (selectedDay === openedOn) setSelectedDay(today); }
   const ahead        = datedAhead(dayLog, today);
   const editOf       = (ev: DayEvent) => (!viewerMode && isEditableKind(ev.kind) ? () => { setEditEvent(ev); setSheetOpen(true); } : undefined);
   const boughtUsd    = view.streams.buyBtc * btcPrice;   // 5c rider — the headline is what was bought
@@ -558,7 +561,8 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
           />
           {/* §2 — the SIGN-OFF (reconcile Review sheet); owner-only (the banner gates !viewerMode). The
               confirm is ONE atomic confirmMonth(month, extras); side-effects mirror the corrections build. */}
-          <ReviewSheet
+          {/* The hunt's F6 — mounted as it opens: its boxes start from this month's figures, not from what the Journal opened on */}
+          {reviewOpen && <ReviewSheet
             open={reviewOpen}
             month={safeViewedMonth}
             rollup={monthRollup}
@@ -592,7 +596,7 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
               if (d) setSelectedDay(d);   // the sheet reads targetDate={selectedDay}; batched with the open below
               setReviewOpen(false); setEditEvent(undefined); setSheetInitialType('setBalance'); setSheetOpen(true);
             }}
-          />
+          />}
         </>
       )}
     </div>

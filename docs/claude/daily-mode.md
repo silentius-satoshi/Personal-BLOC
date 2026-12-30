@@ -59,8 +59,8 @@ via dayLog records sync in P3).
 - **Three mutators `addDayEvent`/`updateDayEvent`/`deleteDayEvent`** — mutate `dayLog`, refresh the cbCollateral clock,
   then route off kind:
   - **Route 1 (journal-only) — NOT "monthly-meaningful":** `cbCollateralReading` (clock-only, refreshes the
-    `cbCollateralBtc` cache via `deriveCbCollateral`) AND a `deposit`/`withdraw` with `target:'cb'` (CB collateral comes
-    from the reading). These **never** re-roll / touch `monthlyLog` — `monthOf()` returns null. The shared predicate
+    `cbCollateralBtc` cache via `deriveCbCollateral`) AND a `deposit`/`withdraw` with `target:'cb'` (no figure of a month;
+    since Batch 3b it counts in Coinbase's coins by itself — Seam 2). These **never** re-roll / touch `monthlyLog` — `monthOf()` returns null. The shared predicate
     `isMonthlyMeaningful(ev)` backs BOTH `monthOf` and `rerollMonth`'s filter so they can't drift; without this a
     `target:'cb'` move would flip a manual month to `source:'daily'` and trip the M2 guard (BUG1 class).
   - **Route 2 (monthly-meaningful) — draw/buy/paydown + `target:'strike'` deposit/withdraw + balanceReading:**
@@ -79,9 +79,10 @@ via dayLog records sync in P3).
   and ONLY when `collateralDelta !== 0`: `adjustCurrentCollateral(getCurrentBtcHeld() − thisMonth's existingAdj +
   collateralDelta)`. Subtracting `existingAdj` (the just-graduated amount) before adding the WHOLE-month net
   `target:'strike'` delta prevents double-counting earlier same-month deposits. `target:'cb'` contributes 0 (journal-only).
-- **Seam 2 (cbCollateral clock)** — `deriveCbCollateral(dayLog, cache)` (logUtils) = latest `cbCollateral`-bearing event
-  by date, then `orderTs` (Hotfix 1, audit A2-1: by ts alone, an older reading edited, restored or backfilled became the
-  current one) across `balanceReading` + `cbCollateralReading`; none states it: the newest that carries it (Batch 3 v1.1), then the cache (never undefined). `setCbCollateralBtc(v)`
+- **Seam 2 (cbCollateral clock)** — `deriveCbCollateral(dayLog, cache)` (logUtils) = Strike's rule since Batch 3b (`coinsHeld`,
+  `docs/claude/journal.md` § The coins at both lenders): the newest total that STATES it, by date, then `orderTs` (Hotfix 1, audit A2-1: by ts
+  alone, an older reading edited, restored or backfilled became the current one), across `balanceReading` + `cbCollateralReading`, and every
+  `target:'cb'` move strictly after it; none states it: the newest that carries it is the start (Batch 3 v1.1), else the cache (never undefined). `setCbCollateralBtc(v)`
   now **emits a `cbCollateralReading`** (clock path) + sets the field — NO `syncSettingsToNostr`. The cache is recomputed
   in `migrate` AND `onRehydrateStorage` (every reload).
 - **M2 guard** (centralized in `upsertLogEntry`): a write with `entry.source !== 'daily'` against an existing
@@ -115,11 +116,12 @@ discipline verbatim.
   first logged with (`orderTs` of the copy they start from) — and every "latest reading" and "after the anchor" rule
   orders by (date, then `orderTs` = `at ?? ts`). ts stays
   the version in the merge, the journal's pages and `monthEntryCurrent`. `at` is optional (absent = ts): no store bump.
-  An edited Strike move carries its own reading (the one its Save wrote: same date, same place, states collateral —
-  `ownReadingAfterEdit`) by the change, in whole sats, so the sheet's "Strike held after" holds while that reading is
-  the anchor (a later reading's total stands); a delete or an Undo moves no reading. Batch 3: a Coinbase move's reading follows too,
-  but only where it holds the move (what the journal said before it, moved by it): entries from before the sheet worked Coinbase's
-  coins out may still state the coins as they were, and moving those would make a figure nobody read.
+  A move carries along the total its Save wrote with it (same date, same place — `ownReadingAfterEdit`), at either lender, in whole
+  sats, so the sheet's "Strike held after" holds while that reading is the anchor (a later reading's total stands). Batch 3b: so do its
+  delete and its Undo, which moved no reading until then — a deposit logged by mistake left its coins behind. A total the reading only
+  carried always goes along, one that was typed never does, and one from before the `carried` list only where it holds the move (what the
+  journal said before it, moved by it): an old entry may still state Coinbase's coins as they were, and moving those would make a figure
+  nobody read. An Undo puts back only what its delete took (`docs/claude/journal.md` § The coins at both lenders).
 - **State (`useStore.ts`):** `deletedDayEvents: Record<string, number>` (event id → deletedAt ms, default `{}`)
   + raw `setDeletedDayEvents` (plain `set`, non-emitting, mirrors `setDeletedMonths`). **Persisted-not-synced**
   (NOT in `partializeState`'s omit → rides the rest; NOT in `SETTINGS_FIELDS`). 90-day GC happens in `mergeRecords`.
@@ -130,7 +132,8 @@ discipline verbatim.
   import, no `setState`. Batch 3: it works the two loans' balances out in the same `set` (`dailyRouting`'s `settled`), and says
   nothing for it — a pull sends nobody an answer.
 - **`deleteDayEvent` records a tombstone:** the same `set` adds `deletedDayEvents: { ...s.deletedDayEvents,
-  [id]: nextJournalStamp(before.ts) }` + `recordsDirty: true` (A3-6 — past the event's own stamp, on any clock).
+  [id]: ts }` + `recordsDirty: true`, `ts` a `nextJournalStamp` past the event's own stamp (A3-6), on any clock — and past that of the
+  total the delete takes along, which is stored in the same `set` under the very same stamp (`withoutMove`, Batch 3b).
 - **All THREE dayLog mutators publish explicitly:** `addDayEvent`/`updateDayEvent`/`deleteDayEvent` each set
   `recordsDirty: true` AND call `void publishRecordsNow()` at the end. **Why branch-free:** journal-only events
   (`cbCollateralReading`, `target:'cb'`) have `monthOf===null` → no `rerollMonth` → would otherwise never
@@ -392,7 +395,7 @@ rollup, SafetyDashboard, and Monthly view are all unaffected.
   `readingComplete()` true → the `handleSave` skip-filter never fired → "skip" silently wrote today's balances
   onto the past date and never marked the month provisional). Empty = skip → provisional; fill = write the
   entered past reading. `targetDate` added to the effect dep array so switching the selected day re-runs the
-  branch. Today-logging pre-fill unchanged.
+  branch. Today-logging pre-fill unchanged (Batch 3b: it opens with what the app shows, never the last entry's figures — `sheetPrefill`).
 - **`DailyModeView.tsx`** passes `targetDate={selectedDay}` to `<EventSheet>` and disables the FAB when
   `selectedDay > today` (future) with a "Can't log a future date" title; the FAB stays `!viewerMode`-gated, so
   backfill inherits the read-only-viewer block. `DailyModeView.module.css` adds a `.fab:disabled` rule (0.4
@@ -405,7 +408,7 @@ rollup, SafetyDashboard, and Monthly view are all unaffected.
   day's log's own row, a tap opens it in the sheet — with its Delete beside it and a swipe's undo (each Delete its own five seconds: the Snackbar is keyed on the entry). A Coinbase collateral reading
   has no editor: Delete alone. A viewer, and a device whose plan hasn't loaded, get no Delete. The date itself can't be edited, in
   no entry. In the sheet, one dated more than two days ahead says that it waits (`aheadNote`: "This date is in the future. The
-  balance counts from that day." — "The coins count…" of a move to or from Strike or cold storage). On a phone the row's figure
+  balance counts from that day." — "The coins count…" of a move at either lender or in cold storage; Coinbase's since Batch 3b). On a phone the row's figure
   drops to a line of its own, so that Delete stays in the card at 320 px. Pins: `datedAhead.test.tsx`, `e2e/balances.spec.ts` (DATED AHEAD).
 
 ---
@@ -432,8 +435,8 @@ emission + withdraw editability. Builds on P4c-2.
   collateral raises your liquidation price."); the liquidation-price field it had beside it is gone (Batch 3: the price is
   worked out). ⚠ So the coins must follow the move: "Coinbase collateral (BTC)" shows what the journal says Coinbase holds, with
   the move in it (`autoCbCollateral`), until the owner types it. Left at the last reading's figure, a withdrawal saved with nothing
-  else touched moved neither the price nor the cushion. On a past day the balances are optional, and a move logged without them
-  changes no coins: the note adds "It shows once you log your Coinbase balances." D4 withdraw is now EDITABLE:
+  else touched moved neither the price nor the cushion. On a past day the balances are optional, and since Batch 3b a move logged without
+  them counts all the same (the note had added "It shows once you log your Coinbase balances."). D4 withdraw is now EDITABLE:
   `isEditableKind` includes `'withdraw'`; the edit-prefill + `handleSave` edit path each gain a `'withdraw'`
   case mirroring `'deposit'`; `canSave`'s deposit branch broadened to
   `(kind==='deposit' || kind==='withdraw')`. The `amountLabel` reads "Collateral removed (BTC)" on withdraw.
@@ -476,7 +479,8 @@ the existing entry + `confirmed:true` and **preserves `provisional`**; a real `b
 - **`DailyModeView.tsx`** — derives `currentEntry`/`needsConfirm`/`isProvisional`/`needsReview`; renders the
   banner (`.reconcileBanner`, amber) after `<Calendar/>`, **gated `isMonth && !viewerMode && needsReview`**
   (Week scope + viewers show none). Copy: provisional → "Month N needs a balance reading"; clean → "Month N —
-  confirm your log". "Review" → opens `<ReviewSheet>`. New state `reviewOpen` + `sheetInitialType`; the
+  confirm your log". "Review" → opens `<ReviewSheet>` (made as it opens since Batch 3b: its boxes take their start once, and
+  opened on the 1st for last month they showed this month's figures). New state `reviewOpen` + `sheetInitialType`; the
   Add-reading path sets `setSheetInitialType('setBalance')` + opens the EventSheet.
 - **`ReviewSheet.tsx`** (+ `.module.css`, NEW) — `createPortal` scrim/sheet mirroring `MonthEventsModal`; pure
   presentation (props `{open, month, rollup, isProvisional, onClose, onConfirm, onAddReading}`). Shows the

@@ -399,8 +399,9 @@ describe('⭐ the sharing list, on two devices', () => {
       st().emitPlanSets([['income', 5200]]); await passes(3000); await entry('e1');
       const fed = [...events].filter(([d, e]) => d.includes(':viewer:') && e !== before.get(d));
       expect([fed, sentTo(keyOf(0)), (events.get(PLAN) as Ev).content.includes('5200'), st().planDirty, st().viewers.length], 'ONE OF THREE no one is fed; the edit is there, and still owed').toEqual([[], [], true, true, 2]);
+      expect([[...events].some(([d, e]) => d.includes(':records:') && e !== before.get(d)), st().recordsDirty], 'ONE OF THREE the entry waits (Batch 3b): one of three is too few to know the last').toEqual([false, true]);
       relay.silent = false; await syncNow({} as never); await passes(1200);
-      expect([labels_now(), st().planDirty, sentTo(keyOf(0)).filter((x) => x !== 'tombstone'), sentTo(keyOf(1)), planOnRelay().some((e) => e.value === 5200)], 'ONE OF THREE then all of it').toEqual([['Ben', 'Cy'], false, [], ['plan'], true]);
+      expect([labels_now(), st().planDirty, sentTo(keyOf(0)).filter((x) => x !== 'tombstone'), sentTo(keyOf(1)), planOnRelay().some((e) => e.value === 5200)], 'ONE OF THREE then all of it (Ben: a copy with the entry, one with the plan)').toEqual([['Ben', 'Cy'], false, [], ['plan', 'plan'], true]);
       expect(await change(make), 'ONE OF THREE and the change').toBe('sent');
     }, { synced: false });
   }, 60_000);
@@ -480,9 +481,9 @@ describe('⭐ the sharing list, on two devices', () => {
         expect(labels_now(), `LEFT OPEN ${what}: premise`).toEqual(['Ann', 'Ben']);
         await act();
         expect([labels_now(), planOnRelay().some((e) => e.field === 'removedViewers'), st().planDirty], `LEFT OPEN ${what}: her removal stands`).toEqual([['Ben', 'Cy'], true, false]);
-        expect([sentTo(keyOf(0)).filter((x) => x !== 'tombstone'), sentTo(keyOf(1))], `LEFT OPEN ${what}: Ann is sent nothing, Ben his copy`).toEqual([[], ['plan']]);
+        expect([sentTo(keyOf(0)).filter((x) => x !== 'tombstone'), sentTo(keyOf(1))], `LEFT OPEN ${what}: Ann is sent nothing, Ben his copy (a change syncs first, and the Mac's entry owes him one of its own: Batch 3b)`).toEqual([[], what === 'a change' ? ['plan', 'plan'] : ['plan']]);
         if (what.startsWith('a setting')) expect(planOnRelay().filter((e) => e.field === 'income').pop()!.value, `LEFT OPEN ${what}: it is there`).toBe(5300);
-        await passes(2400); if (what !== 'an entry') expect(st().dayLog.some((e) => e.id === 'm1'), `LEFT OPEN ${what}: and the Mac's entry is here`).toBe(true);   // (an entry's own page still goes over the Mac's, as it did: the journal's turn is the queue's 5f)
+        await passes(2400); expect(st().dayLog.some((e) => e.id === 'm1'), `LEFT OPEN ${what}: and the Mac's entry is here`).toBe(true);
       });
     }
   }, 90_000);
@@ -1004,7 +1005,7 @@ describe('⭐ the sharing list, on two devices', () => {
     await on('mac', T, () => { add('Ben'); });
     await on('mac', T + HOUR, async () => {
       const { publishViewerSnapshotNow } = await import('../syncEngine'), kinds = () => [...new Set((relay.sent as Ev[]).map((e) => dOf(e).replace(/[0-9a-f]{64}$/, '')))];
-      relay.silent = true; vi.setSystemTime(Date.now() + MIN); await entry('e1'); relay.sent = []; const pulls = relay.pulls;
+      vi.setSystemTime(Date.now() + MIN); await entry('e1'); relay.silent = true; relay.sent = []; const pulls = relay.pulls;
       for (let i = 0; i < 3; i++) { vi.setSystemTime(Date.now() + MIN); void publishViewerSnapshotNow(); await passes(1200); }
       expect([kinds(), relay.pulls > pulls, st().viewerCopiesOwed, st().planDirty, st().recordsDirty], 'THE COPIES ALONE it looks, and waits').toEqual([[], true, true, false, false]);
       relay.silent = false; vi.setSystemTime(Date.now() + MIN); void publishViewerSnapshotNow(); await passes(1200);
@@ -1014,18 +1015,20 @@ describe('⭐ the sharing list, on two devices', () => {
     });
   }, 60_000);
 
-  it('⭐ NOT THE JOURNAL AGAIN — two relays take what they are sent and answer no question, the third shows a journal from before and takes nothing: what was sent and taken minutes ago is not sent again at each sync; ten minutes on it is. Where all of them answer, one that is behind is put right at once', async () => {
-    // Mutations: sent at every sync that finds it behind, as it was → red: hundreds of times in half an hour; not even where all answer → red: an entry another device\'s older page wrote over stays away for minutes; any journal sent just now holds the next one back → red: the one with the phone's entry in it
+  it('⭐ NOT THE JOURNAL AGAIN — the two relays that took it answer no question since, the third shows a journal from before and takes nothing: what was sent and taken minutes ago is not called unsent again at each sync; ten minutes on it is, until one of the two answers. Where all of them answer, one that is behind is put right at once', async () => {
+    // Mutations: unsent at every sync that finds it behind, as it was → red: a warning all day over an entry that is there; not even where all answer → red: an entry another device\'s older page wrote over stays away for minutes; any journal sent just now holds the next one back → red: the one with the phone's entry in it; sent over what one of three shows (Batch 3b) → red; a page the relays have held before never sent again, though every month is in (Batch 3b) → red, the last
     await on('mac', T, async () => { add('Ben'); await entry('e0'); }); const old = copy(); await on('phone', T + 30 * MIN, () => entry('e9')); const phones = copy();
-    Object.assign(relay, { events: new Map(old), silent: true, second: { takes: true, events: new Map(old), mute: true, keeps: true } });
+    Object.assign(relay, { events: new Map(old), second: { takes: true, events: new Map(old), keeps: true } });
     const journals = () => (relay.sent as Ev[]).filter((e) => dOf(e) === 'personal-bloc:records:v2:manifest').length;
     await on('mac', T + HOUR, async () => {
-      relay.sent = []; await entry('e1'); expect(journals(), 'NOT THE JOURNAL AGAIN premise: sent, and taken').toBe(1); relay.sent = [];
+      relay.sent = []; await entry('e1'); expect(journals(), 'NOT THE JOURNAL AGAIN premise: sent, and taken').toBe(1); relay.sent = []; relay.silent = true; relay.second!.mute = true;
       for (let i = 0; i < 4; i++) { await syncNow({} as never); await passes(1200); }
       expect([journals(), st().recordsDirty], 'NOT THE JOURNAL AGAIN').toEqual([0, false]);
       for (const [d, e] of phones) if (d.includes('records')) relay.second!.events.set(d, e);   // the phone's entry comes in by the one that answers: what this device holds now was never sent
-      await syncNow({} as never); await passes(1200); expect([journals(), st().dayLog.map((e) => e.id).sort()], 'NOT THE JOURNAL AGAIN with something new in it: at once').toEqual([1, ['e0', 'e1', 'e9']]); relay.sent = [];
-      vi.setSystemTime(Date.now() + 11 * MIN); await syncNow({} as never); await passes(1200); expect(journals(), 'NOT THE JOURNAL AGAIN ten minutes on').toBe(1);
+      await syncNow({} as never); await passes(1200); expect([journals(), st().recordsDirty, st().dayLog.map((e) => e.id).sort()], 'NOT THE JOURNAL AGAIN with something new in it: unsent at once, and it waits for a second to answer').toEqual([0, true, ['e0', 'e1', 'e9']]);
+      relay.silent = false; await syncNow({} as never); await passes(1200); expect([journals(), st().recordsDirty], 'NOT THE JOURNAL AGAIN one more answers: it goes').toEqual([1, false]); relay.sent = []; relay.silent = true;
+      vi.setSystemTime(Date.now() + 11 * MIN); await syncNow({} as never); await passes(1200); expect([journals(), st().recordsDirty], 'NOT THE JOURNAL AGAIN ten minutes on').toEqual([0, true]);
+      relay.silent = false; await syncNow({} as never); await passes(1200); expect([journals(), st().recordsDirty], 'NOT THE JOURNAL AGAIN …until it is seen there: nothing to send').toEqual([0, false]);
     });
     Object.assign(relay, { silent: false, second: null });
     await on('mac', T + 2 * HOUR, async () => {

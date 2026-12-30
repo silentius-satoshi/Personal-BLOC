@@ -297,7 +297,7 @@ describe('5b — pulling', () => {
     expect(ctx.state.dayLog.map((e: any) => e.id).sort(), 'MID-PULL').toEqual(['mine', 'r']);
   });
 
-  it('DECRYPT — a page that won\'t decrypt fails the pull (Reconnect), applies nothing, and keeps the v2 publish off', async () => {
+  it('DECRYPT — a page that won\'t decrypt fails the pull (Reconnect), applies nothing, and holds what is logged here back, unsent, until it can be read (Batch 3b: never over what this device hasn\'t read)', async () => {
     const feb = { v: 2, key: '2026-02', entries: [], dayLog: [ev('r', '2026-02-02', NOW)] };
     seed(page('2026-02'), feb, 100, 'badpage');
     seed(MANIFEST, { v: 2, pages: { '2026-02': { n: 1, h: await m.pages.fingerprint(feb) } }, deletions: {}, dayLogDeletions: {} }, 100);
@@ -311,8 +311,11 @@ describe('5b — pulling', () => {
     expect(m.journalState.peekJournalKnown().pulled).toBe(false);
     write([ev('a', '2026-01-02', NOW)]);
     w.attempts = [];
-    await publishNow();
-    expect(w.attempts, 'v1 only until a pull reads the relays').toEqual([RECORDS]);
+    expect(await publishNow()).toBe(false);
+    expect([w.attempts, ctx.state.recordsDirty, ctx.state.nostrReconnectNeeded], 'nothing goes; it stays unsent, and says so').toEqual([[], true, true]);
+    ctx.state.nostrSigner.nip44.decrypt.mockImplementation(async (_pk: string, ct: string) => ct);
+    expect(await sync()).toBe(true);
+    expect([Object.keys(onRelay(MANIFEST).pages).sort(), ctx.state.dayLog.map((e: any) => e.id).sort(), ctx.state.recordsDirty], 'the signer back: read, then sent').toEqual([['2026-01', '2026-02'], ['a', 'r'], false]);
   });
 
   it('TOMBSTONES — a deletion rides the manifest to a device that still holds the entry', async () => {

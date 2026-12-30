@@ -2,7 +2,7 @@ import { restoreSigner, type NostrParam } from './session';
 import { fetchAndSync } from './sync';
 import { nostrLog } from './log';
 import { useStore } from '../../store/useStore';
-import { publishRecordsNowImmediate, publishPlanEventsNow, publishPrefsNow, publishViewerSnapshotNow, flushViewerRevocations, refusedForSize, heldWithoutPlan, outrun } from './syncEngine';
+import { publishRecordsNowImmediate, publishPlanEventsNow, publishPrefsNow, publishViewerSnapshotNow, flushViewerRevocations, refusedForSize, heldWithoutPlan, monthsUnread, outrun } from './syncEngine';
 import { isBackupGateSatisfied } from '../backupGate';
 import { firstPullStarts, firstPullLands } from './firstPull';
 import { pullStarts } from './pullGate';
@@ -53,7 +53,7 @@ async function doSyncNow(nostr: NostrParam): Promise<boolean> {
     // 5b — a channel refused for its size ('TOO LARGE') is not a signer problem: Reconnect can't fix it, so it doesn't
     // raise Reconnect; the app names what is too large instead (syncGuard). 5c — nor is a publish HELD because this device
     // hasn't loaded the plan (planLoad): the app says so in plain words instead. Nor one that another device's came before (outrun).
-    const label = (ok: boolean, ch: 'records' | 'plan' | 'prefs') => (ok ? 'ok' : refusedForSize(ch) ? 'TOO LARGE' : heldWithoutPlan(ch) ? 'HELD' : ch === 'plan' && outrun() ? 'OUTRUN' : 'FAILED');
+    const label = (ok: boolean, ch: 'records' | 'plan' | 'prefs') => (ok ? 'ok' : refusedForSize(ch) ? 'TOO LARGE' : heldWithoutPlan(ch) ? 'HELD' : ch === 'records' && monthsUnread() ? 'UNREAD' : ch === 'plan' && outrun() ? 'OUTRUN' : 'FAILED');
     if (useStore.getState().recordsDirty)  { recOk = await publishRecordsNowImmediate();  recLabel = label(recOk, 'records'); }
     if (useStore.getState().planDirty && useStore.getState().initialSettingsPullDone) { planOk = await publishPlanEventsNow(); planLabel = label(planOk, 'plan'); }
     if (useStore.getState().prefsDirty && useStore.getState().initialSettingsPullDone) { prefsOk = await publishPrefsNow(); prefsLabel = label(prefsOk, 'prefs'); }
@@ -66,7 +66,7 @@ async function doSyncNow(nostr: NostrParam): Promise<boolean> {
       nostrLog('info', 'sync ok');
     } else if (signerOk) {
       useStore.getState().setNostrReconnectNeeded(false);
-      const why = [recLabel, planLabel, prefsLabel].includes('HELD') ? 'held until the plan loads here' : planLabel === 'OUTRUN' ? 'another device came first: again at the next sync' : 'too large to sync';
+      const why = [recLabel, planLabel, prefsLabel].includes('HELD') ? 'held until the plan loads here' : recLabel === 'UNREAD' ? 'part of the journal is not in yet' : planLabel === 'OUTRUN' ? 'another device came first: again at the next sync' : 'too large to sync';
       nostrLog('warn', `sync incomplete (records ${recLabel}, plan ${planLabel}, prefs ${prefsLabel}) — ${why}, not a signer problem`);
     } else {
       useStore.getState().setNostrReconnectNeeded(true);

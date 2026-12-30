@@ -423,7 +423,10 @@ src/
                                     # listings), then the records:v1 bridge (whole while ≤ 40,960 B plain, else the stub;
                                     # best-effort) — every one newer than every journal event the device has seen
                                     # (known.seenAt + 1: a device whose clock runs behind still lands). recordsDirty clears
-                                    # only if the journal is unchanged (reference test). refusedForSize(channel): a
+                                    # only if the journal is unchanged (reference test). Batch 3b: after that pull it looks first
+                                    # (journalReadFirst; too few relays answered → nothing goes out, dirty kept, Reconnect), and a month
+                                    # not in yet stays here (`waits`), records:v1 with it: the rest goes, dirty kept, lastRefusal 'unread'
+                                    # (monthsUnread(), syncNow's UNREAD, no Reconnect). refusedForSize(channel): a
                                     # PayloadTooLargeError clears the channel's dirty flag and never raises Reconnect
                                     # 5c: while planLoad.planMissing — a signed-in owner device that hasn't loaded the
                                     # plan — publishPlanEventsNow and publishRecordsOnce return false with lastRefusal
@@ -482,7 +485,13 @@ src/
                                     # listings, the manifest's fingerprint, unreadable listings, the bridge, seenAt — the
                                     # newest created_at seen, the publishes' floor; sent — the journal it last sent and they took), keyed by pubkey, never persisted; the
                                     # last relay check (DevPanel); inJournalLane — every journal pull and publish runs in
-                                    # one lane; journalIdle (tests)
+                                    # one lane; journalIdle (tests). Batch 3b: unread — the months of which a listed page did not come
+                                    # in, too few relays done, or whose page an entry left for one of them; waits(known, key, h?) —
+                                    # is this page's month one of them (monthOfPage)? With `h`, a page about to go out: or have the
+                                    # relays held it before (`had`), while any month waits?
+                                    # taken — the manifests and records:v1 copies merged in here, by id; heard + answeredLook(known,
+                                    # relays) — who answered the journal's last look, for a minute; setJournalRead / journalReadFirst —
+                                    # the look before a send, given by sync.ts as it loads (as pullGate's setLook)
     syncGuard.ts                    # 5b — store-free: guardPayload (refuse past PLAIN_STEP_BYTES, record the d-tag; a
                                     # payload that fits clears it) · PayloadTooLargeError · channelOf · the blocked-channel
                                     # registry (getBlockedChannels — stable for useSyncExternalStore, subscribeBlocked,
@@ -692,7 +701,11 @@ src/
                                     # pullJournal (records:v1 + the v2 manifest → the changed pages, every page on the
                                     # session's first pull, one retry → mergeRecords into the journal as it is NOW → the known
                                     # state → behind? dirty + repair; lazy migration with no manifest); pullJournalNow +
-                                    # scheduleJournalPull (1.5 s) for the live sub. Does NOT manage the reconnect flag
+                                    # scheduleJournalPull (1.5 s) for the live sub. Batch 3b: the pages are asked for through
+                                    # askRelays (fetchPages → { pages, all }: `all`, enough relays said they were done — saidEnough);
+                                    # setJournalRead, the look before the journal goes out; a pull that brings entries owes the
+                                    # viewers a copy; one in which no relay showed a journal and not all said "none" notes nothing
+                                    # (Found.none). Does NOT manage the reconnect flag
                                     # 5c: applyRemoteEvent records the plan's outcome (planLoad.recordPlanPull) — applied
                                     # (+ setPlanLoaded(true)), or unreadable and why: decrypt (still returns false — a
                                     # signer failure; the loop breaks, Reconnect as before), parse (not JSON), shape (no
@@ -745,7 +758,7 @@ src/
                                     # it applies; a part-way throw wipes too (viewer.md § BL48).
                                     # useViewerSync (hook) mounts it on foreground (and on `online`), and asks again on the owner's
                                     # ladder (useNostrSync's retryLadder) while viewerUnanswered; gated on viewerMode
-    syncNow.ts                      # THE single unified sync sequence — all entry points call this (restore-if-needed → relays-if-empty → fetch+merge → initialSettingsPullDone → publish-if-dirty: records, plan, prefs, revocations); honest result (true only if pull AND push-if-dirty succeeded); concurrent calls deduped to one in-flight run. Phase 4e RETIRED genesis (pickPlanFields + the synthesize block) and the settings push. 5b: a channel refused for its size (`refusedForSize`) doesn't raise Reconnect. 5c: nor does a publish HELD because this device hasn't loaded the plan (`heldWithoutPlan`) — the log says "held until the plan loads here, not a signer problem". 5e (F1): it marks the session's first pull for the loading screen — `firstPullStarts` first in the `try`, `firstPullLands` right after `fetchAndSync` returns (before any publish) and in the `finally` — and nothing else changed.
+    syncNow.ts                      # THE single unified sync sequence — all entry points call this (restore-if-needed → relays-if-empty → fetch+merge → initialSettingsPullDone → publish-if-dirty: records, plan, prefs, revocations); honest result (true only if pull AND push-if-dirty succeeded); concurrent calls deduped to one in-flight run. Phase 4e RETIRED genesis (pickPlanFields + the synthesize block) and the settings push. 5b: a channel refused for its size (`refusedForSize`) doesn't raise Reconnect. 5c: nor does a publish HELD because this device hasn't loaded the plan (`heldWithoutPlan`) — the log says "held until the plan loads here, not a signer problem". Batch 3b: nor does UNREAD, a month of the journal not in yet (`monthsUnread`: "part of the journal is not in yet"). 5e (F1): it marks the session's first pull for the loading screen — `firstPullStarts` first in the `try`, `firstPullLands` right after `fetchAndSync` returns (before any publish) and in the `finally` — and nothing else changed.
     relays.ts                       # fetchUserRelays; NIP-65 kind:10002 discovery. DEFAULT_RELAYS = the SINGLE
                                     # source for the default relay list (store nostrRelays default + Network "Restore
                                     # defaults" + publish.ts FALLBACK_RELAYS + BOOTSTRAP_RELAYS all reference it — no
@@ -1101,8 +1114,8 @@ vercel.json                         # Catch-all rewrite → index.html (required
   someone added there (their screen waits, and the owner adds them again); a switch that was only `'kept'` is lost, and a new token that was leaves its person off the list, with neither key, where another device changes the list before it goes; and one made in the same seconds as another device's, which was sent, can take that back as it goes. With four relays or more, the same where the two that took a change are both silent. Every relay has lost what it held, or is
   replaced at once, and a device that had not heard opens first. (Two changes to the list at once both stand, as does one beside an edit or an entry: the package's `pairs.mjs`, every pair of them on lines of four speeds each. It rests on the key being on the device, as the page demands.)
   A device whose clock is more than ten seconds fast: the copy with balances it sent last outranks their being switched off elsewhere for as long as that clock is ahead. One whose clock is more than ten minutes fast: a removed viewer's last copy, the same.
-  The page left while a change is under way: a removal and a switch are made all the same; where they could not be, nothing says so but the list, which still shows it as it was. The journal's own pages and the prefs, which still go out with no look
-  (the queue's 5f). And a removal made before this build, or on a device without it, is not among the removed.
+  The page left while a change is under way: a removal and a switch are made all the same; where they could not be, nothing says so but the list, which still shows it as it was. The prefs, which still go out with no look
+  (the queue's 5f; the journal looks since Batch 3b, below). And a removal made before this build, or on a device without it, is not among the removed.
   Measured on two and three devices left open at once, through the app's own sync and nostr-tools' pool, lines and relays in trouble (the spec's §8), things done seconds apart or at once:
   no copy to anyone removed once the app had said that the change was sent.
   Pinned by `sharingList.test.ts` (two devices through the sync itself), `pullGate.test.ts`, `planLoadPull.test.ts` (SEEN), `askRelays.test.ts` (nostr-tools'
@@ -1128,6 +1141,20 @@ vercel.json                         # Catch-all rewrite → index.html (required
   90-day tombstone GC. Applied verbatim (`btcHeld` is recorded per entry, never re-chained). If the next publish would
   write anything, `recordsDirty` + the repair — but not the very journal this device sent, and the relays took, in the last ten minutes (`JournalKnown.sent`), where one of them did not answer: the one that
   does may keep an old one for good, and take nothing. Where all answer it is put right at once. With no journal on the relays, nothing merges. NO receive gates.
+- **The journal looks before it goes out, and never writes over what it hasn't read** (Batch 3b; the full rule: `docs/claude/rules-in-full.md`, THE READ, THEN THE WRITE). A journal
+  event is replaceable: sent by a device that had not heard the last entry, it stood in for the newer one, and since Batch 3 the balance went with it. Two roads led there, both played on
+  `main`: a device left open whose live line had dropped, and an app opened on a network that answered nothing, whose silence was read as "the relays hold no journal".
+  - **The look** (`journalReadFirst`, in the journal lane): the list alone — `records:v1` and the manifest —, and the pages only where one of the two is new here. At least two relays must say they are done, or all but
+    one where there are fewer (`saidEnough`); else the question is put once more, with 12 s, and then the entry stays unsent and Reconnect says so. What it costs: one question to each relay an entry, and with nothing new no decrypt — a
+    remote signer is asked for nothing more than before. A relay that hung is not waited for again for a minute (`answeredLook`), but in the longer question.
+  - **A month not in yet** (`known.unread`, `waits`). The pages are asked for through `askRelays`, so a page that did not come in can be told from one that is gone. Where too few relays were done its whole month waits: its pages keep
+    their place in the manifest as they stood, none of this device's own goes out, nor does `records:v1`; the other months go. What came in is merged. The rest are asked for at once only after a pull that changed this device's journal, else at the next pull; the entry
+    stays unsent meanwhile (UNREAD, no Reconnect). No screen says so: the log names the months, and DevPanel shows `recordsDirty`. An entry given a day in that month takes the page it was on along: that page waits too, or the entry would be on
+    none. And where another device moved it, this one, which still has it on the old page, sends no page that the relays have held before (`known.had`): two devices sent one to and fro, some forty events a minute, until the month was in.
+  - **A pull that brings entries owes the viewers a copy** (`viewerCopiesOwed`): the pull still sends no entry and no word of the plan.
+  - ⚠ What it leaves: four relays or more (two answers can miss the two that took the last entry; asking for all but one would stop the journal whenever two are down); the one send before a session's first pull is done (`records:v1` alone, which every
+    reader merges); two devices within the same few seconds, until the other, still open, hears it and sends again.
+  Pinned by `journalReadFirst.test.ts`, and played over real sockets outside the repo: random histories on failing relays, 10 of 72 lost an entry called sent on `main`, none here.
 - **The sync's clocks** (A3-6): every stamp the journal writes over an entry — an edit (past the event's own stamp and
   its Strike move's own reading's), a delete, an Undo, a month's write, its delete — is `nextJournalStamp`: at least one
   past every stamp it supersedes (the plan's `nextPlanEventTs` guard), so a slow clock's delete, correction or sign-off

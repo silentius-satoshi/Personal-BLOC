@@ -15,6 +15,18 @@ type DayLogSlice = Pick<StoreState,
   | 'setDayLog' | 'settleToday' | 'setCbLtvAction' | 'emitBalanceReading'
 >;
 
+/** The hunt's E2 — a move deleted takes itself out of the total saved with it, as one corrected to nothing; its Undo (`lifted`: the deletion it lifts) puts it
+ *  back in. `own`: that reading as it should be stored (null: none moves). `ts`: ONE stamp, the deletion's and that reading's — by it the Undo knows what the
+ *  delete took — past every copy they stand over (A3-6: a slow clock's delete, or Undo, still holds at the merge), and past a reading that stays as it is: on a
+ *  slow clock the two could carry one stamp by chance, and the Undo would move a total typed there. */
+function withoutMove(dayLog: DayEvent[], move: DayEvent, lifted?: number): { own: DayEvent | null; ts: number } {
+  const none = { ...move, amount: 0 } as DayEvent, back = lifted !== undefined;
+  const own = back && dayLog.some((e) => e.id === move.id) ? null   // (back already: a second tap)
+    : ownReadingAfterEdit(dayLog, back ? none : move, back ? move : none, 0, lifted);
+  const ts = nextJournalStamp(move.ts, lifted, ...dayLog.filter((e) => e.date === move.date && orderTs(e) === orderTs(move)).map((e) => e.ts));
+  return { own: own && { ...own, ts }, ts };
+}
+
 export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => ({
   dayLog:      [],
   cbLtvAction: 'paydown',
@@ -72,9 +84,8 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
     if (refuseWithoutPlan(get(), 'day event write')) return;   // 5c
     const before = get().dayLog.find((e) => e.id === id);
     if (!before) return;
-    const was = get().dayLog;
-    // A3-6 — the tombstone past the event's own stamp, so a slow clock's delete still holds at the merge.
-    set((s) => ({ dayLog: s.dayLog.filter((e) => e.id !== id), deletedDayEvents: { ...s.deletedDayEvents, [id]: nextJournalStamp(before.ts) }, recordsDirty: true }));
+    const was = get().dayLog, { own, ts } = withoutMove(was, before);
+    set((s) => ({ dayLog: s.dayLog.filter((e) => e.id !== id).map((e) => (own !== null && e.id === own.id ? own : e)), deletedDayEvents: { ...s.deletedDayEvents, [id]: ts }, recordsDirty: true }));
     refreshCbCollateralCache(set, get);
     refreshStrikeCollateralCache(set, get);   // Collateral-Truth v20 — reading-anchored Strike collateral cache
     refreshBalances(set, get, was);
@@ -90,14 +101,13 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
   // as before the delete (a Strike move restored after its own reading isn't counted twice); a month it reopened stays open (LD4).
   undoDayEventDeletion: (event) => {
     if (refuseWithoutPlan(get(), 'day event write')) return;   // 5c
-    // A3-6 — past the tombstone it lifts and the copy it restores (nextJournalStamp), on any device's clock.
-    const restored = { ...event, ts: nextJournalStamp(event.ts, get().deletedDayEvents[event.id]), at: orderTs(event) } as DayEvent;
-    const was = get().dayLog;
+    const was = get().dayLog, { own, ts } = withoutMove(was, event, get().deletedDayEvents[event.id] ?? 0);
+    const restored = { ...event, ts, at: orderTs(event) } as DayEvent;
     set((s) => {
       const rest = { ...s.deletedDayEvents };
       delete rest[event.id];
       return {
-        dayLog: [...s.dayLog.filter((e) => e.id !== event.id), restored],   // filter guards a double-undo
+        dayLog: [...s.dayLog.filter((e) => e.id !== event.id).map((e) => (own !== null && e.id === own.id ? own : e)), restored],   // filter guards a double-undo
         deletedDayEvents: rest,
         recordsDirty: true,
       };

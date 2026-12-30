@@ -116,6 +116,7 @@ export const orderTs = (e: { ts: number; at?: number }): number => e.at ?? e.ts;
 /** Batch 3 — the last day a reading, a typed balance or a move of coins may carry and still count today: two days on (a device in another time zone may be a
  *  day ahead). One dated later — a mistyped date, a clock that ran ahead — sets nothing until its day: a move, its other half and the reading saved with it alike. */
 export const readingHorizon = (now: number): string => toLocalISO(new Date(now + 2 * 24 * 60 * 60 * 1000));
+const EVER = Date.parse('9990-01-01');   // a `now` past every entry's day
 
 /** Batch 3 — the figures a reading may state, or only carry (`reading.carried`). */
 export const READING_FIGURES: readonly ReadingFigure[] = ['strikeBal', 'strikeCollateral', 'cbBal', 'cbCollateral'];
@@ -199,7 +200,8 @@ export function rollupMonth(
     if (latest.reading.cbLtv !== undefined) entry.cbLtv = latest.reading.cbLtv;
     // Strike collateral is RECORDED from the reading, like strikeBal. ⚠ `!== undefined`, not truthiness — 0 is a real
     // position. A reading that doesn't state it leaves btcHeld ABSENT, so the rerollMonth bridge keeps the stored value.
-    if (latest.reading.strikeCollateral !== undefined) entry.btcHeld = latest.reading.strikeCollateral;
+    const held = strikeCoinsAt(dayLog, latest);
+    if (held !== undefined) entry.btcHeld = held;
     // cbCollateral intentionally NOT placed in entry (derived store value in P2)
   } else if (hasFlow && priorStocks) {
     // Carry-forward fallback: a month with flows but no reading borrows the prior month's stocks, flagged provisional.
@@ -250,9 +252,9 @@ export function priorStocksForMonth(
     .filter((e): e is Extract<DayEvent, { kind: 'balanceReading' }> =>
       e.kind === 'balanceReading' && bucketEventToMonth(e.date, advisorStartDate) === month - 1)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : orderTs(a) - orderTs(b)));   // stable: a tie keeps list order
-  const pr = priorReadings.length ? priorReadings[priorReadings.length - 1].reading : undefined;
+  const last = priorReadings[priorReadings.length - 1], pr = last?.reading;
   return pr
-    ? { strikeBal: pr.strikeBal, strikeLtv: pr.strikeLtv, cbBal: pr.cbBal, cbLtv: pr.cbLtv, cbCollateral: pr.cbCollateral, strikeCollateral: pr.strikeCollateral }
+    ? { strikeBal: pr.strikeBal, strikeLtv: pr.strikeLtv, cbBal: pr.cbBal, cbLtv: pr.cbLtv, cbCollateral: pr.cbCollateral, strikeCollateral: strikeCoinsAt(dayLog, last) }
     : undefined;
 }
 
@@ -287,70 +289,45 @@ export const legacyBucketEventToMonth = (date: string, advisorStartDate: string)
   );
 
 /**
- * Single derived clock for cbCollateralBtc (Daily Mode P2a, Seam 2). Returns the cbCollateral of the LATEST event by
- * (date, then orderTs) that carries one — a tie (same date and place) to the later in the list, as the ts rule did.
- * Hotfix 1 (audit A2-1): it ordered by ts alone, and every edit and Undo moves ts, so fixing a typo in an older reading,
- * restoring one or backfilling one made its collateral the current one — the CB LTV, the crash day, the plan's run.
- * Across BOTH balanceReading (reading.cbCollateral, when present) AND cbCollateralReading
- * (cbCollateral). None states it: the newest that only carries it stands in (Batch 3 v1.1) — a device set up later holds no cache
- * but a new plan's sample, and the coins a journal carries are the owner's. None carries it either: the persisted cache
- * `currentCbCollateralBtc` — NEVER undefined (its consumers need a number).
- */
-export function deriveCbCollateral(dayLog: DayEvent[], currentCbCollateralBtc?: number, now: number = Date.now()): number {
-  return newestCbCollateral(dayLog, now, statedFigure) ?? newestCbCollateral(dayLog, now, (e, f) => e.reading?.[f]) ?? currentCbCollateralBtc ?? 0;
-}
-/** …and null where the journal says none: the cache may then be the sample a new plan starts with. */
-export const statedCbCollateral = (dayLog: DayEvent[], now: number = Date.now()): number | null => newestCbCollateral(dayLog, now, statedFigure);
-function newestCbCollateral(dayLog: DayEvent[], now: number, figure: typeof statedFigure): number | null {
-  const horizon = readingHorizon(now);
-  let best: { date: string; at: number; v: number } | null = null;
-  for (const e of dayLog) {
-    if (e.date > horizon) continue;
-    const v = e.kind === 'cbCollateralReading' ? e.cbCollateral
-            : e.kind === 'balanceReading'      ? figure(e, 'cbCollateral')
-            : undefined;
-    if (v !== undefined && (best === null || e.date > best.date || (e.date === best.date && orderTs(e) >= best.at))) {
-      best = { date: e.date, at: orderTs(e), v };
-    }
-  }
-  return best ? best.v : null;
-}
-
-/**
- * Collateral-Truth v20 — the READING-ANCHORED Strike-collateral derive (mirrors deriveCbCollateral, but
- * single-source: only balanceReading.reading.strikeCollateral — there is no strikeCollateralReading kind).
- * THE definition of current Strike collateral (getCurrentBtcHeld):
- *   anchor = the strikeCollateral-bearing balanceReading latest by (DATE, then ts) — the rule the two loans'
- *            balances go by too (balances.ts); result = anchor.strikeCollateral + Σ of target:'strike' deposit/withdraw
- *            moves STRICTLY AFTER the anchor (e.date > anchor.date, or e.date === anchor.date && e.ts >
- *            anchor.ts), signed by kind (deposit +, withdraw −; amount = magnitude — same convention as
- *            strikeCollateralDelta). No anchor → fallback ?? 0 (never undefined — its callers need a number).
- *            Batch 3 (D3): neither a reading nor a move dated past `readingHorizon` counts until its day.
+ * THE COINS AT A LENDER — one rule for both (the hunt's D4; Strike's since v20): the newest total that was STATED, and every deposit and withdrawal
+ * there after it, signed by kind. Newest: by day, then by its place in the day (orderTs — an edit or an Undo moves `ts`, never the place), then by id, the
+ * same on every device. A total only carried along (`carried`: the sheet's own sum, or what stood there) sets nothing: moves speak for themselves, so one
+ * logged late, corrected or deleted is counted as it now stands. With none stated the newest carried one stands in, moves after it included. Null: the journal says none.
  *
- * ⚠ The "ts" in that rule is orderTs (e.at ?? e.ts) — Hotfix 1, audit A2-3: an edit or an Undo moves ts, and a move
- * edited or restored after its own reading was counted on top of the total that already held it (₿1.22 for the
- * sheet's ₿1.12). Date-primary on PURPOSE: a backfilled (past-dated) strike move dated BEFORE the anchor is already
- * reflected in that reading's stated total and must NOT be re-summed. And the tiebreak is STRICT (> not ≥) so an atomic
- * flow+reading sharing a ts (LD6 — the sheet emits the deposit and its reading with the same ts) is NOT double-counted:
- * the reading already states the post-move total. Buys are invisible by construction.
+ * ⚠ Strictly after: a move saved with its reading shares its place (LD6), and a stated total holds it already. One dated before the stated total is in it
+ * too, on purpose. Nothing dated past `readingHorizon` counts until its day (D3). Buys are no moves. Never below none.
  */
-export function deriveStrikeCollateral(dayLog: DayEvent[], fallback?: number, now: number = Date.now()): number {
-  const horizon = readingHorizon(now);
-  let anchor: Extract<DayEvent, { kind: 'balanceReading' }> | null = null;
-  for (const e of dayLog) {
-    if (e.kind !== 'balanceReading' || e.date > horizon || statedFigure(e, 'strikeCollateral') === undefined) continue;
-    if (anchor === null || e.date > anchor.date || (e.date === anchor.date && orderTs(e) > orderTs(anchor))) anchor = e;
-  }
-  if (anchor === null) return fallback ?? 0;
-
-  let total = anchor.reading.strikeCollateral as number;
-  for (const e of dayLog) {
-    if ((e.kind === 'deposit' || e.kind === 'withdraw') && e.target === 'strike' && e.date <= horizon
-        && (e.date > anchor.date || (e.date === anchor.date && orderTs(e) > orderTs(anchor)))) {
-      total += e.kind === 'withdraw' ? -e.amount : e.amount;   // amount = magnitude; sign by kind
+export function coinsHeld(dayLog: DayEvent[], venue: 'strike' | 'cb', now: number = Date.now(), statedOnly = false): number | null {
+  const horizon = readingHorizon(now), figure = venue === 'cb' ? 'cbCollateral' as const : 'strikeCollateral' as const;
+  const newest = (total: (e: Extract<DayEvent, { kind: 'balanceReading' }>) => number | undefined) => {
+    let best: { date: string; at: number; id: string; v: number } | null = null;
+    for (const e of dayLog) {
+      if (e.date > horizon) continue;
+      const v = e.kind === 'balanceReading' ? total(e) : e.kind === 'cbCollateralReading' && venue === 'cb' ? e.cbCollateral : undefined, at = orderTs(e);
+      if (v !== undefined && (best === null || e.date > best.date || (e.date === best.date && (at > best.at || (at === best.at && e.id > best.id))))) best = { date: e.date, at, id: e.id, v };
     }
+    return best;
+  };
+  const anchor = newest((e) => statedFigure(e, figure)) ?? (statedOnly ? null : newest((e) => e.reading?.[figure]));
+  if (anchor === null) return null;
+  let total = anchor.v;
+  for (const e of dayLog) {
+    if ((e.kind === 'deposit' || e.kind === 'withdraw') && e.target === venue && e.date <= horizon
+        && (e.date > anchor.date || (e.date === anchor.date && orderTs(e) > anchor.at))) total += e.kind === 'withdraw' ? -e.amount : e.amount;
   }
-  return total;
+  return Math.max(0, total);
+}
+/** Coinbase's coins; where the journal says none, the persisted cache — NEVER undefined (its consumers need a number). */
+export const deriveCbCollateral = (dayLog: DayEvent[], fallback?: number, now?: number): number => coinsHeld(dayLog, 'cb', now) ?? fallback ?? 0;
+/** …and null where nobody ever stated them: the cache may then be the sample a new plan starts with. */
+export const statedCbCollateral = (dayLog: DayEvent[], now?: number): number | null => coinsHeld(dayLog, 'cb', now, true);
+/** Strike's coins (getCurrentBtcHeld). */
+export const deriveStrikeCollateral = (dayLog: DayEvent[], fallback?: number, now?: number): number => coinsHeld(dayLog, 'strike', now) ?? fallback ?? 0;
+/** What a reading says Strike held then: as stated, or, where it only carried it, as the journal gives it at that place — a move before it may have come, gone or changed since. */
+export function strikeCoinsAt(dayLog: DayEvent[], r: Extract<DayEvent, { kind: 'balanceReading' }>): number | undefined {
+  const own = r.reading.strikeCollateral;
+  if (own === undefined || !r.reading.carried?.includes('strikeCollateral')) return own;
+  return coinsHeld(dayLog.filter((e) => e.date < r.date || (e.date === r.date && orderTs(e) <= orderTs(r))), 'strike', EVER) ?? own;
 }
 
 /**
@@ -362,31 +339,36 @@ export function deriveStrikeCollateral(dayLog: DayEvent[], fallback?: number, no
  * collateral. Returns it as it should be stored after the edit — the total moved by the change, in whole sats; ts the
  * edit's (the version clock); `at` its place — or null: no such reading (a move logged alone, a past-dated add's reading,
  * which states no collateral, a deleted reading, two candidates), a cold move, a change of date, kind or
- * target, or no change in size. A delete or an Undo moves no reading: the reading still states what it stated.
- * Batch 3 — a Coinbase move's too, since the sheet works its coins out (autoCbCollateral), but only where the reading holds
- * the move: what the journal said before it, moved by it. One typed off Coinbase's own page, or logged before the sheet
- * did, says what was read.
+ * target, or no change in size.
+ * The hunt (F3, E2) — which totals move: one the reading only carried (the sheet's own sum), always; one it states and says so (it has a
+ * `carried` list, and this is not on it) was typed, never. One from before that list: where it holds the move — what the journal gave before it, moved by it. A move
+ * deleted, or brought back, is a move corrected to nothing, or from nothing: its total goes with it too (E2). `lifted` — an Undo: the deletion it lifts. It puts
+ * back only what that delete took, and the two carry one stamp: a total typed without the move looks just like one it was taken out of. (A carried one that was
+ * written again since is put right all the same, unless it holds the move already: brought back beside it, or deleted by an app that took nothing out.)
  */
 export function ownReadingAfterEdit(
   dayLog: DayEvent[],
   before: DayEvent,
   after: DayEvent,
   ts: number,
+  lifted?: number,
 ): Extract<DayEvent, { kind: 'balanceReading' }> | null {
   if ((before.kind !== 'deposit' && before.kind !== 'withdraw') || before.target === 'cold') return null;
   if ((after.kind !== 'deposit' && after.kind !== 'withdraw') || after.kind !== before.kind
       || after.target !== before.target || after.date !== before.date) return null;
   const sign = before.kind === 'withdraw' ? -1 : 1, delta = sign * (after.amount - before.amount);
   if (delta === 0) return null;
-  const place = orderTs(before), figure = before.target === 'cb' ? 'cbCollateral' : 'strikeCollateral';
+  const place = orderTs(before), venue = before.target, figure = venue === 'cb' ? 'cbCollateral' : 'strikeCollateral';
   const own = dayLog.filter((e): e is Extract<DayEvent, { kind: 'balanceReading' }> =>
     e.kind === 'balanceReading' && e.date === before.date && orderTs(e) === place && e.reading[figure] !== undefined);
   if (own.length !== 1) return null;
-  const r = own[0], stated = r.reading[figure] as number, sats = (btc: number) => Math.round(btc * 1e8);
-  if (figure === 'cbCollateral') {
-    const held = statedCbCollateral(dayLog.filter((e) => e.date < r.date || (e.date === r.date && orderTs(e) < place)));
-    if (held === null || sats(held + sign * before.amount) !== sats(stated)) return null;
-  }
+  const r = own[0], stated = r.reading[figure] as number, sats = (btc: number) => Math.round(btc * 1e8), { carried } = r.reading;
+  if (carried && !carried.includes(figure)) return null;   // typed
+  const holds = (amount: number): boolean => {
+    const held = coinsHeld(dayLog.filter((e) => e.date < r.date || (e.date === r.date && orderTs(e) < place)), venue, EVER);
+    return held === null ? figure === 'strikeCollateral' : sats(held + sign * amount) === sats(stated);
+  };
+  if (lifted === undefined ? !carried && !holds(before.amount) : r.ts !== lifted && (!carried || holds(after.amount))) return null;
   return { ...r, ts, at: orderTs(r), reading: { ...r.reading, [figure]: sats(stated + delta) / 1e8 } };   // whole sats
 }
 
@@ -403,18 +385,16 @@ export interface UnreconciledCbFlows {
  * Coinbase borrow/paydown events logged strictly AFTER the latest CB-bearing balanceReading — the app's FIRST signal
  * that a reading's Coinbase balance no longer matches Coinbase. PURE.
  *
- * Why it exists (a PRE-EXISTING defect, made detectable — NOT fixed here): the today-dated EventSheet pre-fills the
- * reading's cbBal from the latest reading and requires it. Saved unedited, that re-states an OLD cbBal on today's
- * date, and it is the newest reading that states the balance (balances.ts) → accruedCbBalance restarts its clock and
- * the interest since the prior reading vanishes. That needs no borrow. A logged CB flow after the anchor makes the staleness large AND knowable; interest-only staleness
- * stays undetected.
+ * Why it exists: a Coinbase borrow or paydown is journal-only and moves no balance, so one logged after the last reading
+ * that states the balance proves that balance old — and the today-dated EventSheet opens with it. Left alone there it is
+ * only carried (Batch 3b), so the signal stays until a balance is typed. Interest alone is counted by the app
+ * (accruedCbBalance), and is no signal here.
  *
  * Anchor = the balanceReading with cbBal !== undefined, latest by (DATE, then orderTs) — deriveStrikeCollateral's rule,
  * COPIED on purpose (its ordering is load-bearing; never refactor the three into a shared generic). A Strike-only
  * reading (no cbBal) is not an anchor and reconciles nothing. No anchor → every CB flow counts. Batch 3 (D3): what is dated
  * past `readingHorizon`, a flow or a reading, waits for its day.
- * ⚠ Pre-save by nature: saving ANY CB-bearing reading — even one repeating the stale balance — makes it the anchor
- * and clears the signal.
+ * ⚠ Pre-save by nature: a balance typed — even the old one again — makes that reading the anchor and clears the signal.
  */
 export function unreconciledCbFlows(dayLog: DayEvent[], now: number = Date.now()): UnreconciledCbFlows {
   const horizon = readingHorizon(now);

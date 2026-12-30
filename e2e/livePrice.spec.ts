@@ -366,13 +366,16 @@ test.describe('the live price (BL64)', () => {
     await expect(banner, 'CONSOLE CLOCK stale, on its own').toBeVisible();
   });
 
-  test('⭐ DAY — the open screen turns with the local day, though no price and no tap comes (v1.1)', async ({ page }) => {
-    // mutation: the frame's day clock dropped (v1.0) → red: Daily still calls yesterday "Today"
+  test('⭐ DAY — the open screen turns with the local day, though no price and no tap comes (v1.1): Daily goes on to the new day (Batch 3b)', async ({ page }) => {
+    // mutations: the frame's day clock dropped (v1.0) → red: Daily still calls yesterday "Today"; the day it opened on kept (before Batch 3b) → red: yesterday's log
     await page.clock.install({ time: new Date('2026-10-12T23:59:00') });
     await open(page, { mode: 'manual', spot: null });
-    await expect(page.getByText("Today's log", { exact: true }), 'DAY today').toBeVisible();
+    const day = page.locator('[class*="actHead"]'), log = page.getByText("Today's log", { exact: true });
+    await expect(day, 'DAY today').toHaveText('TodayOct 12');
+    await expect(log, 'DAY today\'s log').toBeVisible();
     await page.clock.fastForward('02:00');                            // 00:01 the next day
-    await expect(page.getByText("Today's log", { exact: true }), 'DAY yesterday is no longer today').toHaveCount(0);
+    await expect(day, 'DAY the new day').toHaveText('TodayOct 13');
+    await expect(log, 'DAY and its log').toBeVisible();
   });
 
   test('⭐ POWER LAW — the face\'s price and the chart\'s live dot follow the feed', async ({ page }) => {

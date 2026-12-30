@@ -168,7 +168,7 @@ export function neverDropped(log: readonly PlanEvent[], now: number): { keep: Re
 export function saidNow(dayLog: readonly DayEvent[], log: readonly PlanEvent[], states: readonly ReadingFigure[], now: number, how: { day?: string; typed?: boolean } = {}): { date: string; ts: number } {
   const answers: { day: string | null; at: number }[] = [], on = (f: ReadingFigure): boolean => states.includes(f), horizon = readingHorizon(now);
   const moves = (e: DayEvent): boolean => (e.kind === 'cbCollateralReading' ? on('cbCollateral')
-    : e.kind === 'deposit' || e.kind === 'withdraw' ? e.target === 'strike' && on('strikeCollateral')
+    : e.kind === 'deposit' || e.kind === 'withdraw' ? (e.target === 'strike' && on('strikeCollateral')) || (e.target === 'cb' && on('cbCollateral'))
     : (e.kind === 'draw' || e.kind === 'paydown') && flowVenue(e) === 'cb' && on('cbBal'));
   for (const e of dayLog) if (e.kind === 'balanceReading' ? states.some((f) => statedFigure(e, f) !== undefined) : !how.typed && moves(e)) answers.push({ day: e.date, at: orderTs(e) });
   if (!how.typed) for (const f of BALANCE_FIGURES) if (on(READS[f])) for (const w of wordsOf(log, f)) if (w.by !== 'none' && w.by !== 'reading') answers.push({ day: w.day, at: w.ts });

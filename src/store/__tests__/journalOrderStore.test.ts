@@ -142,15 +142,14 @@ describe('Hotfix 1 · A2-3 — an edited or restored Strike move is counted once
     expect((byId('r1') as Reading).reading.strikeCollateral).toBe(1.12);   // its own reading moved with it, in whole sats
   });
 
-  it('A2-3 P7 · deleting the deposit keeps ₿1.1 (its reading still states it) and Undo restores exactly ₿1.1', () => {
+  it('A2-3 P7 · deleting the deposit takes its coins out of the total saved with it, ₿1.0, and Undo puts them back: exactly ₿1.1 (Batch 3b; before it the delete left ₿1.1)', () => {
     const [d, r] = pair('1', 2000, 'deposit', 0.1, 1.1);
     logAll(reading('r0', TODAY, 1000, { strikeBal: 1_000, strikeLtv: 0.01, strikeCollateral: 1 }), d, r);
     S().deleteDayEvent('d1');
-    expect(held()).toBeCloseTo(1.1, 12);
-    expect((byId('r1') as Reading).reading.strikeCollateral).toBe(1.1);   // a delete moves no reading
+    expect([held(), (byId('r1') as Reading).reading.strikeCollateral]).toEqual([1, 1]);
     S().undoDayEventDeletion(d);
     expect(byId('d1')).toBeDefined();
-    expect(held()).toBe(1.1);
+    expect([held(), (byId('r1') as Reading).reading.strikeCollateral]).toEqual([1.1, 1.1]);
   });
 
   it('a second correction counts once too (the sheet rebuilds the move from its stored copy, whose ts the first edit moved)', () => {

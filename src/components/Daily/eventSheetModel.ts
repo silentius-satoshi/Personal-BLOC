@@ -3,8 +3,9 @@
 // (readingComplete). Kept pure so the LD6 atomic flow+reading write + the LTV fraction conversion are unit-tested.
 import type { DayEvent, ReadingFigure } from '../../simulation/types';
 import type { PlanEvent } from '../../lib/planEvents/types';
-import { bucketEventToMonth, flowVenue, orderTs, priorStocksForMonth, readingHorizon, READING_FIGURES, statedCbCollateral, statedFigure, type UnreconciledCbFlows } from '../../simulation/logUtils';
+import { bucketEventToMonth, coinsHeld, flowVenue, orderTs, priorStocksForMonth, readingHorizon, READING_FIGURES, statedFigure, type UnreconciledCbFlows } from '../../simulation/logUtils';
 import { saidNow } from '../../simulation/balances';
+import { computeStrikeLtv } from '../../simulation/strikeCredit';
 import { cbBorrowFee } from '../../simulation/runCoinbaseLoan';
 import { fmtUSDCents } from '../../utils/format';
 
@@ -136,6 +137,8 @@ export interface SheetState {
   cbBal: number | null;
   cbLtv: number | null;               // PERCENT
   cbCollateral: number | null;        // BTC
+  untouched?: readonly ReadingFigure[]; // the hunt's E1 — the balances and coins nobody typed in this sheet: what the app showed, or its own sum. Absent: all were read
+  neverStated?: readonly ReadingFigure[]; // …and the coins no entry ever stated (`neverStated`, below): a new plan's sample may stand there
   buyUsd: number | null;              // 5d (BL13) — buy-only: "Dollars spent (incl. fee)" as typed; null → the app's guess (buyUsdGuess)
 }
 
@@ -179,7 +182,8 @@ export function rebuildEditedBuy(ev: Extract<DayEvent, { kind: 'buy' }>, amount:
  * dated after it counted twice. The rest as before: id/date/ts kept (updateDayEvent bumps ts), the balances as typed
  * (LTV percent ÷100 → fraction), today's price, the Coinbase fields only on a reading that has them (the reading's own,
  * not the loan switch). Batch 3 (D2): what the reading only carried stays on its list, less what was changed here — a figure
- * corrected is read from then on. A liquidation price typed into an entry before Batch 3 goes with the edit: it is worked out.
+ * corrected is read from then on. The list stays though nothing is left on it: a reading without one is from before it, and its
+ * total may be the sheet's own sum (ownReadingAfterEdit). A liquidation price typed into an entry before Batch 3 goes with the edit: it is worked out.
  */
 export function rebuildEditedReading(
   ev: Extract<DayEvent, { kind: 'balanceReading' }>,
@@ -199,8 +203,7 @@ export function rebuildEditedReading(
     reading.cbLtv = (s.cbLtv ?? 0) / 100;
     reading.cbCollateral = s.cbCollateral ?? 0;
   }
-  const carried = (ev.reading.carried ?? []).filter((f) => reading[f] === ev.reading[f]);
-  if (carried.length > 0) reading.carried = carried;
+  if (ev.reading.carried) reading.carried = ev.reading.carried.filter((f) => reading[f] === ev.reading[f]);
   return { id, date, ts, kind: 'balanceReading', reading };
 }
 
@@ -210,14 +213,15 @@ export function rebuildEditedReading(
  * `day` — a day picked on the calendar: it is kept, and the time alone is found.
  */
 export function saidTogether(events: DayEvent[], dayLog: readonly DayEvent[], log: readonly PlanEvent[], now: number, day?: string): DayEvent[] {
-  const states = events.flatMap((e) => (e.kind === 'balanceReading' ? READING_FIGURES.filter((f) => statedFigure(e, f) !== undefined) : []));
+  const states = events.flatMap((e) => (e.kind === 'balanceReading' ? READING_FIGURES.filter((f) => statedFigure(e, f) !== undefined)
+    : (e.kind === 'deposit' || e.kind === 'withdraw') && e.target !== 'cold' ? [e.target === 'cb' ? 'cbCollateral' as const : 'strikeCollateral' as const] : []));   // (a move comes after the total it adds to)
   const at = saidNow(dayLog, log, states, now, { day });
   return events.map((e) => ({ ...e, ...at }));
 }
 
 /** Batch 3 (rule 3) — an entry of this date sets nothing yet: it is dated more than two days ahead. */
 export const waitsForItsDay = (date: string, now: number): boolean => date > readingHorizon(now);
-/** …and what the sheet says of one (AHEAD-ENTRY): of a balance, and — since moves wait too (D3) — of coins moved to or from Strike or cold storage. */
+/** …and what the sheet says of one (AHEAD-ENTRY): of a balance, and — since moves wait too (D3) — of coins moved at either lender or in cold storage. */
 export const aheadNote = (what: 'balance' | 'coins'): string => `This date is in the future. The ${what === 'balance' ? 'balance counts' : 'coins count'} from that day.`;
 
 /**
@@ -229,29 +233,36 @@ export function moveDone(ev: DayEvent | undefined, now: number): number {
   return ev.kind === 'withdraw' ? -ev.amount : ev.amount;
 }
 
+/** What the app shows of the two loans now, as the sheet opens. A balance nobody ever gave a date is no figure yet: null. */
+export interface Shown { strikeBal: number | null; strikeCollateral: number; cbBal: number | null; cbCollateral: number; price: number }
+
 /**
- * Hotfix 1 — the reading the today sheet prefills its balances from: the latest by date, then by when it was logged
- * (orderTs). By ts alone, a reading backfilled to an earlier date, or an older one just edited or restored, prefilled
- * the sheet — and a Save left unedited re-stated its old balances, and its Coinbase collateral, under today's date.
- * A tie (same date and place) keeps the first in the list, as the ts rule's strict `>` did. The rule is logUtils', copied
- * (its ordering rules are copied on purpose, never shared). Batch 3 (rule 3): nor from one that waits for its day — a Save
- * would state its figures as today's. (D2): and what the latest only carried comes from the latest that states it, with that
- * one's LTV — a Save would state the older figure as read today, over one read since.
+ * What the today sheet's balances open with (the hunt's E1): what the app shows now — so nothing older can come back by a Save, wherever the newer figure was
+ * typed (Settings, the Safety card, another device). Null: the journal has no reading yet, and the boxes open empty, to be filled. The LTVs are the last reading's
+ * while its figures stand, else worked out. The last reading: by day, then by its place (Hotfix 1: never a backfilled or a just-edited older one), none that waits for its day.
  */
-export function latestReadingForPrefill(dayLog: DayEvent[], now: number = Date.now()): Extract<DayEvent, { kind: 'balanceReading' }> | null {
-  const latest = (states?: ReadingFigure): Extract<DayEvent, { kind: 'balanceReading' }> | null => {
-    let best: Extract<DayEvent, { kind: 'balanceReading' }> | null = null;
-    for (const e of dayLog) {
-      if (e.kind !== 'balanceReading' || waitsForItsDay(e.date, now) || (states && statedFigure(e, states) === undefined)) continue;
-      if (best === null || e.date > best.date || (e.date === best.date && orderTs(e) > orderTs(best))) best = e;
-    }
-    return best;
+export function sheetPrefill(dayLog: DayEvent[], shown: Shown, now: number = Date.now()): { strikeBal: number; strikeLtv: number; cbBal?: number; cbLtv?: number; cbCollateral?: number } | null {
+  let last: Extract<DayEvent, { kind: 'balanceReading' }> | null = null;
+  for (const e of dayLog) {
+    if (e.kind !== 'balanceReading' || waitsForItsDay(e.date, now)) continue;
+    if (last === null || e.date > last.date || (e.date === last.date && orderTs(e) > orderTs(last))) last = e;
+  }
+  if (last === null) return null;
+  const was = last.reading, strikeBal = shown.strikeBal ?? was.strikeBal, cbBal = shown.cbBal ?? was.cbBal;
+  const pct = (bal: number, btc: number, then: number): number => { const ltv = computeStrikeLtv(bal, btc, shown.price); return Number.isFinite(ltv) ? Math.round(ltv * 1e4) / 1e4 : then; };
+  return {
+    strikeBal,
+    strikeLtv: strikeBal === was.strikeBal && (was.strikeCollateral ?? shown.strikeCollateral) === shown.strikeCollateral ? was.strikeLtv : pct(strikeBal, shown.strikeCollateral, was.strikeLtv),
+    ...(cbBal === undefined ? {} : {
+      cbBal, cbCollateral: shown.cbCollateral,
+      cbLtv: cbBal === was.cbBal && was.cbCollateral === shown.cbCollateral && was.cbLtv !== undefined ? was.cbLtv : pct(cbBal, shown.cbCollateral, was.cbLtv ?? 0),
+    }),
   };
-  const last = latest(), from = (f: ReadingFigure) => (last?.reading.carried?.includes(f) ? latest(f)?.reading : undefined);
-  if (!last?.reading.carried) return last;
-  const strike = from('strikeBal'), cb = from('cbBal'), coins = last.reading.carried.includes('cbCollateral') ? statedCbCollateral(dayLog, now) : null;
-  return { ...last, reading: { ...last.reading, ...(strike ? { strikeBal: strike.strikeBal, strikeLtv: strike.strikeLtv } : {}), ...(cb ? { cbBal: cb.cbBal, cbLtv: cb.cbLtv } : {}), ...(coins !== null ? { cbCollateral: coins } : {}) } };
 }
+
+/** The coins no entry ever STATED (the hunt's E3): the app may show the sample a new plan starts with. An entry that only carried them states none, however often it was saved. */
+export const neverStated = (dayLog: DayEvent[], now?: number): ReadingFigure[] =>
+  (['strikeCollateral', 'cbCollateral'] as const).filter((f) => coinsHeld(dayLog, f === 'cbCollateral' ? 'cb' : 'strike', now, true) === null);
 
 /**
  * The Save gate's reading half (D1): the balance-reading fields must be non-empty.
@@ -307,7 +318,7 @@ export function autoStrikeCollateral(
 }
 
 /**
- * Batch 3 — Coinbase's coins after a move there: what the journal says it holds (`held`, `statedCbCollateral`) with the move in it, in whole sats. The
+ * Batch 3 — Coinbase's coins after a move there: what the journal says it holds (`held`, `coinsHeld`) with the move in it, in whole sats. The
  * liquidation price is worked out from them, so a withdrawal saved with the coins as they were would leave it, and the cushion, where they stood; until
  * this piece the sheet asked for the new price. Any other entry, and a journal that says none, keep what the field shows (`shown`).
  */
@@ -345,7 +356,7 @@ export function buildEventsFromSheet(
   const strikeCollateral = s.strikeCollateral ?? currentStrikeCollateral;   // null → not stated (a past-dated add)
   const reading: {
     strikeBal: number; strikeLtv: number; strikeCollateral?: number;
-    cbBal?: number; cbLtv?: number; cbCollateral?: number; price?: number;
+    cbBal?: number; cbLtv?: number; cbCollateral?: number; price?: number; carried?: readonly ReadingFigure[];
   } = {
     strikeBal: s.strikeBal ?? 0,
     strikeLtv: (s.strikeLtv ?? 0) / 100,   // percent → fraction
@@ -358,6 +369,12 @@ export function buildEventsFromSheet(
     reading.cbLtv = (s.cbLtv ?? 0) / 100;  // percent → fraction
     reading.cbCollateral = s.cbCollateral ?? 0;
   }
+
+  // The hunt's E1 — only what was typed is stated; the rest is carried (Batch 3's list), and sets nothing. "Set balance" with nothing typed says that all of it
+  // stands, but for coins never stated: those the Safety card still asks for.
+  const untouched = s.untouched?.filter((f) => reading[f] !== undefined);
+  if (untouched) reading.carried = s.type === 'setBalance' && READING_FIGURES.every((f) => reading[f] === undefined || untouched.includes(f))
+    ? untouched.filter((f) => s.neverStated?.includes(f)) : untouched;
 
   const readingEvent: DayEvent = { id: idFn(), date: today, ts, kind: 'balanceReading', reading };
   const amount = s.amount ?? 0;

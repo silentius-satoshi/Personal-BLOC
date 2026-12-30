@@ -527,7 +527,7 @@ anchor. The `DayEvent` deposit/withdraw `target` widened to `'strike' | 'cb' | '
   (`VALIDATE_WHITELIST` rejects unknown keys); the new `coldStorageBtcAsOf` is additive and safe. Payload 38 → 39,
   `PLAN_EVENT_FIELDS` 34 → 35, blob 98 → 99 — all pinned, all updated.
 - 🔴 **`coldStorageBtcAsOf` is EPOCH MS, not an ISO date** (unlike every other `…AsOf`).
-  - The ordering is `deriveStrikeCollateral`'s (date, then `orderTs`) rule, COPIED not shared: a move counts iff
+  - The ordering is the lenders' coins' (`coinsHeld`: date, then `orderTs`), COPIED not shared: a move counts iff
     `ev.date > anchorDate || (ev.date === anchorDate && orderTs(ev) > anchorMs)`.
   - A date-only rule silently loses the commonest flow: re-type the total, then log today's move.
   - `null` (legacy) → every cold move counts.

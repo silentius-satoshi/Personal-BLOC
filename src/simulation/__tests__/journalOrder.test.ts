@@ -5,7 +5,7 @@ import {
 } from '../logUtils';
 import { BALANCE_FIGURES, settleBalance } from '../balances';
 import { correctionDurability } from '../../components/Advisor/monthlyLogForm';
-import { latestReadingForPrefill } from '../../components/Daily/eventSheetModel';
+import { sheetPrefill } from '../../components/Daily/eventSheetModel';
 import { toLocalISO } from '../../utils/format';
 import type { DayEvent } from '../types';
 
@@ -23,6 +23,8 @@ const mv = (id: string, date: string, ts: number, kind: 'deposit' | 'withdraw', 
   ({ id, date, ts, ...(at !== undefined ? { at } : {}), kind, amount, target });
 /** The two balances as this journal alone gives them (batch 3). */
 const balancesOf = (log: DayEvent[]) => BALANCE_FIGURES.map((f) => settleBalance(log, [], f, { value: 1, asOf: null }, Date.now()));
+/** What the today sheet opens with where the app shows no dated balance: the last reading's own figures (Batch 3b). */
+const startOf = (log: DayEvent[]) => sheetPrefill(log, { strikeBal: null, strikeCollateral: 0, cbBal: null, cbCollateral: 0, price: 100_000 });
 
 describe('orderTs — where an event falls in its day', () => {
   it('is the ts an event was first logged with: `at` once an edit or Undo has moved ts, else ts', () => {
@@ -48,11 +50,11 @@ describe('A2-1 — the current Coinbase collateral is the latest reading by date
     expect(deriveCbCollateral([{ ...am, ts: 9000, at: 1000 }, pm])).toBe(2);
     expect(deriveCbCollateral([am, { ...pm, ts: 500 }])).toBe(1.5);          // logged earlier → earlier in its day
   });
-  it('an exact tie (same date, same place) goes to the later in the list, as the ts rule did', () => {
+  it('an exact tie (same date, same place) goes to the larger id, in either order: two devices may hold one journal in two orders (Batch 3b)', () => {
     const x = rd('x', '2026-03-25', 1000, { cbCollateral: 1 });
     const y: DayEvent = { id: 'y', date: '2026-03-25', ts: 1000, kind: 'cbCollateralReading', cbCollateral: 3 };
     expect(deriveCbCollateral([x, y])).toBe(3);
-    expect(deriveCbCollateral([y, x])).toBe(1);
+    expect(deriveCbCollateral([y, x])).toBe(3);
   });
   it('no Coinbase-bearing event → the stored cache, never undefined', () => {
     expect(deriveCbCollateral([rd('s', '2026-03-25', 1, { strikeCollateral: 1 })], 1.48)).toBe(1.48);
@@ -132,25 +134,24 @@ describe('the other "after the anchor" rules read the same place', () => {
     const pm = rd('pm', '2026-06-10', 2000, { strikeBal: 12_000, cbBal: 52_000 });
     expect(balancesOf([am, pm])).toEqual([{ value: 12_000, asOf: '2026-06-10' }, { value: 52_000, asOf: '2026-06-10' }]);
   });
-  it('the today sheet prefills from the latest reading by date, then by when it was logged', () => {
+  it('the last reading the today sheet goes by is the latest by date, then by when it was logged', () => {
     const older = rd('o', '2026-06-01', 9000, { strikeBal: 1 });            // backfilled (or edited) last
     const newer = rd('n', '2026-06-10', 2000, { strikeBal: 2 });
-    expect(latestReadingForPrefill([newer, older])?.id).toBe('n');
+    expect(startOf([newer, older])?.strikeBal).toBe(2);
     const am = rd('am', '2026-06-10', 9000, { strikeBal: 3 }, 1000);
-    expect(latestReadingForPrefill([am, newer])?.id).toBe('n');
-    expect(latestReadingForPrefill([mv('d', '2026-06-10', 1, 'deposit', 1, 'strike')])).toBeNull();
+    expect(startOf([am, newer])?.strikeBal).toBe(2);
+    expect(startOf([mv('d', '2026-06-10', 1, 'deposit', 1, 'strike')])).toBeNull();
   });
 });
 
 describe('an exact tie (same date, same place) resolves as each rule\'s ts form did', () => {
-  // ≥ rules (a tie to the later in the list): the CB collateral, a month's close, the carry-forward, the durability.
-  // > rules (a tie to the first): the Strike anchor, the CB-flows anchor, the prefill. The two balances: to the larger id,
-  // whatever the list's order (batch 3 — two devices may hold one journal in two orders until they sync).
+  // ≥ rules (a tie to the later in the list): a month's close, the carry-forward, the durability.
+  // > rules (a tie to the first): the CB-flows anchor, the prefill. The two balances and the coins at both lenders: to the
+  // larger id, whatever the list's order (batches 3, 3b — two devices may hold one journal in two orders until they sync).
   const a = rd('a', '2026-03-10', 1000, { strikeBal: 1, strikeCollateral: 1, cbBal: 1, cbCollateral: 1 });
   const b = rd('b', '2026-03-10', 1000, { strikeBal: 2, cbBal: 2, cbCollateral: 2 });
   const log: DayEvent[] = [a, b];
   it('≥ — the later in the list', () => {
-    expect(deriveCbCollateral(log)).toBe(2);
     expect(rollupMonth(log, 3, START).entry.strikeBal).toBe(2);
     expect(priorStocksForMonth(log, START, 4)?.strikeBal).toBe(2);
     expect(correctionDurability(log, START, 3)).toBe('stable');            // b states no collateral
@@ -158,11 +159,14 @@ describe('an exact tie (same date, same place) resolves as each rule\'s ts form 
   it('the balances — the larger id, in either order', () => {
     expect([balancesOf([a, b]), balancesOf([b, a])].map((x) => x.map((y) => y.value))).toEqual([[2, 2], [2, 2]]);
   });
+  const c = rd('c', '2026-03-10', 1000, { strikeBal: 3, strikeCollateral: 3, cbBal: 3 });
+  it('the coins — the larger id, in either order (Batch 3b)', () => {
+    expect([deriveCbCollateral([a, b]), deriveCbCollateral([b, a])]).toEqual([2, 2]);
+    expect([deriveStrikeCollateral([a, c]), deriveStrikeCollateral([c, a])]).toEqual([3, 3]);
+  });
   it('> — the first in the list', () => {
-    const c = rd('c', '2026-03-10', 1000, { strikeBal: 3, strikeCollateral: 3, cbBal: 3 });
-    expect(deriveStrikeCollateral([a, c])).toBe(1);
     expect(unreconciledCbFlows([a, c]).anchorCbBal).toBe(1);
-    expect(latestReadingForPrefill([a, c])?.id).toBe('a');
+    expect(startOf([a, c])?.strikeBal).toBe(1);
   });
 });
 
@@ -282,7 +286,7 @@ function figures(log: DayEvent[], coldAt: number) {
     cbFlows: { ids: flows.events.map((e) => e.id).sort(), drawn: flows.drawn, fees: flows.fees, paid: flows.paid, anchor: flows.anchorCbBal },
     cold: [deriveColdStorage(log, 1, coldAt), coldMovesSinceAnchor(log, coldAt)],
     balances: balancesOf(log),
-    prefill: latestReadingForPrefill(log)?.id ?? null,
+    prefill: startOf(log),
   };
 }
 

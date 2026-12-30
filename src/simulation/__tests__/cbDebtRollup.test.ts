@@ -106,13 +106,13 @@ describe('unreconciledCbFlows — the first signal that a reading\'s Coinbase ba
   });
 });
 
-describe('PRE-EXISTING defect — the stale Coinbase prefill re-stamps the anchor (characterised, NOT fixed)', () => {
+describe('the newest reading that states the Coinbase balance is its anchor, the same figure or not', () => {
   // The balance as the journal gives it (batch 3): what the store shows counts only where nothing says one.
   const balance = (log: DayEvent[]) => settleBalance(log, [], 'cbLoanBalance', { value: 1, asOf: null }, Date.now());
 
   it('a later reading repeating the prior cbBal re-stamps cbLoanBalanceAsOf — the interest since then vanishes', () => {
-    // Exactly what saving the EventSheet's pre-filled Coinbase balance unedited produces: the newest reading that states
-    // the balance is the later one, so its day is the balance's. Needs no borrow. Pinned so a future fix is a conscious change.
+    // What any Save with the EventSheet's Coinbase balance left as it opened used to write. Since Batch 3b such a Save only carries it, and
+    // "Set balance" with nothing typed says what is owed that day, interest in (cbFieldStart). The old figure typed again still says it.
     expect(balance([reading('r1', '2026-01-05', 5, 60000), reading('r2', '2026-02-05', 20, 60000)])).toEqual({ value: 60000, asOf: '2026-02-05' });
   });
 

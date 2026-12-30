@@ -1013,7 +1013,8 @@ goes red.)
   - `src/lib/nostr/__tests__/journalSync.test.ts` (17; one device, the real modules over mocked relays and store) — ⭐ LAZY ·
     ⭐ MIGRATE · ORDER · ⭐ FULL · PARTIAL · ⭐ MISSING-HELD · RETRY · REPUBLISH · ⭐ CARRY · ⭐ TORN · RESUME · ⭐ GUARD ·
     NO-RECONNECT · WARN · PRUNE · ⭐ STUB · FULL AGAIN · ⭐ PRE-PULL · PRE-PULL-DIRTY · PRE-PULL-TOO-LARGE ·
-    ⭐ WRITE-DURING-PUBLISH · DIRTY-KEPT · ⭐ SKEW · FLOOR · ⭐ WRITE-DURING-PULL · MID-PULL · ⭐ DECRYPT · TOMBSTONES ·
+    ⭐ WRITE-DURING-PUBLISH · DIRTY-KEPT · ⭐ SKEW · FLOOR · ⭐ WRITE-DURING-PULL · MID-PULL · ⭐ DECRYPT (Batch 3b: with
+    the pull failed, an entry waits and says so; before, it went out unread, on `records:v1`) · TOMBSTONES ·
     ⭐ LIVE · ECHO-SKIP · LIVE-PULL · ⭐ RECONNECT · SIZE-NOT-SIGNER.
   - `src/lib/nostr/__tests__/journalSweep.test.ts` (1) — ⭐ SWEEP, the kill criterion: per seed, 2–4 devices on one key,
     each on its own module instances, some on the pre-5b app; clocks up to 10 s off; two relays, one always a stock strfry
@@ -2076,21 +2077,21 @@ goes red.)
 - `src/simulation/__tests__/readingAnchors.test.ts` — §5b's answers, asked of Batch 3's rule (`settleBalance`, `wordsOwed`): a reading for a later day than a typed balance sets it, one for an earlier day doesn't; never dated → it applies; already said → nothing written; the newest by DATE, not ts (an edited older reading does NOT win), the last logged of one day; its reading deleted → the newest left, and with none left the figure stays and its date goes (it kept the deleted reading's day until then); KNOB-SET IMMUNITY (an unrelated same-day delete doesn't take a typed balance); a Strike-only reading leaves Coinbase alone. (`dailyModeStore.test.ts` §5b block, on the store: a reading sets both balances and their dates, never a price; a stored price is put away; `setDayLog` — a merge — sets the balances too; deletion falls back.)
 - **Hotfix 1 — the journal's order** (spec `pbloc-spec-hotfix-1-v1` — audit A2-1, A2-2, A2-3, A2-4 from Hardening 1; the
   suite 2,766 → 2,818 (+6 skipped), 175 → 178 files; e2e unchanged. Every ⭐ red under its named mutation, spec §5):
-  - `src/simulation/__tests__/journalOrder.test.ts` (25, pure) — `orderTs`; ⭐ A2-1 the Coinbase collateral by date, then
-    `orderTs` (edited, restored, backfilled; same day; a tie to the later in the list; the cache); ⭐ exact ties as each
+  - `src/simulation/__tests__/journalOrder.test.ts` (27, pure) — `orderTs`; ⭐ A2-1 the Coinbase collateral by date, then
+    `orderTs` (edited, restored, backfilled; same day; the cache); ⭐ exact ties as each
     ts rule had them (≥ to the later in the list, > to the first; the two balances' to the larger id, in either order:
-    Batch 3); ⭐ A2-4 a month's close,
+    Batch 3; so the coins at both lenders: Batch 3b); ⭐ A2-4 a month's close,
     the carry-forward and `correctionDurability` on the same reading; ⭐ A2-3 the LD6 pair stays inside its reading, edited
     or restored, and the anchor by place; HJ-04 (Hardening 1's held GAP) a backfilled deposit is not re-summed; the other
     "after" rules — `unreconciledCbFlows`, the cold anchor, the two balances (`settleBalance`) — and the prefill; ⭐ `ownReadingAfterEdit`
-    (the change in whole sats, a withdrawal, found by place after earlier edits, and nine nulls; Batch 3: ⭐ a Coinbase move's, only where the reading holds the move); ⭐ SWEEP — 400 random
+    (the change in whole sats, a withdrawal, found by place after earlier edits, and nine nulls; Batch 3: ⭐ a Coinbase move's, only where the reading holds the move; Batch 3b: only where it was not typed); ⭐ SWEEP — 400 random
     journals (Strike, Coinbase and cold moves with and without their readings, borrows, pledged buys, backfills, several
     saves a day), a third of each re-saved unchanged and the list re-ordered by ts: every figure unchanged, the sweep
     reaching re-saves, backfills, LD6 pairs and the cold anchor's own day.
   - `src/store/__tests__/journalOrderStore.test.ts` (23, the REAL store) — the audit's probes with their own figures:
     ⭐ A2-1 P1 (the Mar 25 collateral 2 stays current after the Mar 5 typo is fixed), P12 (no crash day), Undo, backfills;
     ⭐ A2-4 P1/P2 (month 3 closes on Mar 25, month 4 carries it); ⭐ A2-3 P5 (₿1.12 — the sheet's own readout — not
-    ₿1.22), P7 (delete ₿1.1, Undo exactly ₿1.1), a second correction, a withdrawal, two Strike moves a day, an unchanged
+    ₿1.22), P7 (delete ₿1.0, Undo exactly ₿1.1; until Batch 3b the deleted deposit's coins stayed), a second correction, a withdrawal, two Strike moves a day, an unchanged
     re-save, a move logged alone, a Coinbase move's reading, a past-dated pair; the corrected pair wins a merge both ways;
     the morning reading edited, or deleted and restored (the balance anchors, the collateral), a Coinbase borrow and a cold
     move inside their anchors.
@@ -2761,7 +2762,7 @@ goes red.)
     AppShell and DailyModeView never; the counter sees all three at the start, so it isn't vacuous) · ⭐ SAVED PRICE (live
     mode, on an installed clock: +0.05% leaves the saved price; +0.2% shows at once and is saved at the next slow snapshot)
     · ⭐ CONSOLE CLOCK (v1.1: full mode's Emergency tab, no price for 16 minutes — the stale banner comes on its own) ·
-    ⭐ DAY (v1.1: manual mode, 23:59 → 00:01 with nothing else moving — Daily's "Today's log" turns with the day) · ⭐ POWER LAW (the price tile and the chart's live dot follow) ·
+    ⭐ DAY (v1.1: manual mode, 23:59 → 00:01 with nothing else moving — Daily's "Today's log" turns with the day; since Batch 3b it is the new day's log) · ⭐ POWER LAW (the price tile and the chart's live dot follow) ·
     ⭐ NO REAL FEED (no feed routed: no frame from Coinbase, and the REST price still comes).
   - Moved on purpose: `powerLawWiring.test.ts` D2 (the face's hooks `useLivePrice` + `usePowerLawData`; the tiles read the
     live price), `viewerAlmanacWiring.test.ts` CALL SITES (`setBtcPrice` at `src/lib/liveBtc.ts`, not the hook), and a
@@ -3790,10 +3791,10 @@ goes red.)
     ⭐ THE LIST IT WAS MADE ON (what the other device switched while a key was made is not put back; a new key it gave meanwhile stays, though a third device had not heard of it) · ⭐ LEFT OUT, NOT ENDED (a list that had not heard of her: she is not told to go; one removed is) ·
     ⭐ HEARD ON THE WAY (the phone's list, brought live or shown by one relay alone while the Mac's was being sent over it) · ⭐ AND ONCE MORE (a second one right after) · ⭐ KEPT, AND ONE MORE (a change kept here goes with the next) ·
     ⭐ WHAT THE OTHER KNOWS (a plan dated last on a list from before; a new person the other has heard of and changed) · ⭐ AHEAD OF THE CLOCK (30 s, 10 s, none; a tombstone ten minutes) · ⭐ REFUSED ONCE (asked too often: no word on the next, dated ahead like any; a relay that takes nothing from the future, or a minute of it: each once more, at once; a tombstone alone) · ⭐ REFUSED, NOT UNANSWERED (what none answered is not sent again; what is refused never under what the relays have) · ⭐ NOT OVER HER TOMBSTONE (a copy turned down, for a later one being there or for now, as she is told to go: not sent again) · ⭐ THE ONE BEGUN LATER (a copy still with the signer when she is removed) · ⭐ TOLD, THEN SENT (the
-    tombstone too) · ⭐ TOLD ALREADY (another device's own tombstone is there first) · ⭐ TOLD BY AN OLDER COPY TOO · ⭐ THE COPIES ALONE (a look and the copies, nothing else sent; no one to send to, no look) · ⭐ NOT THE JOURNAL AGAIN (two relays take and answer nothing, the third shows an old one; with something new in it, at once; and
+    tombstone too) · ⭐ TOLD ALREADY (another device's own tombstone is there first) · ⭐ TOLD BY AN OLDER COPY TOO · ⭐ THE COPIES ALONE (a look and the copies, nothing else sent; no one to send to, no look) · ⭐ NOT THE JOURNAL AGAIN (two relays take and answer nothing, the third shows an old one: it is not called unsent for ten minutes, then it is, until a second one answers; and
     where all answer, put right at once) · ⭐ NOT EVERY MINUTE (the plan, on one relay; at the next try where another device's took its place there, and not for one of its own, shown late) · ⭐ A BAD MOMENT (one relay dead, another that takes nothing as an edit goes out: seconds later; one that never does: less and less often; a tap: at once) · ⭐ WORTH THE WAIT (a slow relay it is owed to has the longer time) · ⭐ NOT KEPT WAITING (one found silent a moment ago) · ⭐ ONE REFUSAL (of the newest one shown, older than this device's own) · ⭐ BROKEN OFF (a signer that can't be brought back; a look half-way) · ⭐ THE KEYS
     PUT OUT (the page's code: both wiped) · ⭐ ONE OF THREE (the
-    change is on two relays, and the phone hears the third, which missed it: nothing changed on it, no one fed, what is done there goes to it and stays owed) · ⭐ BEFORE IT
+    change is on two relays, and the phone hears the third, which missed it: nothing changed on it, no one fed, a setting made there goes to it and stays owed; an entry waits: Batch 3b) · ⭐ BEFORE IT
     LEAVES (put away while the signer has the plan, or a copy, in hand: hours later it takes the place of nothing sent since) · ⭐ TAKEN BACK (a new viewer who could not be sent, taken back
     hours later: who was added on the other device meanwhile stays; and out for good, though a list without her had come first) · ⭐ WHILE THE KEY IS MADE (put down in the middle of it: the list is read again right before it is
     saved, or nothing is changed) · ⭐ LEFT OPEN (a phone in
@@ -4084,7 +4085,7 @@ goes red.)
     journal; a file from before always typed, never typed, or judged by this device's journal; said later than the file was made; the liquidation price written; a figure and its date
     counted as two; an Undo promised, offered or counted where the journal sets the balance; the balance of before said again; a mark that voids every word before it, names its words
     by their time alone, or still takes back once taken back itself; a note that outlives the word it repeats; "Check your balances" always, never, or promising a sync to a device with no key.
-  - `src/components/Daily/__tests__/sheetBalances.test.ts` (18, new): ⭐ STAYS CARRIED (D2: an edit, the Safety card's boxes, Quick Setup, and what the sheet starts from) · ⭐ SAID NOW, a save from the sheet · ⭐
+  - `src/components/Daily/__tests__/sheetBalances.test.ts` (18, new; five of them asked of Batch 3b's rules since): ⭐ STAYS CARRIED (D2: an edit, the Safety card's boxes, Quick Setup, and what the sheet starts from) · ⭐ SAID NOW, a save from the sheet · ⭐
     AHEAD-ENTRY, the sentence · ⭐ THE COINS FOLLOW THE MOVE (at Coinbase: saved, corrected; from what is held now; wired) · "Total holdings after" and the withdrawal warning (N4, N18). `datedAhead.test.tsx` (4, new): ⭐ AHEAD-ENTRY (the group's entries, its Delete and undo, who
     may).
   - `src/components/CoinbaseLoan/__tests__/workedOut.test.tsx` (9, new): ⭐ WORKED OUT (a wall: no component reads a stored liquidation price; and on the screens, one changes nothing) · ⭐
@@ -4107,6 +4108,30 @@ goes red.)
     - The small ones at size (46,000 histories, 16,000 lost phones, 40,000 restores with 8,584 undone), and 5,100 histories played through the app's real `syncNow` on a fake relay, 3,700 of them
       with clocks up to a day and a half apart, judged by what was read, typed and heard: 0 wrong (two right figures are dated a day behind). On `main`, 661 of 4,000. ⚠ Judge three devices once their
       journals agree: an entry whose deletion note is over 90 days old comes back from a phone put away that long, and may need a third round of syncs to reach them all.
+- **Batch 3b — the hunt's mends (BL101, 2026-12-29)** (spec `pbloc-spec-batch-3b-v1`, v1.1; +3 files, +25 tests; e2e +1 spec, +2 tests. Every ⭐ red, by its own words, under the bugs
+  planted for it: 51, each named beside its test; 3 more in the older sync files):
+  - `src/lib/nostr/__tests__/journalReadFirst.test.ts` (11, new; one key, its devices opened in turn, each a fresh module graph on what it had stored; three relays, each with a store of its own; the
+    real store, pull, merge and sends. `cut`: what doesn't get through from a relay — a question that asks for it runs out of time there, as on a weak line. `takes`: does it take what it is sent?
+    `held`, `put`: what another device sent meanwhile): ⭐ LEFT OPEN, THE JOURNAL · ⭐ A SILENT NETWORK · ⭐ TOO FEW ANSWERED (one of three: it waits; two: it goes, merged; of two, one is enough) · ⭐ A MONTH
+    NOT IN YET (never written over, listed as it stood) · ⭐ …ON TWO PAGES (the whole month waits, both ways round) · ⭐ …HELD HERE OR NOT (`records:v1` is left alone, at the opening and at the next
+    entry) · ⭐ …ASKED FOR AGAIN (at once only where the pull took something in; beside a page too big to send, the questions counted) · ⭐ …AN ENTRY GIVEN A DAY IN IT (on the phone, the page it was on
+    waits too; on the Mac, the phone puts it back once at most: two devices sent it to and fro, forty events a minute) · ⭐ A MONTH THAT IS GONE (all have answered: put back) · ⭐ THE
+    VIEWER HEARS OF IT (a new copy; no entry, no word of the plan) · ⭐ A RELAY THAT HANGS (waited for once, asked again after a minute, and never passed over in the longer question; where nothing is
+    new nothing is opened).
+  - `src/components/Daily/__tests__/coinsAndSheet.test.ts` (14, new; the real store and the sheet's own rules, by hand): ⭐ LATE AT COINBASE, ⭐ LATE AT STRIKE (a move logged for an earlier day, corrected
+    later, logged on another device, its balance row deleted; and the month's record) · ⭐ SAID NOW (each lender; a clock that runs behind) · ⭐ DELETED, AND BACK (each lender: the sheet's own sum goes with the move and comes back, a typed total stands; an
+    entry from before the list, by hand and by a restore, and on a clock that runs behind) · ⭐ ONLY WHAT WAS TYPED (Settings, then a Buy; Coinbase's interest; a new plan's sample, Save after Save; every carried
+    figure typed over later; and wired: the sheet's source). `planEventsCutover.test.ts` +1: a typed balance and its date carry one ts on a clock that ticks between them.
+  - `src/components/Daily/__tests__/openJournal.test.tsx` (2, new; rendered): ⭐ THE SIGN-OFF'S BOXES · ⭐ THE DAY TURNS.
+  - `e2e/sheetFigures.spec.ts` (2, new): ⭐ SETTINGS, THEN A BUY · ⭐ LAST MONTH, SIGNED OFF ON THE 1ST.
+  - Asked of the new rules, each where a person sees something else now: `sheetBalances.test.ts` (5) · `journalOrder.test.ts` (4) · `journalOrderStore.test.ts` P7 · `journalSync.test.ts` ⭐ DECRYPT ·
+    `restoreRows.test.ts` ⭐ LIVE (one more question) · `sharingList.test.ts` ⭐ ONE OF THREE, ⭐ LEFT OPEN, ⭐ THE COPIES ALONE, ⭐ NOT THE JOURNAL AGAIN · `e2e/livePrice.spec.ts` ⭐ DAY.
+  - ⚠ Two scenes passed with their bug planted until they were made to bite: a silence taken for "there is none" is hidden by a full journal on `records:v1` (use two months of long notes, which leave
+    the stub there); a dropped empty list is hidden while the typed total differs from what the journal gives (log a move late, so that the two are equal).
+  - **The benches** (outside the repo; `Claude outputs/batch-3b-v1/bench/`): the hunt's stories on the finished work, each ending right; the journal's judge, random histories on two or three devices and
+    three relays over real sockets, "a sent entry is there for a new phone" after every step: none gone, where `main` lost one in 10 of 72; the same on
+    weak lines, with entries given a day in another month: none gone, and nothing sent to and fro while nobody did anything; the coins' judge, 1,000 owners: none wrong, where `main` had 831; the
+    update itself, 8,000 figures: 30 wrong ones put right and ⚠ one right one turned wrong (a Coinbase deposit logged late for a day whose total was typed: `journal.md`, "The coins at both lenders").
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

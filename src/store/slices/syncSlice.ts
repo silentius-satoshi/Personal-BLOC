@@ -31,9 +31,9 @@ const maxPlanTs = (evs: PlanEvent[]) => evs.reduce((m, e) => (e.ts > m ? e.ts : 
 // Batch 3 — a balance set so was typed by hand; `past` is the least time it may be said at (a clock can run behind what it answers: balances' saidNow). It goes past
 // what was said of this balance, never the whole log: one setting changed on a clock a month ahead would put it over every reading of its day, still to come.
 function stampedEvents(log: PlanEvent[], pairs: [PlanField, unknown][], past = 0): PlanEvent[] {
-  const next = nextPlanEventTs(maxPlanTs(log)), device = getDeviceTag(), mark = Math.random();
+  const now = Date.now(), next = nextPlanEventTs(maxPlanTs(log), now), device = getDeviceTag(), mark = Math.random();   // the clock is read ONCE: a tick between the two parted a balance from its date
   return pairs.map(([field, value]) => {
-    const balance = isBalanceField(field), ts = Math.max(balance ? nextPlanEventTs(lastWord(log, unitOf(field))) : next, past);
+    const balance = isBalanceField(field), ts = Math.max(balance ? nextPlanEventTs(lastWord(log, unitOf(field)), now) : next, past);
     return { id: makePlanEventId(field, ts, () => mark), ts, device, kind: 'set', field, value, ...(balance ? { by: 'hand' as const } : {}) };
   });
 }

@@ -463,9 +463,12 @@ src/
                                 # Model/store). Tested in __tests__/scenarioDiff.test.ts
     logUtils.ts                 # (recomputeBtcHeld DELETED, spec v3 — monthly btcHeld is RECORDED by rollupMonth),
                                 # deriveCurrentPosition (v20: takes currentStrikeCollateral, NOT pending/baseBtcHeld;
-                                # deriveAdvisorStart left with runAdvisor in 5e) + deriveStrikeCollateral (v20 Collateral-Truth — reading-anchored
-                                # current Strike collateral: strikeCollateral-bearing balanceReading latest by (date,ts) +
-                                # target:'strike' moves strictly after; = getCurrentBtcHeld),
+                                # deriveAdvisorStart left with runAdvisor in 5e) + coinsHeld(dayLog, venue, now, statedOnly) (Batch 3b — the ONE
+                                # rule for the coins at either lender: the newest STATED total, by (date, then orderTs, then id), + every
+                                # deposit and withdrawal there strictly after it; none stated: the newest carried one; never below zero;
+                                # null where the journal says none) and its doors: deriveStrikeCollateral (v20 Collateral-Truth;
+                                # = getCurrentBtcHeld), deriveCbCollateral, statedCbCollateral + strikeCoinsAt(dayLog, reading) (what a
+                                # month records of Strike's coins: as its reading states them, or as the journal gives them there),
                                 # Batch 3: readingHorizon(now) — two days on: a reading or a coin move (Strike's, cold's, a
                                 # Coinbase flow in unreconciledCbFlows) dated later sets nothing until its day, so each derive
                                 # takes `now` · READING_FIGURES · statedFigure(e, f) — what a reading STATES, not one it only
@@ -474,10 +477,9 @@ src/
                                 # upsertEntry — standalone, no cross-sim imports. Daily Mode P1: strategyMonthIndex
                                 # (calendar-anniversary, UNclamped) + bucketEventToMonth (clamp 1–12) — THE month clock
                                 # (runAdvisor's getCurrentStrategyMonth/isStrategyComplete now delegate here) + rollupMonth (DayEvent[] →
-                                # { entry: Partial<MonthlyLogEntry>, collateralDelta }) + deriveCbCollateral (P2a:
-                                # latest cbCollateral-bearing event by (date, then orderTs) across balanceReading + cbCollateralReading,
-                                # then the newest that only carries it (Batch 3 v1.1), then the cache — never undefined;
-                                # statedCbCollateral: stated alone, null where the journal says none) + latestStrikeDepositISO (the plan of
+                                # { entry: Partial<MonthlyLogEntry>, collateralDelta }) + deriveCbCollateral (P2a: coinsHeld at Coinbase,
+                                # across balanceReading + cbCollateralReading, else the cache — never undefined;
+                                # statedCbCollateral: from a stated total alone, null where nobody ever stated one) + latestStrikeDepositISO (the plan of
                                 # record's Run 2, D9): the latest LOGGED target:'strike' deposit's date, any age (or
                                 # null) — Strike's 60-day hold's ONE fact. The hold only ever depends on the latest
                                 # deposit, so this date is all a trusted viewer (no journal) needs: the trusted
@@ -488,9 +490,10 @@ src/
                                 # currentMonth (12 once the year is done — month 12 keeps every later draw, so never counts)
                                 # + orderTs (Hotfix 1 — `at ?? ts`, where an event falls in its day: every "latest" and
                                 # "after the anchor" rule orders by (date, then orderTs); ts stays the merge's version)
-                                # + ownReadingAfterEdit (an edited Strike move's own reading — same date, same place —
-                                # moved by the change, in whole sats; updateDayEvent writes both in one set. Batch 3: a
-                                # Coinbase move's too, where the reading holds the move)
+                                # + ownReadingAfterEdit (the total saved with a move, at either lender — same date, same place —
+                                # moved by the change, in whole sats: one only carried always, one typed never, one from before
+                                # `carried` where it holds the move. Batch 3b: a delete and its Undo too — a move corrected to
+                                # nothing, or from nothing; `lifted`, the deletion an Undo lifts, says what that delete took)
     balances.ts                 # 🔴 Batch 3 — WHAT EACH LOAN OWES: the ONE rule both balances come from, worked out on every
                                 # device from its journal and the plan's log. PURE; its header is the authority.
                                 # settleBalance(dayLog, log, f, shown, now, was?) → { value, asOf }: the newest READING that states
@@ -1099,7 +1102,7 @@ src/
                                 # sync.ts gives it as it loads (setLook: this file imports a type alone); once more where a look took
                                 # its time, or was called old (lookAgain). whileChanging(f) — a change to the sharing list under way: what
                                 # it puts into a list that came, at each of these waits, before anything goes out. answeredLast(relays) — who answered a moment ago, where
-                                # not all did. relaysHold(log, at) /
+                                # not all did (the journal's own look reads it too, Batch 3b). relaysHold(log, at) /
                                 # relaysLog() — the plan as the relays now hold it, the newest taken in or sent; listsSeen() — every
                                 # save of the sharing list those copies brought. toldSome / tookIt / toldThis —
                                 # the plan last sent to some of them alone, and how long it rests there (tellAgain: no longer).
@@ -3005,7 +3008,9 @@ src/
                                 # Month's "from N day entries" ("from 1 day entry") opens MonthEventsModal (edit;
                                 # delete, with a Snackbar Undo). In Month scope an unconfirmed viewed month shows the
                                 # reconcile banner → <ReviewSheet/> → confirmMonth (owner-only; hidden while
-                                # usePlanMissing). Batch 3 (AHEAD-ENTRY): under the activity card, "Dated ahead" lists
+                                # usePlanMissing); Batch 3b: made as it opens, so its boxes start from that month's figures; and
+                                # over midnight today's day moves on (openedOn), a day picked stays, an open sheet keeps its own
+                                # (__tests__/openJournal.test.tsx). Batch 3 (AHEAD-ENTRY): under the activity card, "Dated ahead" lists
                                 # what is dated past today (datedAhead), which the calendar doesn't reach: each row (LogRow,
                                 # the log's own) opens as in the log and has its Delete, with the same undo — Delete alone
                                 # for a Coinbase collateral reading, which has no editor; on a phone the figure goes under its
@@ -3064,9 +3069,10 @@ src/
                                 # saidTogether (Batch 3 — one save, one moment, never behind what its balances answer) →
                                 # events.forEach(addDayEvent) (LD6 atomic flow+reading = TWO addDayEvent calls, same date/ts).
                                 # Today-only (M3 past-dating → P4c). ON OPEN: a
-                                # useEffect([open]) pre-fills the five reading fields from the latest balanceReading
-                                # in dayLog (LTV fraction×100 → percent for display; null when no prior reading) so
-                                # the user only needs to enter the flow amount. Amount stays blank. Dep-array is [open]
+                                # useEffect([open]) pre-fills the five reading fields with what the app shows now (Batch 3b,
+                                # sheetPrefill; LTV fraction×100 → percent for display; null when no prior reading) so
+                                # the user only needs to enter the flow amount; a balance or a total typed here (balTyped and the two
+                                # touched flags) is stated, the rest is only carried (`untouched`). Amount stays blank. Dep-array is [open]
                                 # only — not [open,dayLog] — so in-progress edits can't be clobbered by a concurrent
                                 # addDayEvent. Batch 3: no field asks for Coinbase's liquidation price (it is worked out); an
                                 # entry dated more than two days ahead says so ("This date is in the future. The balance
@@ -3158,23 +3164,26 @@ src/
                                 # + pastBalancesNote (Sweep 2b — the past-date note: "marked provisional" only when the month has no
                                 # reading and the month before has one to carry, and the move feeds the month — COLLATERAL_FEEDS_MONTH, v1.1:
                                 # never a Coinbase or cold move; dailyWords.test.ts ⭐ PAST NOTE).
-                                # + latestReadingForPrefill (Hotfix 1 — the today sheet's prefill: the latest reading by
-                                # date, then orderTs, never a backfilled or just-edited older one; journalOrder.test.ts).
+                                # + sheetPrefill(dayLog, shown, now) (Batch 3b — the today sheet's boxes: what the app shows, `Shown`; the LTVs
+                                # the last reading's while its figures stand — by date, then orderTs, never a backfilled or just-edited older
+                                # one, none that waits for its day —, else worked out; null with no reading: they open empty;
+                                # journalOrder.test.ts, sheetBalances.test.ts) + neverStated(dayLog) (the coins no entry ever stated: a new
+                                # plan's sample is never said). SheetState += untouched / neverStated → the reading's `carried` list.
                                 # + readingCollateralPolicy(isPastAdd,current,edited?) — N1: the edit case, as recorded (a
                                 # figure → required, its own as the fallback; none → not required, no fallback) — and
                                 # rebuildEditedReading(ev,s,btcPrice) (N1 — the edit's rebuild of a reading, was inline in
                                 # handleSave: none stays none whatever the field holds; a figure stores the field's, else its
                                 # own; id/date/ts kept, the LTVs ÷100, today's price, the CB block only on a reading that has
-                                # one). Batch 3 (D2): what the reading only carried stays on its list, less what was changed.
+                                # one). Batch 3 (D2): what the reading only carried stays on its list, less what was changed; the list stays
+                                # though nothing is left on it (Batch 3b: without one it is an entry from before it).
                                 # + saidTogether(events, dayLog, log, now, day?) (D4: what one save writes shares one day and
                                 # one time, by simulation/balances' saidNow) · waitsForItsDay / aheadNote (rule 3: more than
                                 # two days ahead, and the words) · moveDone(ev, now) (D3: what the move being edited has done
                                 # to the total already) · autoCbCollateral(shown, held, s) (Coinbase's coins with the move being
                                 # logged in them, from what the journal says is held; any other entry keeps the field's own);
-                                # latestReadingForPrefill passes over a reading that waits for its day, and takes a figure the latest
-                                # only carried from the entry that states it;
                                 # COLLATERAL_TARGET_RULES lost needsLiqPrice, SheetState its price.
-                                # Tested in __tests__/eventSheet.test.ts, __tests__/sheetBalances.test.ts (Batch 3; + N1:
+                                # Tested in __tests__/eventSheet.test.ts, __tests__/sheetBalances.test.ts (Batch 3),
+                                # __tests__/coinsAndSheet.test.ts (Batch 3b; + N1:
                                 # src/store/__tests__/editedReadingStore.test.ts, e2e/editedReading.spec.ts)
       ReviewSheet.tsx           # The month review — Daily's sign-off (Logging Consolidation §2): the month's rolled-up
                                 # totals ("Drawn (expenses)", "BLOC paydown"), a note when the month also has a Coinbase

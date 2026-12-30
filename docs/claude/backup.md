@@ -146,7 +146,7 @@ replaced journal too (measured 2026-12-13; `restoreSync.test.ts`'s ONE DEVICE an
   (`applyPlanBackup(backup, { bringBack: true })`) the store runs the journal's own undo of a delete on each
   (`undoDayEventDeletion`) AFTER the commit — stamped past its note, so every device keeps it (`restoreSync.test.ts`'s
   BROUGHT BACK TRAVELS); its place in its day kept (`at`), its month re-rolled, the balances worked out again, as that
-  action always does. Off unless asked: a deletion made here holds (BL74's D1). Months are not offered — a month
+  action always does — and, of a move of coins, what its delete took out of the total saved with it put back, no more (Batch 3b). Off unless asked: a deletion made here holds (BL74's D1). Months are not offered — a month
   comes back when an entry of it does. ⚠ Each is a real journal action: a brought-back entry's month is re-counted
   and, if it was signed off, reopened — the last step names it (`counts.reopened`, v1.3) — and a month it rolls is
   dropped from the note of months out of step; and one that is then the newest reading to state a balance moves it, as

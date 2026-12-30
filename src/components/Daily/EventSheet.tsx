@@ -2,15 +2,16 @@ import { useState, useEffect } from 'react';
 import { DraggableSheet } from '../ui/DraggableSheet';
 import { useStore } from '../../store/useStore';
 import { usePlanMissing, LOGGING_PAUSED } from '../../hooks/usePlanLoad';
-import { bucketEventToMonth, flowVenue, statedCbCollateral, unreconciledCbFlows } from '../../simulation/logUtils';
+import { bucketEventToMonth, coinsHeld, flowVenue, READING_FIGURES, unreconciledCbFlows } from '../../simulation/logUtils';
 import { accruedCbBalance } from '../../simulation/cbMetrics';
+import { cbFieldStart } from '../CoinbaseLoan/cbLoanCards';
 import { cbBorrowFee } from '../../simulation/runCoinbaseLoan';
 import { fmtUSDCents, toCents, todayLocalISO } from '../../utils/format';
 import { NumberInput } from '../ui/NumberInput';
 import {
   readingComplete, buildEventsFromSheet, autoStrikeCollateral, autoCbCollateral, readingCollateralPolicy, COLLATERAL_TARGET_RULES, collateralAvailableFor,
   totalHoldingsAfter, DEBT_TARGET_RULES, rebuildEditedFlow, staleCbBalanceNote, buyUsdGuess, impliedBtcPrice, rebuildEditedBuy,
-  rebuildEditedReading, latestReadingForPrefill, pastBalancesNote, deleteConfirmText, COLLATERAL_FEEDS_MONTH, saidTogether, moveDone, waitsForItsDay, aheadNote,
+  rebuildEditedReading, sheetPrefill, neverStated, pastBalancesNote, deleteConfirmText, COLLATERAL_FEEDS_MONTH, saidTogether, moveDone, waitsForItsDay, aheadNote,
   type SheetType, type SheetState, type CollateralTarget, type DebtTarget,
 } from './eventSheetModel';
 import { minPaymentStatus } from '../../simulation/simpleModePlan';
@@ -111,6 +112,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
   const [cbBal, setCbBal]                   = useState<number | null>(null);
   const [cbLtv, setCbLtv]                   = useState<number | null>(null);
   const [cbCollateral, setCbCollateral]     = useState<number | null>(null);
+  const [balTyped, setBalTyped]             = useState<{ strikeBal?: true; cbBal?: true }>({});   // the hunt's E1 — a balance typed here is read; one that isn't is carried
   const [cbCollTouched, setCbCollTouched]   = useState(false);   // typed → a move at Coinbase no longer moves it (autoCbCollateral)
   const [confirmDelete, setConfirmDelete]   = useState(false);
   const [touched, setTouched]               = useState(false);   // P1 dirty-guard — flips only on real user input
@@ -123,6 +125,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
   useEffect(() => {
     if (!open) return;
     setConfirmDelete(false);
+    setBalTyped({});
     setTouched(false);   // P1 — a fresh open (add OR edit) is clean until the user edits a field
 
     if (editEvent) {
@@ -191,22 +194,17 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
       setCbLtv(null);
       setCbCollateral(null);
     } else {
-      // Today: pre-fill from the latest reading for convenience (LD6 reading still required) — the latest by date,
-      // then by when it was logged (Hotfix 1: never a backfilled or just-edited older one).
-      const latest = latestReadingForPrefill(dayLog);
-      if (latest) {
-        setStrikeBal(latest.reading.strikeBal);
-        setStrikeLtv(latest.reading.strikeLtv * 100);   // fraction → percent for display
-        setCbBal(latest.reading.cbBal ?? null);
-        setCbLtv(latest.reading.cbLtv != null ? latest.reading.cbLtv * 100 : null);
-        setCbCollateral(latest.reading.cbCollateral ?? null);
-      } else {
-        setStrikeBal(null);
-        setStrikeLtv(null);
-        setCbBal(null);
-        setCbLtv(null);
-        setCbCollateral(null);
-      }
+      // Today: the boxes open with what the app shows now (LD6 reading still required) — the hunt's E1.
+      const s = useStore.getState();
+      const now = sheetPrefill(dayLog, {
+        strikeBal: s.advisorActualBlocBalanceAsOf === null ? null : s.advisorActualBlocBalance, strikeCollateral: currentBtcHeld,
+        cbBal: s.cbLoanBalanceAsOf === null ? null : cbFieldStart(s.cbLoanBalance, s.cbAprPct, s.cbLoanBalanceAsOf), cbCollateral: s.cbCollateralBtc, price: s.btcPrice,
+      });
+      setStrikeBal(now?.strikeBal ?? null);
+      setStrikeLtv(now ? now.strikeLtv * 100 : null);   // fraction → percent for display
+      setCbBal(now?.cbBal ?? null);
+      setCbLtv(now?.cbLtv != null ? now.cbLtv * 100 : null);
+      setCbCollateral(now?.cbCollateral ?? null);
     }
   }, [open, editEvent?.id, targetDate, initialType]);
 
@@ -256,12 +254,13 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
 
   // Coinbase's coins after the move being logged, until the owner types them. Today's add alone: the journal says what is held now, not on a past day.
   const cbCoins = isEdit || isPast || cbCollTouched ? cbCollateral
-    : autoCbCollateral(cbCollateral, statedCbCollateral(dayLog), { type, collateralDir, effectiveTarget, amount });
-  const state: SheetState = { type, amount, collateralDir, collateralTarget, debtTarget, strikeBal, strikeLtv, strikeCollateral, pledgeToStrike, cbBal, cbLtv, cbCollateral: cbCoins, buyUsd };
+    : autoCbCollateral(cbCollateral, coinsHeld(dayLog, 'cb'), { type, collateralDir, effectiveTarget, amount });
+  const state: SheetState = { type, amount, collateralDir, collateralTarget, debtTarget, strikeBal, strikeLtv, strikeCollateral, pledgeToStrike, cbBal, cbLtv, cbCollateral: cbCoins, buyUsd,
+    ...(isEdit ? {} : { untouched: READING_FIGURES.filter((f) => !{ ...balTyped, strikeCollateral: strikeCollateralTouched, cbCollateral: cbCollTouched }[f]), neverStated: neverStated(dayLog) }) };
 
-  // AHEAD-ENTRY — an entry that waits for its day says so. Coinbase's coins come from a reading, never from the move.
+  // AHEAD-ENTRY — an entry that waits for its day says so.
   const ahead = !waitsForItsDay(editEvent ? editEvent.date : effectiveDate, Date.now()) ? null
-    : type === 'setBalance' ? 'balance' : type === 'collateral' && effectiveTarget !== 'cb' ? 'coins' : null;
+    : type === 'setBalance' ? 'balance' : type === 'collateral' ? 'coins' : null;
 
   const showAmount = type !== 'setBalance';
   const amountValid = amount !== null && amount > 0;
@@ -659,7 +658,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
                 </div>
                 <div className={styles.note}>
                   {collateralDir === 'withdraw'
-                    ? `Removing collateral raises your liquidation price.${isPast ? ' It shows once you log your Coinbase balances.' : ''}`
+                    ? 'Removing collateral raises your liquidation price.'
                     : 'Logged as activity. Effect on dry powder & projections is not modeled yet (Feature B).'}
                 </div>
               </>
@@ -753,7 +752,7 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
             {isPast && type !== 'setBalance' && (
               <div className={styles.note}>{pastBalancesNote(dayLog, advisorStartDate, month, type !== 'collateral' || COLLATERAL_FEEDS_MONTH[effectiveTarget])}</div>
             )}
-            <NumberInput label="Strike BLOC balance" value={strikeBal ?? 0} onChange={setStrikeBal} min={0} prefix="$" save="live" />
+            <NumberInput label="Strike BLOC balance" value={strikeBal ?? 0} onChange={(v) => { setStrikeBal(v); setBalTyped((t) => ({ ...t, strikeBal: true })); }} min={0} prefix="$" save="live" />
             <NumberInput label="Strike LTV" value={strikeLtv ?? 0} onChange={setStrikeLtv} min={0} suffix="%" save="live" />
             {strikeLtvWarn && <span className={styles.warn}>Strike LTV over 100% — double-check the value.</span>}
             {collPolicy.required ? (
@@ -778,11 +777,10 @@ export function EventSheet({ open, onClose, editEvent, targetDate, initialType }
             )}
             {showCbReading && (
               <>
-                <NumberInput label="Coinbase loan balance" value={cbBal ?? 0} onChange={setCbBal} min={0} prefix="$" save="live" />
-                {/* PRE-EXISTING defect, made detectable (not fixed): this field is pre-filled from the LAST reading, and
-                    saving it unedited re-anchors that old balance under today's date. A Coinbase borrow/paydown logged
-                    since the last CB reading proves it's stale. Pre-save by nature — saving ANY CB-bearing reading
-                    becomes the new anchor. Never gates Save; never writes the field (no deriveCbDebt). */}
+                <NumberInput label="Coinbase loan balance" value={cbBal ?? 0} onChange={(v) => { setCbBal(v); setBalTyped((t) => ({ ...t, cbBal: true })); }} min={0} prefix="$" save="live" />
+                {/* The box opens with what is owed today, interest in (cbFieldStart); left alone it is only carried (Batch 3b). A Coinbase
+                    borrow/paydown logged since the last reading that states one proves it old, so the note asks for
+                    today's. Never gates Save; never writes the field (no deriveCbDebt). */}
                 {!isEdit && staleCbNote && <div className={styles.warnNote}>{staleCbNote}</div>}
                 <NumberInput label="Coinbase LTV" value={cbLtv ?? 0} onChange={setCbLtv} min={0} suffix="%" save="live" />
                 {cbLtvWarn && <span className={styles.warn}>Coinbase LTV over 100% — double-check the value.</span>}

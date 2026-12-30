@@ -311,7 +311,7 @@ describe('⭐ BACK WITH ITS BALANCE — whatever happened at home after the dele
 
   // Before Batch 3 home's word was an answer: the open phone showed 6,100 at once, read the journal, said 6,400 again and sent it. Now it is a note, and
   // moves nothing by itself: what the phone shows is worked out from what it holds, before the journal comes and after.
-  it('⭐ LIVE — home\'s word comes alone, on the live line, while the phone is open: nothing moves and nothing is answered; where the reading had been deleted again, that shows once the journal has been read; and in a sync the journal is read once, as ever', async () => {
+  it('⭐ LIVE — home\'s word comes alone, on the live line, while the phone is open: nothing moves and nothing is answered; where the reading had been deleted again, that shows once the journal has been read; and in a sync the journal is read once, its list looked at again right before anything is sent (Batch 3b)', async () => {
     const shown = () => [st().advisorActualBlocBalance, st().advisorActualBlocBalanceAsOf];
     const homesWord = async () => {
       const before = relay.events.get(PLAN_LOG)!; await on('home', T + 2 * HOUR);   // home opens: its word goes out
@@ -336,11 +336,12 @@ describe('⭐ BACK WITH ITS BALANCE — whatever happened at home after the dele
       relay.off = false; await comes(); expect(shown(), 'LIVE deleted again, not heard yet').toEqual(R);
       await journalComes(); expect([shown()[1], st().dayLog], 'LIVE deleted again: the journal has been read').toEqual([null, []]);
     }, { offline: true });
-    // In a sync the journal comes right after the plan: one that brings home's word asks the relays no more than the one after it.
+    // In a sync the journal comes right after the plan: one that brings home's word asks the relays no more than the one after it — but for the look before
+    // the phone's own page goes out (Batch 3b; the one after it sends nothing).
     await broughtBack(); await on('home', T + 2 * HOUR);
     const asked = async (at: number) => { relay.asked = 0; await on('phone', at); return relay.asked; };
     const bringing = await asked(T + 3 * HOUR); expect(balance('phone'), 'LIVE a sync that brings it').toEqual(R);
-    expect(bringing, 'LIVE a sync that brings it reads the journal once').toBe(await asked(T + 4 * HOUR));
+    expect(bringing, 'LIVE a sync that brings it reads the journal once, and looks once more before it sends').toBe(await asked(T + 4 * HOUR) + 1);
   }, 60_000);
 
   /** Home logs a newer reading N, closed at once: the phone hears of it by the journal alone. Then home, offline, deletes it. */

@@ -202,10 +202,12 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     a fixed order. The **manifest** (`records:v2:manifest`) lists every page — its item count and a fingerprint (16 hex
     of SHA-256 over its canonical JSON) — and carries both tombstone maps: the completeness oracle and the commit marker.
   - **The publish** (`publishRecordsNowImmediate`, in ONE lane with the pull — `journalState.ts`): before the session's
-    journal pull, `records:v1` only, and `recordsDirty` stays set; after it, `publishJournal` — the pages whose
+    journal pull, `records:v1` only, and `recordsDirty` stays set; after it, a look at the relays' list first (Batch 3b,
+    `journalReadFirst`), then `publishJournal` — the pages whose
     fingerprint differs from the relays' copy, one at a time (a relay or signer failure stops the run before the
     manifest: Reconnect, dirty kept), then the manifest if it changed (the relays' copies, plus every listed page this
-    device couldn't read — never drop what you never saw), then the bridge. Every journal event goes out newer than
+    device couldn't read — never drop what you never saw), then the bridge; a month of which a page is not in yet waits
+    whole, and the bridge with it (Batch 3b, `waits`). Every journal event goes out newer than
     every journal event the device has seen (`minCreatedAt` = `known.seenAt + 1`), so a device whose clock runs behind
     still lands. `recordsDirty` clears only if the four collections are still the published references.
   - **The pull** (`pullJournal`): `fetchAndSync` asks for four d-tags; `records:v1` and the manifest skip
@@ -213,7 +215,8 @@ Phase 4 replaces whole-object LWW settings sync with an append-only **plan event
     the session's first pull: the full check), one query and ONE retry. The parts become one state (`unionParts` —
     tombstones not applied) and merge ONCE through `mergeRecords`, unchanged, into the journal as it is NOW (read again
     after the fetch; no await before the apply). A listed page the relays didn't return is republished from this
-    device's copy, or carried in its manifests. If the next publish would write anything: `recordsDirty` + the repair,
+    device's copy, or carried in its manifests — where enough relays said they were done; else it may be there, unread, and
+    its whole month is carried as listed (Batch 3b). If the next publish would write anything: `recordsDirty` + the repair,
     queued behind the pull. With no manifest (a pre-5b journal), v2 is first written when `records:v1` no longer
     carries this device's journal, or at the next journal write — a pull alone never writes a dozen pages.
   - **The bridge:** `records:v1` carries the whole journal while its JSON is ≤ 40,960 B, else the stub

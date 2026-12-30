@@ -48,6 +48,15 @@ describe('4c emitter audit', () => {
     expect(bal!.ts).toBe(asof!.ts);
   });
 
+  it('⭐ …nor when the clock ticks between the two: a balance typed at either lender and its date carry one ts, on a clock that moves at every look', () => {
+    // mutation: the clock read once for each field, as it was since Batch 3 → red: 1 ms apart (a later reading deleted, the balance then came back under that reading's day)
+    let t = Date.parse('2026-06-10T10:00:00'); const spy = vi.spyOn(Date, 'now').mockImplementation(() => t++);
+    try { useStore.getState().setAdvisorActualBlocBalance(12345); useStore.getState().setCbLoanBalance(23456); } finally { spy.mockRestore(); }
+    const ts = (field: string) => events().find((e) => e.field === field)!.ts;
+    expect(ts('advisorActualBlocBalanceAsOf') - ts('advisorActualBlocBalance'), 'Strike').toBe(0);
+    expect(ts('cbLoanBalanceAsOf') - ts('cbLoanBalance'), 'Coinbase').toBe(0);
+  });
+
   it('roster add emits the whole viewers array, and nothing else', () => {
     useStore.getState().addViewerSlot({ index: 5, pubkeyHex: 'aa', npub: 'npub1x', label: 'Viewer', tier: 'safe', keyVersion: 1 });
     expect(events().map((e) => [e.field, (e.value as unknown[]).length])).toEqual([['viewers', 1]]);

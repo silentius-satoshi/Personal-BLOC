@@ -24,7 +24,7 @@ import {
   buildJournal, pagesToPublish, relayListing, manifestOf, fingerprint, normRecords, pageDTag, pageItemCount, utf8Bytes,
   v1Payload, v1BridgeTarget, V1_STUB, JOURNAL_MANIFEST_DTAG,
 } from './journalPages';
-import { journalKnown, inJournalLane, type JournalKnown } from './journalState';
+import { journalKnown, inJournalLane, journalReadFirst, waits, type JournalKnown } from './journalState';
 import { planMissing } from './planLoad';
 import type { NostrSigner } from '@nostrify/nostrify';
 import type { RecordsState } from '../../simulation/mergeRecords';
@@ -70,22 +70,24 @@ function noteAhead(channel: 'plan' | 'prefs' | 'journal', floorS: number): void 
   const line = clockAheadLog(channel, floorS, Date.now());
   if (line) nostrLog('warn', line);
 }
-const lastRefusal: Partial<Record<PublishChannel, 'size' | 'failed' | 'held' | 'newer'>> = {};
+const lastRefusal: Partial<Record<PublishChannel, 'size' | 'failed' | 'held' | 'newer' | 'unread'>> = {};
 /** May the plan, or a viewer's copy of it, go out from here at all? */
 const mayPublish = (s: StoreState): boolean => s.isAuthenticated && !!s.nostrSigner && !!s.nostrPubkey && !s.viewerMode && isBackupGateSatisfied(s)
   && s.initialSettingsPullDone && !planMissing(s);
 export function refusedForSize(channel: PublishChannel): boolean { return lastRefusal[channel] === 'size'; }
 export function heldWithoutPlan(channel: PublishChannel): boolean { return lastRefusal[channel] === 'held'; }
+/** The hunt's G2 — did part of the journal stay here, its month not in yet? */
+export function monthsUnread(): boolean { return lastRefusal.records === 'unread'; }
 /** 5c — was the last plan refused because another device's came first? */
 export function outrun(): boolean { return lastRefusal.plan === 'newer'; }
 
 // 5b — the journal publishes in the journal lane (journalState.ts): never interleaved with a pull or another publish.
 export function publishRecordsNowImmediate(): Promise<boolean> {
   if (recordsDebounceTimer) { clearTimeout(recordsDebounceTimer); recordsDebounceTimer = null; }   // an immediate publish supersedes any pending debounce — avoids a redundant signer op (NIP-46 round-trip)
-  return inJournalLane(publishRecordsOnce);
+  return inJournalLane(() => publishRecordsOnce());
 }
 
-async function publishRecordsOnce(): Promise<boolean> {
+async function publishRecordsOnce(looked = false): Promise<boolean> {
   delete lastRefusal.records;
   const state = useStore.getState();
   if (!state.isAuthenticated || !state.nostrSigner || !state.nostrPubkey || state.viewerMode || !isBackupGateSatisfied(state)) {   // publish didn't happen (incl. read-only viewer — relay-side backstop; and an unbacked-up generated key)
@@ -97,6 +99,13 @@ async function publishRecordsOnce(): Promise<boolean> {
   if (planMissing(state)) {
     lastRefusal.records = 'held';
     nostrLog('info', 'journal publish held — this device hasn\'t loaded the plan');
+    return false;
+  }
+  if (!looked && state.initialSettingsPullDone) {   // the hunt's B1 — the read, then the write (before the session's first pull records:v1 goes alone, below: over nothing)
+    if (await journalReadFirst().catch(() => false)) return publishRecordsOnce(true);
+    lastRefusal.records = 'failed';
+    useStore.getState().setNostrReconnectNeeded(true);
+    nostrLog('info', 'journal publish waits — the relays\' journal could not be seen');
     return false;
   }
   useStore.getState().setNostrSyncing(true);
@@ -113,6 +122,7 @@ async function publishRecordsOnce(): Promise<boolean> {
       // pages and the manifest wait for the pull (the manifest lists every page the relays hold, so it needs their
       // listing first), and recordsDirty STAYS SET so the publish after the pull writes them. A journal too large for
       // records:v1 waits for the pull too.
+      if (known.unread.size) { lastRefusal.records = 'unread'; return false; }   // …and that pull's own repair, where a month is not in yet: records:v1 waits, as below (the publish after it sends the rest)
       const payload = v1Payload(journal);
       if (utf8Bytes(JSON.stringify(payload)) > PLAIN_STEP_BYTES) { lastRefusal.records = 'failed'; return false; }
       const createdAt = await publishRecords(signer, pubkey, payload, relays, timeout, known.seenAt + 1);
@@ -131,7 +141,7 @@ async function publishRecordsOnce(): Promise<boolean> {
     // it set (the store replaces a collection on every write, so "unchanged" is a reference test). A size refusal clears
     // it too: the same page would be refused again — the next change, or the next pull's repair, tries again.
     const after = useStore.getState();
-    if (after.monthlyLog === journal.entries && after.deletedMonths === journal.deletions && after.dayLog === journal.dayLog
+    if (!r.held && after.monthlyLog === journal.entries && after.deletedMonths === journal.deletions && after.dayLog === journal.dayLog
       && after.deletedDayEvents === journal.dayLogDeletions) useStore.getState().setRecordsDirty(false);
     useStore.getState().setNostrReconnectNeeded(false);
     void publishViewerSnapshotNow();   // fire-and-forget; never affects the owner's own sync result
@@ -139,6 +149,11 @@ async function publishRecordsOnce(): Promise<boolean> {
     if (r.refused.length) {
       lastRefusal.records = 'size';
       nostrLog('warn', `journal too large to sync: ${r.refused.join(', ')} (past ${PLAIN_STEP_BYTES} B plain) — the rest published`);
+      return false;
+    }
+    if (r.held) {   // …it stays unsent: that month goes once its page is in
+      lastRefusal.records = 'unread';
+      nostrLog('info', 'journal published but for the months not in yet');
       return false;
     }
     known.sent = { h: await fingerprint(normRecords(journal)), at: Date.now() };
@@ -154,7 +169,7 @@ async function publishRecordsOnce(): Promise<boolean> {
   }
 }
 
-interface JournalPublishResult { pages: number; manifest: boolean; v1: 'full' | 'stub' | null; refused: string[]; lastAt: number }
+interface JournalPublishResult { held: boolean; pages: number; manifest: boolean; v1: 'full' | 'stub' | null; refused: string[]; lastAt: number }
 
 /**
  * 5b — publish the journal as v2: the pages that differ from the copies the relays hold, ONE AT A TIME, then — only if
@@ -174,7 +189,9 @@ async function publishJournal(
   const refused: string[] = [];
   let pages = 0;
   let lastAt = 0;
+  const held = pagesToPublish(built, known.pages).filter((p) => waits(known, p.page.key, p.h));   // the hunt's G2 — a page of that month is not in yet: its own copy would wipe entries there
   for (const p of pagesToPublish(built, known.pages)) {
+    if (held.includes(p)) continue;
     try {
       lastAt = await publishEncrypted(signer, pubkey, pageDTag(p.page.key), p.page, relays, timeout, known.seenAt + 1);
       known.seenAt = Math.max(known.seenAt, lastAt);
@@ -202,9 +219,10 @@ async function publishJournal(
   }
   // The records:v1 bridge — a pre-5b app reads only records:v1. The whole journal while it fits under the step; past
   // it, the stub. Best-effort: its failure never fails the journal's publish — the next pull finds it behind and repairs.
+  // While any month waits, so does it, whether this device holds something of that month or not: it would go without it.
   let v1: JournalPublishResult['v1'] = null;
   try {
-    const target = await v1BridgeTarget(journal, PLAIN_STEP_BYTES);
+    const target = known.unread.size ? known.v1 : await v1BridgeTarget(journal, PLAIN_STEP_BYTES);
     if (target !== known.v1) {
       const at = target === 'stub'
         ? await publishEncrypted(signer, pubkey, RECORDS_DTAG, V1_STUB, relays, timeout, known.seenAt + 1)
@@ -217,7 +235,7 @@ async function publishJournal(
   } catch (e) {
     nostrLog('warn', 'records:v1 bridge publish failed (best-effort)', e);
   }
-  return { pages, manifest: manifestOut, v1, refused, lastAt };
+  return { held: held.length > 0, pages, manifest: manifestOut, v1, refused, lastAt };
 }
 
 // Phase 4c — publish the append-only plan-events log (compacted) to plan-events:v1. Gate mirrors

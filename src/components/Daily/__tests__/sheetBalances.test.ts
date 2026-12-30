@@ -10,11 +10,11 @@ vi.hoisted(() => {
 vi.mock('../../../lib/nostr/syncEngine', () => Object.fromEntries(['publishPlanEventsNow', 'schedulePlanPublish', 'schedulePrefsPublish', 'publishRecordsNow', 'scheduleRecordsPublish'].map((name) => [name, () => {}])));
 import { useStore } from '../../../store/useStore';
 import {
-  aheadNote, autoCbCollateral, buildEventsFromSheet, collateralAvailableFor, latestReadingForPrefill, moveDone, rebuildEditedReading, saidTogether, totalHoldingsAfter, waitsForItsDay, type SheetState,
+  aheadNote, autoCbCollateral, buildEventsFromSheet, collateralAvailableFor, moveDone, rebuildEditedReading, saidTogether, sheetPrefill, totalHoldingsAfter, waitsForItsDay, type SheetState,
 } from '../eventSheetModel';
 import { planCbCollateralOf } from '../../Almanac/planRun';
 import { changedHere } from '../../SimpleMode/balanceBoxes';
-import { bucketEventToMonth, statedCbCollateral } from '../../../simulation/logUtils';
+import { bucketEventToMonth, coinsHeld } from '../../../simulation/logUtils';
 import { cbMetrics } from '../../../simulation/cbMetrics';
 import { DAY, HOUR, MIN, START, T0, shown, type Reading } from '../../../store/__tests__/balanceWorld';
 import { toLocalISO, todayLocalISO } from '../../../utils/format';
@@ -38,6 +38,11 @@ const save = (s: Partial<SheetState>, on?: string): DayEvent[] => {
   events.forEach((e) => st().addDayEvent(e));
   return events;
 };
+/** What today's sheet opens with: what the app shows, a balance with no date being none yet (EventSheet does this; ONLY WHAT WAS TYPED in coinsAndSheet.test.ts pins it wired). */
+const opens = (at = T0) => sheetPrefill(st().dayLog, {
+  strikeBal: st().advisorActualBlocBalanceAsOf === null ? null : st().advisorActualBlocBalance, strikeCollateral: st().getCurrentBtcHeld(),
+  cbBal: st().cbLoanBalanceAsOf === null ? null : st().cbLoanBalance, cbCollateral: st().cbCollateralBtc, price: 100_000,
+}, at);
 /** The fields as an edit opens them, some then changed. */
 const fields = (e: Reading, changed: Partial<SheetState>): SheetState => ({
   ...SHEET, strikeBal: e.reading.strikeBal, strikeLtv: e.reading.strikeLtv * 100, strikeCollateral: e.reading.strikeCollateral ?? null,
@@ -60,12 +65,13 @@ describe('⭐ STAYS CARRIED (D2)', () => {
     expect(shown(st(), 'cb'), 'STAYS CARRIED the correction lands').toEqual([10_100, day(-1)]);
     expect(shown(st(), 'strike'), 'STAYS CARRIED Strike, from the entry that read it').toEqual([5500, day(-3)]);
   });
-  it('⭐ STAYS CARRIED, less what was changed — a figure corrected in the sheet is read from then on, and only that one', () => {
+  it('⭐ STAYS CARRIED, less what was changed — a figure corrected in the sheet is read from then on, and only that one; the list stays, though nothing is left on it', () => {
+    // mutation: an empty list dropped → red (a reading without one is from before it, and a deleted move could take its coins out of a total typed here)
     const box = rd('box', -1, 7, { strikeBal: 5000, cbBal: 10_000, cbLtv: 0.4, cbCollateral: 2, carried: ['strikeBal', 'cbCollateral'] });
     const after = (changed: Partial<SheetState>) => (rebuildEditedReading(box, fields(box, changed), 100_000) as Reading).reading.carried;
     expect(after({ strikeBal: 5100 }), 'STAYS CARRIED Strike changed').toEqual(['cbCollateral']);
     expect(after({ cbCollateral: 2.1 }), 'STAYS CARRIED the coins changed').toEqual(['strikeBal']);
-    expect(after({ strikeBal: 5100, cbCollateral: 2.1 }), 'STAYS CARRIED both: a reading like any other').toBeUndefined();
+    expect(after({ strikeBal: 5100, cbCollateral: 2.1 }), 'STAYS CARRIED both: all of it read').toEqual([]);
     expect(after({ strikeBal: 5000 }), 'STAYS CARRIED typed as it was').toEqual(['strikeBal', 'cbCollateral']);
     const all = rd('all', -1, 7, { strikeBal: 5000, cbBal: 10_000, cbCollateral: 2 });
     expect('carried' in (rebuildEditedReading(all, fields(all, { cbBal: 11_000 }), 100_000) as Reading).reading, 'STAYS CARRIED an entry that read them all').toBe(false);
@@ -137,29 +143,30 @@ describe('⭐ SAID NOW IS NEVER BEHIND, a save from the sheet (D4)', () => {
 
 describe('the sheet and an entry dated ahead (rule 3, D3; AHEAD-ENTRY)', () => {
   const move = (kind: 'deposit' | 'withdraw', d: number): DayEvent => ({ id: 'm', date: day(d), ts: 1, kind, target: 'strike', amount: 0.25 });
-  it('⭐ AHEAD-ENTRY, the sentence — on a balance, and on coins, dated more than two days ahead; two days on is not ahead', () => {
+  it('⭐ AHEAD-ENTRY, the sentence — on a balance, and on coins at either lender (Batch 3b: a move counts there by itself), dated more than two days ahead; two days on is not ahead', () => {
     // mutations: the note gone from the sheet → red; shown for a day that counts already → red
     expect([1, 2, 3].map((d) => waitsForItsDay(day(d), T0))).toEqual([false, false, true]);
     expect(aheadNote('balance')).toBe('This date is in the future. The balance counts from that day.');
     expect(aheadNote('coins')).toBe('This date is in the future. The coins count from that day.');
     const sheet = code('Daily/EventSheet.tsx');
-    expect(sheet, 'AHEAD-ENTRY what it is asked about: the entry\'s own day, else the day the sheet writes to').toMatch(/const ahead = !waitsForItsDay\(editEvent \? editEvent\.date : effectiveDate, Date\.now\(\)\) \? null\s*: type === 'setBalance' \? 'balance' : type === 'collateral' && effectiveTarget !== 'cb' \? 'coins' : null;/);
+    expect(sheet, 'AHEAD-ENTRY what it is asked about: the entry\'s own day, else the day the sheet writes to').toMatch(/const ahead = !waitsForItsDay\(editEvent \? editEvent\.date : effectiveDate, Date\.now\(\)\) \? null\s*: type === 'setBalance' \? 'balance' : type === 'collateral' \? 'coins' : null;/);
     expect(sheet).toContain('{ahead && <div className={styles.note} data-testid="ahead-note">{aheadNote(ahead)}</div>}');
   });
-  it('the prefill — the newest reading that counts, never one that waits: a Save left unedited would state its figures as today\'s', () => {
+  it('the sheet\'s start — the last reading it goes by is one that counts, never one that waits for its day: with it came figures that aren\'t today\'s', () => {
     const log = [rd('now', 0, T0, { strikeBal: 5000 }), rd('near', 2, T0, { strikeBal: 6000 }), rd('far', 9, T0, { strikeBal: 7000 })];
-    expect(latestReadingForPrefill(log, T0)?.id).toBe('near');
-    expect(latestReadingForPrefill(log, T0 + 7 * DAY)?.id, 'its day come').toBe('far');
+    const start = (at: number) => sheetPrefill(log, { strikeBal: null, strikeCollateral: 0, cbBal: null, cbCollateral: 0, price: 100_000 }, at)?.strikeBal;
+    expect(start(T0)).toBe(6000);
+    expect(start(T0 + 7 * DAY), 'its day come').toBe(7000);
   });
-  it('⭐ STAYS CARRIED, the sheet\'s start — what the newest reading only carried comes from the entry that states it, with that one\'s LTV: a Save left as it is would say the older figure as read today, over one read since', () => {
-    // mutations: the newest reading taken whole → red; the coins passed over → red
+  it('⭐ ONLY WHAT WAS TYPED, the sheet\'s start — its boxes open with what the app shows now, whoever said it and wherever; an LTV is the last reading\'s while its own figures stand, else worked out; empty where the journal has no reading', () => {
+    // mutations: the last reading's figures taken → red (Strike back at 1,000, the coins at 2); its LTV kept beside another balance → red
+    const start = (...log: DayEvent[]) => { useStore.setState({ ...START }, true); log.forEach((e) => st().addDayEvent(e)); const r = opens(); return r && [r.strikeBal, r.strikeLtv, r.cbBal, r.cbLtv, r.cbCollateral]; };
     const whole = rd('a', -3, T0 - 3 * DAY, { strikeBal: 1000, strikeLtv: 0.1, strikeCollateral: 1, cbBal: 10_000, cbLtv: 0.3, cbCollateral: 2 }), strike = rd('b', -1, T0 - DAY, { strikeBal: 5200, strikeLtv: 0.25, strikeCollateral: 1 });
     const box = rd('c', 0, T0, { strikeBal: 1000, strikeLtv: 0.1, cbBal: 12_000, cbLtv: 0.35, cbCollateral: 2, carried: ['strikeBal', 'cbCollateral'] });   // the Coinbase box, on a phone that hadn't heard of b
-    const start = (...log: DayEvent[]) => { const r = latestReadingForPrefill(log, T0)!; return [r.id, r.reading.strikeBal, r.reading.strikeLtv, r.reading.cbBal, r.reading.cbLtv, r.reading.cbCollateral]; };
-    expect(start(whole, strike, box), 'STAYS CARRIED the sheet\'s start').toEqual(['c', 5200, 0.25, 12_000, 0.35, 2]);
-    expect(start(whole, strike, box, { id: 'k', date: day(0), ts: T0 - HOUR, kind: 'cbCollateralReading', cbCollateral: 2.5 }), 'STAYS CARRIED the coins, typed in Settings').toEqual(['c', 5200, 0.25, 12_000, 0.35, 2.5]);
-    expect(start(box), 'STAYS CARRIED nothing states it: as it was carried').toEqual(['c', 1000, 0.1, 12_000, 0.35, 2]);
-    expect(latestReadingForPrefill([whole, strike], T0), 'STAYS CARRIED a reading of the sheet\'s, as it is').toBe(strike);
+    expect(start(whole, strike, box), 'ONLY WHAT Strike as b read it, its LTV from it: 5,200 on 1 ₿').toEqual([5200, 0.052, 12_000, 0.35, 2]);
+    expect(start(whole, strike, box, { id: 'k', date: day(0), ts: T0 - HOUR, kind: 'cbCollateralReading', cbCollateral: 2.5 }), 'ONLY WHAT the coins as Settings has them: 12,000 on 2.5 ₿').toEqual([5200, 0.052, 12_000, 0.048, 2.5]);
+    expect(start(whole), 'ONLY WHAT the last reading\'s own figures stand: its LTVs too').toEqual([1000, 0.1, 10_000, 0.3, 2]);
+    expect(start(), 'ONLY WHAT no reading yet').toBeNull();
   });
   it('a move being edited — backed out of the total only where it has counted, and a withdrawal given back to its cap', () => {
     expect([move('deposit', 0), move('withdraw', 0), move('deposit', 9), move('withdraw', 9)].map((e) => moveDone(e, T0))).toEqual([0.25, -0.25, 0, 0]);
@@ -171,7 +178,7 @@ describe('the sheet and an entry dated ahead (rule 3, D3; AHEAD-ENTRY)', () => {
 
 describe('⭐ THE COINS FOLLOW THE MOVE', () => {
   // Until this piece a move at Coinbase asked for the new liquidation price, and that one moved the Safety card. Now it is worked out from the coins.
-  const field = (dir: 'deposit' | 'withdraw', amount: number | null, over: Partial<{ type: SheetState['type']; effectiveTarget: 'strike' | 'cb' | 'cold' }> = {}, held: number | null = statedCbCollateral(st().dayLog)) =>
+  const field = (dir: 'deposit' | 'withdraw', amount: number | null, over: Partial<{ type: SheetState['type']; effectiveTarget: 'strike' | 'cb' | 'cold' }> = {}, held: number | null = coinsHeld(st().dayLog, 'cb')) =>
     autoCbCollateral(1, held, { type: 'collateral', collateralDir: dir, effectiveTarget: 'cb', amount, ...over });
   /** The Safety card's liquidation price, for $43,000 owed. */
   const price = () => Math.round(cbMetrics(43_000, st().cbCollateralBtc, 100_000, 75).liqPrice);
@@ -193,17 +200,18 @@ describe('⭐ THE COINS FOLLOW THE MOVE', () => {
     st().addDayEvent(rd('r', -3, T0 - 3 * DAY, { cbBal: 43_000, cbCollateral: 1 })); st().setCbCollateralBtc(2);
     expect([field('withdraw', 0.1), field('deposit', 0.1), field('withdraw', null), field('withdraw', 5)], 'THE COINS held, moved; none typed yet; more than there are').toEqual([1.9, 2.1, 2, 0]);
     expect([field('withdraw', 0.1, { effectiveTarget: 'strike' }), field('withdraw', 0.1, { effectiveTarget: 'cold' }), field('withdraw', 100, { type: 'draw' }), field('withdraw', 0.1, {}, null)], 'THE COINS the field as it was').toEqual([1, 1, 1, 1]);
-    expect(statedCbCollateral([]), 'THE COINS a new plan\'s sample is nobody\'s').toBeNull();
+    expect(coinsHeld([], 'cb'), 'THE COINS a new plan\'s sample is nobody\'s').toBeNull();
   });
-  it('⭐ THE COINS FOLLOW THE MOVE, wired — the field shows them until they are typed; never on an edit or a past day, where the sheet says that the price waits for the balances', () => {
-    // mutations: the field on the last reading's coins → red; a typed figure overwritten by the next keystroke in the amount → red; the edited withdrawal counted twice in the warning → red
+  it('⭐ THE COINS FOLLOW THE MOVE, wired — the field shows them until they are typed; never on an edit or a past day, where the move counts by itself (Batch 3b) and the sheet says no more that the price waits', () => {
+    // mutations: the field on the last reading's coins → red; a typed figure overwritten by the next keystroke in the amount → red; the edited withdrawal counted twice in the warning → red; the old sentence back → red
     const sheet = code('Daily/EventSheet.tsx');
-    expect(sheet).toMatch(/const cbCoins = isEdit \|\| isPast \|\| cbCollTouched \? cbCollateral\s*: autoCbCollateral\(cbCollateral, statedCbCollateral\(dayLog\), \{ type, collateralDir, effectiveTarget, amount \}\);/);
-    expect(sheet, 'what is saved').toMatch(/const state: SheetState = \{[^}]* cbCollateral: cbCoins, [^}]*\};/);
+    expect(sheet).toMatch(/const cbCoins = isEdit \|\| isPast \|\| cbCollTouched \? cbCollateral\s*: autoCbCollateral\(cbCollateral, coinsHeld\(dayLog, 'cb'\), \{ type, collateralDir, effectiveTarget, amount \}\);/);
+    expect(sheet, 'what is saved').toMatch(/const state: SheetState = \{[^}]* cbCollateral: cbCoins, buyUsd,/);
     expect(sheet, 'what is shown').toContain('label="Coinbase collateral (BTC)" value={cbCoins ?? 0} onChange={(v) => { setCbCollateral(v); setCbCollTouched(true); }}');
     expect(sheet.match(/setCbCollTouched\(false\)/g), 'at each opening, and when it closes').toHaveLength(2);
     expect(sheet, 'the warning: the cap less the amount, for the cap gives an edit its own back').toMatch(/if \(targetRules\.ltvWarnVenue === 'cb'\) \{\s*const postColl = collateralAvailable - amt;/);
-    expect(sheet).toContain("`Removing collateral raises your liquidation price.${isPast ? ' It shows once you log your Coinbase balances.' : ''}`");
+    expect(sheet).toContain("? 'Removing collateral raises your liquidation price.'");
+    expect(sheet, 'it shows now').not.toContain('once you log your Coinbase balances');
   });
 });
 
@@ -221,6 +229,6 @@ describe('the sheet\'s Coinbase figures', () => {
     const sheet = code('Daily/EventSheet.tsx');
     expect(sheet).toContain('const currentCbBalance = accruedCbBalance(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf);');
     expect(sheet).toContain('const est = postColl > 0 ? currentCbBalance / (postColl * btcPrice) : Infinity;');
-    expect(sheet.match(/\bcbLoanBalance\b/g), 'the balance as entered: picked, handed to its interest and that alone').toHaveLength(3);
+    expect(sheet.match(/\bcbLoanBalance\b/g), 'the balance as entered: picked, handed to its interest, and what the box opens with — that alone').toHaveLength(4);
   });
 });

@@ -47,8 +47,8 @@ Any non-`'strike'` value reads as `'cb'`, so an unknown value can never inflate 
 **EventSheet:**
 - The Strike | Coinbase toggle for draw/paydown is ADD-only and renders only with `hasCbLoan`. Without a loan the
   venue collapses to Strike — the **opposite** of cold, which never depends on the loan.
-- A CB flow is written **alone** (`DEBT_TARGET_RULES.cb.needsReading` is false), because writing a reading would
-  re-state the stale pre-filled CB balance.
+- A CB flow is written **alone** (`DEBT_TARGET_RULES.cb.needsReading` is false): a reading written with it would have
+  re-stated the stale pre-filled CB balance (until Batch 3b; it would only carry it now).
 - A CB borrow shows its fee before save. The fee basis is `accruedCbBalance`; a past-dated borrow is priced at
   log-time balance.
 - The Strike-minimum readout is hidden for a CB paydown.
@@ -65,16 +65,19 @@ needs its own spec.
 **Backup validator:** a draw/paydown `target` must be absent, `'strike'` or `'cb'`; `fee` must be absent or finite ≥ 0.
 A pre-change backup still validates.
 
-⚠ **TWO PRE-EXISTING DEFECTS — characterised, NOT fixed (each has a test pinning current behaviour):**
-1. **The stale Coinbase prefill erases accrued interest.**
-   - A today-dated EventSheet pre-fills the reading's CB balance from the last reading and requires it.
-   - Saved unedited, it is the newest reading that states the balance: the old balance, under today's date.
-   - `accruedCbBalance` then restarts its clock and the interest since the prior reading vanishes. It needs no borrow.
-   - `unreconciledCbFlows(dayLog)` is the first signal the app has ever had that a reading's CB balance is stale: CB
-     flows after the latest CB-bearing reading, ordered by (date, then `orderTs`) — `deriveStrikeCollateral`'s rule, copied.
+⚠ **TWO PRE-EXISTING DEFECTS — the first is mended (Batch 3b); the second is characterised, NOT fixed (a test pins current behaviour):**
+1. **The stale Coinbase prefill erased accrued interest.**
+   - A today-dated EventSheet pre-filled the reading's CB balance from the last reading and required it. Saved unedited, it was
+     the newest reading that states the balance: the old balance, under today's date. `accruedCbBalance` then restarted its
+     clock and the interest since the prior reading vanished. It needed no borrow.
+   - Since Batch 3b a box nobody typed in is only carried, so a borrow, a buy or a deposit saved beside it moves no balance and
+     no date. "Set balance" saved with nothing typed says that all of it stands, and its Coinbase box opens with what is owed
+     today, the interest in (`cbFieldStart`, as every Coinbase field does): the clock restarts from there, and none is lost.
+   - `unreconciledCbFlows(dayLog)` is the app's signal that a balance is old: CB flows after the latest reading that STATES a CB
+     balance, ordered by (date, then `orderTs`), the anchor's rule, copied. A borrow or a paydown there is journal-only and moves
+     no balance.
    - The EventSheet shows it pre-save (`staleCbBalanceNote`) as a hint with a suggested balance that excludes
-     interest. It never prefills and never anchors.
-   - Interest-only staleness stays undetected; prefilling from `accruedCbBalance` is the candidate fix.
+     interest. It never prefills and never anchors, and it stays until a balance is typed.
 2. **A re-roll never clears a flow field the month no longer has.**
    - `rerollMonth` writes `{ ...existing, ...rollupEntry }`, and `rollupMonth` only emits keys for the flows present.
    - So deleting a month's last Strike draw while other events keep the month alive leaves `expensesActual` stale.
@@ -329,17 +332,17 @@ newer entry: of 40,000 invented histories of one, two and three devices, 8,531 e
 **What a reading states** (`reading.carried`, read only through `statedFigure`). A reading always holds Strike's balance, and one with a
 Coinbase balance holds its coins too, so a save of one figure used to state the others as if they had been read that day. Now the reading names
 what it only copied, and that sets nothing: no balance, no coins, no date, no answer to `unreconciledCbFlows`. No list = it states all it holds (every
-entry from before Batch 3, and one logged in the sheet). ⚠ One thing it does give (v1.1): with the last entry that stated Coinbase's coins deleted, the newest that still
-carries them stands in (`deriveCbCollateral`). A device set up later held only a new plan's sample, 1.48 ₿, and worked out a cushion from it. `statedCbCollateral` stays null, so the
-Safety card asks for them. `emitBalanceReading` writes the list; an edit in the sheet keeps it, less what was changed
-(`rebuildEditedReading`). A box that holds a balance beside other figures states it only where it was CHANGED there (`SimpleMode/balanceBoxes.ts`'s
+entry from before Batch 3, and one logged in the sheet before Batch 3b). ⚠ One thing it does give (v1.1): with no entry left that states a lender's coins, the newest that still
+carries them is the start (`coinsHeld`, the next section). A device set up later held only a new plan's sample, 1.48 ₿, and worked out a cushion from it. `statedCbCollateral` stays null, so the
+Safety card asks for them. `emitBalanceReading` writes the list, and so does the entry sheet (Batch 3b, the next section); an edit in the sheet keeps it, less what was changed,
+and keeps it though nothing is left on it (`rebuildEditedReading`). A box that holds a balance beside other figures states it only where it was CHANGED there (`SimpleMode/balanceBoxes.ts`'s
 `changedHere`: the Safety card's Strike box, Quick Setup); saved for its credit line alone, it logs nothing. The Coinbase box holds one figure: Save states it.
 
 **Dated ahead** (`readingHorizon`: today and two days on, for a device in another time zone may be a day ahead). A reading, a typed balance or a move
 of coins (Strike's, Coinbase's, cold; with its other half and the reading saved with it) dated later sets nothing until its day, and hides nothing: the one
 before it stays in force. The sheet says so (`aheadNote`), and the Journal lists every entry dated past today under "Dated ahead" (`datedAhead`), each
-with its edit and its Delete — before, a mistyped date put an entry where no screen could reach it. The sheet's prefill passes one by too, and takes a figure the
-newest reading only carried from the entry that states it (`latestReadingForPrefill`): a Save left as it is would say the older figure as read today.
+with its edit and its Delete — before, a mistyped date put an entry where no screen could reach it. The sheet's boxes take nothing from one either: they open with what the
+app shows (`sheetPrefill`).
 
 **When it is worked out** — these, and no other way:
 
@@ -389,8 +392,8 @@ that say nothing as things stand go (`spare`): never the balance that stands, th
 
 **Coinbase's liquidation price is not a balance.** It was the third figure a reading set (`reading.cbLiqPrice`, "New Coinbase liquidation price"), so an old typed one rode on and
 was dated by new readings. It is worked out now: the debt with its interest ÷ (coins × 86%), `cbMetrics().liqPrice`. An old entry may still hold one: nothing reads it, and an
-edit drops it. The stored pair goes to 0 and null at the first journal action (`refreshBalances`), so an older app works it out too. ⚠ It is as good as the coins: the sheet
-carries a move at Coinbase into them (`autoCbCollateral`), and the Safety card asks for them while the journal says none (`statedCbCollateral` null: what the store holds may
+edit drops it. The stored pair goes to 0 and null at the first journal action (`refreshBalances`), so an older app works it out too. ⚠ It is as good as the coins: every
+move at Coinbase is counted into them (`coinsHeld`), and the Safety card asks for them while the journal says none (`statedCbCollateral` null: what the store holds may
 then be a new plan's sample).
 
 **`emitBalanceReading(overrides)`** — how the Safety card's boxes, Quick Setup, onboarding and the collateral fields (Settings, the Advisor tab) log a reading: one write path, a journaled
@@ -399,7 +402,7 @@ balance is given. A `strikeCollateral` makes it a coins reading, its LTV on the 
 
 **The date's own field.** `advisorActualBlocBalanceAsOf` and `cbLoanBalanceAsOf` are synced with their figures and written only with them: the setters for a date alone are gone.
 
-**Named limits.**
+**Named limits** (the coins' own are in the next section).
 - A device not updated yet goes by the log's last word, and still sends one at every action: in 10,000 mixed runs it ended wrong 954 times and the updated one beside it 445. Update
   every device first.
 - What an older app had already lost stays lost until the next balance.
@@ -413,6 +416,62 @@ balance is given. A `strikeCollateral` makes it a coins reading, its LTV on the 
 
 Tests: `balances.test.ts` (the rule), `balancesStore.test.ts` (every way in, through the store), `balancesRestore.test.ts` (the restore and its Undo), `balancesBench.test.ts` (random histories, judged by what was read
 and typed), `sheetBalances.test.ts` and `datedAhead.test.tsx` (the sheet, the group), `workedOut.test.tsx` (the price), `e2e/balances.spec.ts`; `readingAnchors.test.ts` keeps §5b's questions, with today's answers.
+
+---
+
+## The coins at both lenders, and what the entry sheet states (Batch 3b, BL101 — store stays v21, NO bump)
+
+(Spec `pbloc-spec-batch-3b-v1`, out of a hunt around Batch 3's rule. Its sync half — the journal looks at the relays before it goes out — is in `docs/claude/nostr.md`
+§ Sync Architecture.)
+
+**In plain words.** The coins at Strike and at Coinbase are counted one way: the last total you stated, and every move there since. What you don't type in the entry sheet, the
+entry doesn't say. A move you delete takes its coins with it.
+
+🔴 **THE COINS** — `coinsHeld(dayLog, venue, now, statedOnly)`, `simulation/logUtils.ts`, for `'strike'` and `'cb'` alike:
+1. The start is the newest total that was STATED: by day, then `orderTs`, then the larger id, so that every device picks the same one. None stated: the newest that was only carried, in
+   its place.
+2. Plus every deposit there STRICTLY after it, less every withdrawal. A move saved with its reading shares its place, and a stated total holds it already; one dated before it is in it too.
+3. Never below zero. Nothing dated past `readingHorizon` counts until its day. Null where the journal says no total: the caller's cache stands, and a move alone moves nothing.
+
+Three doors: `deriveStrikeCollateral` (`getCurrentBtcHeld()`), `deriveCbCollateral`, and `statedCbCollateral`, which passes over a carried start (the Safety card asks where it is null). Until this batch
+Coinbase's coins were the newest total alone, so a move there logged late, corrected or deleted changed neither the liquidation price nor the cushion until a balance was logged. Of 1,000 invented
+owners who log late, slip, log twice and delete, 831 ended with wrong coins, 542 of them with more than there is; now none.
+
+**A month's own figure** (`rollupMonth`, `priorStocksForMonth`) is Strike's coins as its last reading states them, or, where that one only carried them, as the journal gives them at that place
+(`strikeCoinsAt`): a move before it may have come, gone or changed since.
+
+**A move and the total saved with it go together** (`ownReadingAfterEdit`: same day, same place) when the move is corrected, deleted or brought back:
+
+| The total saved with the move | Moves with it |
+|---|---|
+| only carried (on the reading's `carried` list) | always: it is the sheet's own sum |
+| typed (there is a list, and it isn't on it) | never |
+| in an entry from before the list | where it holds the move: what the journal gave before it, moved by it |
+
+The deletion and the total it moved carry ONE stamp (`withoutMove`, `dayLogSlice.ts`), and an Undo — a restore's "bring them back" is the same one — puts back only what its delete took. ⚠ Without the stamp
+a total typed without the move looks just like one the move was taken out of: 1 ₿ typed beside a 0.45 withdrawal stayed 1 at the delete and came back as 0.55.
+⚠ A deletion that takes nothing out is stamped past every reading saved with the move, or the two could carry one stamp by chance: on a phone ten minutes behind the Mac that logged the entry, a total
+typed over (0.7) and then the move's deletion were each "one past" the Mac's stamp, and the Undo made it 0.25. A carried total written again since the delete is
+put right all the same, unless it holds the move already. A move whose date or lender is changed takes no total along, as before.
+
+**What the sheet states.** Today's boxes open with what the app shows (`sheetPrefill`): the balances on the screen (Coinbase's with its interest, `cbFieldStart`; one nobody ever dated is no figure yet: the last reading's instead), Coinbase's coins, and the
+LTVs, the last reading's while its figures stand, else worked out. No reading in the journal: they open empty. What nobody typed (`untouched`) goes on the reading's `carried` list. "Set balance" with nothing
+typed says that all of it stands, but for coins no entry ever stated (`neverStated`): those may be the sample a new plan starts with, and stay carried, Save after Save. ⚠ Before, the boxes opened with the last
+entry's figures and every Save stated them: a buy logged after a balance or coins typed in Settings brought the old ones back, dated today.
+
+**The month's sign-off opens with that month's figures**: `DailyModeView` makes the ReviewSheet as it opens, for its boxes take their start once, when the sheet is made. **The day moves on**: with the Journal open
+over midnight, "today" becomes the new day (`openedOn`); a day picked stays, and an open sheet keeps its own until it is closed.
+
+**Named limits.**
+- A total the sheet wrote before this batch can't be told from a typed one, and counts as stated: a move logged late for a day before it is held to be in it. One fresh balance with the coins typed in, and all is
+  counted from there.
+- A move logged late for a day whose total was typed counts again: the app can't know which came first. ⚠ At Coinbase that is new with this batch — a move there counted nothing by itself until now — and with a deposit
+  it shows more coins than there are (1 of 8,000 figures in journals that `main` wrote; 30 wrong ones are put right).
+- A device not updated yet doesn't count Coinbase's moves by themselves. Update every device.
+- Coins only ever stated at Strike, that entry deleted: a phone set up later asks nothing and shows none.
+
+Tests: `coinsAndSheet.test.ts` (the coins, a move and its total, what is typed; through the sheet's own builders and the store), `openJournal.test.tsx` (the sign-off's boxes, the day), `strikeCollateral.test.ts`,
+`journalOrder.test.ts` and `journalOrderStore.test.ts`, `e2e/sheetFigures.spec.ts`.
 
 ---
 
