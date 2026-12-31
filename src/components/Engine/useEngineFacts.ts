@@ -12,7 +12,7 @@ import { DEFAULT_BREAKER_REARM_MONTHS } from '../Almanac/supportPolicyView';
 import { useBtcHistory } from '../../hooks/useBtcHistory';
 import { useLivePrice } from '../../hooks/useLivePrice';
 import { useNow } from '../../hooks/useClock';
-import { feedStateOf } from '../../lib/shownPrice';
+import { useMarketPrice, usePriceState } from '../../hooks/useShownPrice';
 import { todayLocalISO } from '../../utils/format';
 import { buildMonthRollup } from '../Daily/calendarModel';
 import { getCurrentStrategyMonth } from '../../simulation/runAdvisor';
@@ -38,7 +38,6 @@ export function useEngineFacts(): EngineFacts {
   const todayISO = todayLocalISO();
   const support = useMemo(() => supportToday(todayISO), [todayISO]);
   const base = useStore(useShallow(selectSafetyViewInputs));
-  const priceMode = useStore((s) => s.btcPriceMode);
   const safety = useMemo<SafetyViewInputs>(() => ({ ...base, supportToday: support }), [base, support]);
 
   const pm = usePlanMonth();
@@ -52,7 +51,9 @@ export function useEngineFacts(): EngineFacts {
   );
 
   const { candles } = useBtcHistory('1H');
-  const live = useLivePrice({ perSecond: true });
+  useLivePrice({ perSecond: true });   // (holds the per-second channel)
+  const market = useMarketPrice();
+  const priced = usePriceState();
 
   const now = useNow(60_000);
   const cycle = useMemo(() => {
@@ -61,12 +62,13 @@ export function useEngineFacts(): EngineFacts {
     return leg !== null && view !== null ? { leg, view } : null;
   }, [now]);
 
-  const livePrice = live?.price ?? null;
-  const liveAt = live?.at ?? null;
-  const feed: FeedState = feedStateOf(priceMode, live, now);   // ONE rule with the Dashboard's and the Journal's (BL72)
+  const livePrice = market.price;
+  const liveAt = market.at;
+  const feed: FeedState = priced.kind === 'typed' ? 'manual' : priced.kind === 'none' ? 'off' : priced.kind === 'heard' ? 'stale' : 'live';   // ONE state with the Dashboard's and the Journal's (Batch 1b)
+  const level = priced.level;
   return useMemo(
-    () => ({ safety, month, moveBringsCbWithin, halt, cycle, candles, feed, livePrice, liveAt }),
-    [safety, month, moveBringsCbWithin, halt, cycle, candles, feed, livePrice, liveAt],
+    () => ({ safety, month, moveBringsCbWithin, halt, cycle, candles, feed, livePrice, liveAt, level }),
+    [safety, month, moveBringsCbWithin, halt, cycle, candles, feed, livePrice, liveAt, level],
   );
 }
 

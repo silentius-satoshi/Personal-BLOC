@@ -1,8 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { usePageVisibility } from './usePageVisibility';
+import { agree } from '../lib/liveFeed';
 import { HISTORY_TIMEOUT_MS, withTimeLimit } from '../utils/timeLimit';
 import {
-  historyTime, isDrawable, isOld, isWellFormed, msUntilOld, readHistory, subscribeHistory, writeHistory,
+  historyTime, isDrawable, isOld, isWellFormed, msUntilOld, readHistory, subscribeHistory, writeHistory, type HistoryEntry,
 } from '../lib/btcCandlesCache';
 
 export type ChartRange = '1H' | '1D' | '1W';
@@ -18,6 +19,35 @@ export const RANGE_CFG: Record<ChartRange, { granularity: number; count: number 
   '1D': { granularity: 900,  count: 96  },   // 15-min candles, last day
   '1W': { granularity: 3600, count: 168 },   // 1-hr candles, last week
 };
+
+/** The host's newest close and its time, for the live feed when Coinbase answers neither way (Batch 1b): this device's copy of the last hour where it is under a
+ *  minute old (a LIVE strip on screen keeps it so), else asked for, and kept. A wild one never counts: the last does where the one before it agrees; else the one of
+ *  the two that agrees with the close before them, the newer if both do; else none, this minute. */
+export async function hostClose(): Promise<{ price: number; at: number } | null> {
+  const { granularity, count } = RANGE_CFG['1H'], ms = granularity * 1000;
+  const newest = (e: HistoryEntry): { price: number; at: number } | null => {
+    const [last, before, third] = e.candles.slice(-3).reverse() as [Candle, Candle, Candle?];   // (two at least: `isWellFormed`)
+    const near = (a: Candle, b?: Candle): boolean => b !== undefined && agree(a.price, b.price);
+    const one = near(last, before) || near(last, third) ? last : near(before, third) ? before : null;
+    return one && { price: one.price, at: Math.min(e.at, one.t + ms) };
+  };
+  const held = readHistory('1H');
+  if (isDrawable(held, ms, Date.now()) && Date.now() - held.at < REFRESH_MS) return newest(held);
+  const candles = await askHost(granularity, count);
+  const landed = { at: Date.now(), candles };
+  if (!isWellFormed(landed)) return null;
+  writeHistory('1H', candles, landed.at, ms, landed.at);
+  return newest(landed);
+}
+
+/** One range's candles from the host, inside the time limit (BL23: the request and its body, so a stalled one ends as failed). */
+function askHost(granularity: number, count: number, outer?: AbortSignal): Promise<Candle[]> {
+  return withTimeLimit(HISTORY_TIMEOUT_MS, async (signal) => {
+    const res = await fetch(`/api/btc-candles?granularity=${granularity}`, { signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return parseCandles(await res.json() as number[][], count);
+  }, outer);
+}
 
 const REFRESH_MS = 60_000;   // slow refresh while visible — historical rates must NOT be polled frequently
 
@@ -76,13 +106,7 @@ export function useBtcHistory(range: ChartRange): { candles: Candle[]; loading: 
     async function fetchCandles() {
       setLoading(true);
       try {
-        // BL23 — the request and its body inside the time limit, so a stalled request ends as failed.
-        const raw = await withTimeLimit(HISTORY_TIMEOUT_MS, async (signal) => {
-          const res = await fetch(`/api/btc-candles?granularity=${granularity}`, { signal });
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return await res.json() as number[][];
-        }, outer.signal);
-        const parsed = parseCandles(raw, count);
+        const parsed = await askHost(granularity, count, outer.signal);
         if (!cancelled) {
           const landed = Date.now();
           // The cache keeps it unless it is older than the history it holds (an edge-cached copy): never newer → older.

@@ -14,11 +14,10 @@ vi.mock('../../../store/useStore', async (importActual) => {
   const { useStore: real } = await importActual<typeof import('../../../store/useStore')>();
   return { useStore: Object.assign((pick: (s: ReturnType<typeof real.getState>) => unknown) => pick(real.getState()), real) };
 });
-// The Safety card, drawn alone: no chart, no host asked, the price as saved.
+// The Safety card, drawn alone: no chart, no host asked. Its price is the app's own state (Batch 1b), here the saved one, heard as the test begins.
 vi.mock('zustand/react/shallow', () => ({ useShallow: (pick: unknown) => pick }));
 vi.mock('../../SimpleMode/PriceChart', () => ({ PriceChart: () => null }));
 vi.mock('../../../hooks/useMorphoRate', async (importActual) => ({ ...(await importActual<object>()), useMorphoRate: () => ({ rate: { borrowApy: null }, loading: false }) }));
-vi.mock('../../../hooks/useShownPrice', () => ({ useShownPrice: () => 100_000 }));
 import { useStore } from '../../../store/useStore';
 import { SafetyDashboard } from '../../SimpleMode/SafetyDashboard';
 import { CoinbaseLoanMain } from '../CoinbaseLoanMain';
@@ -35,7 +34,7 @@ const NOW = Date.UTC(2026, 10, 13);
 const START = { ...useStore.getState() };
 beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
-  useStore.setState({ ...START, hasCbLoan: true, btcPrice: 100_000, cbLoanBalance: 43_000, cbLoanBalanceAsOf: '2026-11-03', cbAprPct: 7.3, cbCollateralBtc: 1, cbLiquidationPrice: 12_345, cbLiquidationPriceAsOf: '2026-11-03' }, true);
+  useStore.setState({ ...START, hasCbLoan: true, btcPrice: 100_000, btcPriceUpdatedAt: NOW, cbLoanBalance: 43_000, cbLoanBalanceAsOf: '2026-11-03', cbAprPct: 7.3, cbCollateralBtc: 1, cbLiquidationPrice: 12_345, cbLiquidationPriceAsOf: '2026-11-03' }, true);
 });
 afterEach(() => { vi.useRealTimers(); });
 

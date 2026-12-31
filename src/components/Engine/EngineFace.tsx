@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
-import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { MOTION_NOTE, useReducedMotion } from '../../hooks/useReducedMotion';
 import { useEngineFacts } from './useEngineFacts';
 import { ENGINE_MAX_W, SHEET_MQ, cardPlace, engineScene, type Rect, type TubeFrame } from './engineScene';
 import {
@@ -234,6 +234,7 @@ export default function EngineFace() {
           />
         </div>
         {phone && <p className={styles.subUnder} data-engine-under="">{status.sub}</p>}
+        {reducedMotion && <p className={styles.note} data-motion-note="">{MOTION_NOTE}</p>}
         {scene.tried && <p className={styles.note}>{TRIED_NOTE}</p>}
         {stroke !== null && (
           <section className={styles.stroke} aria-label={MONTH_TITLE} data-engine-month="">

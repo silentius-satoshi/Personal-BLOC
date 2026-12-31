@@ -1,5 +1,6 @@
 import { useStore } from '../../store/useStore';
-import { useBtcPrice } from '../../hooks/useBtcPrice';
+import { PriceBadge } from '../ui/PriceBadge';
+import { SavedPriceAge } from '../ui/SavedPriceAge';
 import { NumberInput } from '../ui/NumberInput';
 import { getCollateralForTier } from '../../simulation/runBlocYearOne';
 import { getCurrentStrategyMonth, isStrategyComplete, getNdpStatus } from '../../simulation/runAdvisor';
@@ -24,11 +25,7 @@ export function AdvisorSidebar() {
   const blocApr           = useStore((s) => s.blocApr);
   const creditLine        = useStore((s) => s.creditLine);
   const btcPrice          = useStore((s) => s.btcPrice);
-  const setBtcPrice       = useStore((s) => s.setBtcPrice);
-  const setBtcPriceMode   = useStore((s) => s.setBtcPriceMode);
   const activeTier        = useStore((s) => s.activeTier);
-  const { livePrice, isStale } = useBtcPrice();
-  const isSynced          = livePrice !== null && Math.abs(btcPrice - livePrice) < 1;
   const cbLoanBalance     = useStore((s) => s.cbLoanBalance);
   const cbCollateralBtc   = useStore((s) => s.cbCollateralBtc);
   const cbAprPct          = useStore((s) => s.cbAprPct);
@@ -58,28 +55,10 @@ export function AdvisorSidebar() {
       <div className={styles.section}>
         <div className={styles.labelRow}>
           <span className={styles.label}>BTC PRICE</span>
-          {isStale ? (
-            <button
-              className={styles.liveBadge}
-              style={{ color: 'var(--amber)', borderColor: 'var(--amber)' }}
-              disabled={livePrice === null}
-              onClick={() => { if (livePrice !== null) setBtcPrice(livePrice); }}
-              title="Price may be stale — click to use last known live price"
-            >
-              ⚠ stale
-            </button>
-          ) : (
-            <button
-              className={`${styles.liveBadge} ${isSynced ? styles.liveBadgeSynced : ''}`}
-              onClick={() => { if (livePrice !== null) setBtcPrice(livePrice); setBtcPriceMode('live'); }}
-              disabled={livePrice === null}
-              title={isSynced ? 'Live price synced' : 'Click to sync live price'}
-            >
-              {isSynced ? '✓ LIVE' : '↻ SYNC'}
-            </button>
-          )}
+          <PriceBadge />
         </div>
         <div className={styles.priceDisplay}>${btcPrice.toLocaleString()}</div>
+        <SavedPriceAge className={styles.summaryLabel} />
       </div>
 
       <div className={styles.divider} />

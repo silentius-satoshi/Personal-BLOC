@@ -46,8 +46,9 @@ export const createPlanInputsSlice = (set: StoreSet, get: StoreGet): PlanInputsS
   setFireInputs:            (patch) => set((s) => ({ fireInputs: patch === null ? null : { ...(s.fireInputs ?? {}), ...patch } })),
   setIncome:   (v) => get().emitPlanSets([['income', v]]),                                                              // 4c: emit a plan event (was syncSettingsToNostr)
   setExpenses: (v) => { get().emitPlanSets([['expenses', v]]); set({ expenseReanchorDismissedAt: 0 }); },              // emit + keep the extra device-local clear in its own set — re-anchoring (or any edit) clears the dismissal so a future drift can nudge again
-  setBtcPrice: (v) => set({ btcPrice: v, btcPriceUpdatedAt: Date.now() }),
-  setBtcPriceMode: (v) => set({ btcPriceMode: v }),
+  setBtcPrice: (v, at = Date.now()) => set({ btcPrice: v, btcPriceUpdatedAt: at }),   // `at` — when it was the market's (Batch 1b: a price keeps its own time)
+  // A typed price was never the market's: back on live, it has no time, so nothing takes it for one heard (Batch 1b).
+  setBtcPriceMode: (v) => set((s) => (v === 'live' && s.btcPriceMode === 'manual' ? { btcPriceMode: v, btcPriceUpdatedAt: null } : { btcPriceMode: v })),
   setBlocApr:  (v) => get().emitPlanSets([['blocApr', v]]),
 
   setActiveTier: (v) => set({ activeTier: v }),

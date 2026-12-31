@@ -222,12 +222,18 @@ describe('⭐ F12 RANGE and MONEY — the hook and the chart', () => {
     expect(HOOK, 'RANGE asOf is the history\'s time, only when old').toMatch(/asOf:\s+drawn && old \? historyTime\(drawn, granularityMs\) : null,/);
   });
 
-  it('⭐ F12 MONEY — the counting price prints through `money` (whole dollars wherever the chart stands — BL72; cents on THIS MONTH and Daily until then); an old history shows its time instead of the change', () => {
+  // moved on purpose (Batch 1b, rule 3 and §4.2): the big price is the app's one price, whatever the history behind it holds, so an old history no longer
+  // puts its time in the place of the change — that place says the price's own — but on its ranges, over the grey line it is
+  it('⭐ F12 MONEY — the counting price prints through `money` (whole dollars wherever the chart stands — BL72; cents on THIS MONTH and Daily until then); under it its time, else the day\'s change; an old history says its own time on its ranges', () => {
     expect(CHART, 'MONEY whole by default').toMatch(/\{ money = fmtUSD, hero = false \}/);
-    expect(CHART, 'MONEY the count').toMatch(/const shown\s+= useCountTo\(hasData \? last : null\);/);
+    expect(CHART, 'MONEY the count').toMatch(/const shown\s+= useCountTo\(last\);/);
+    expect(CHART, 'MONEY the price counted: the state\'s; the history\'s last close only while none was ever heard').toMatch(/const last\s+= market\.price \?\? \(hasData \? series\[series\.length - 1\]\.price : null\);/);
     expect(CHART, 'MONEY the headline prints the counting figure through money').toMatch(/\{money\(shown \?\? last\)\}/);
     expect(CHART, 'MONEY no figure printed any other way').not.toMatch(/\bfmtUSD\(|fmtUSDCents\(|toLocaleString\(/);
-    expect(CHART, 'MONEY the label in place of the change').toMatch(/asOf !== null \? \(\s*<span className=\{styles\.asOf\}>\{asOfLabel\(asOf, Date\.now\(\)\)\}<\/span>\s*\) : \(\s*<span className=\{styles\.change\}/);
+    // Mutation: an old history's time in the price's place again → red
+    expect(CHART, 'MONEY the time is the price\'s own; the history\'s only where its last close stands in for a price').toContain("const time = market.kind === 'heard' ? priceWord(market, Date.now()) : market.kind === 'none' && asOf !== null ? asOfLabel(asOf, Date.now()) : null;");
+    expect(CHART, 'MONEY the price\'s time in place of the change; no change off an old history').toMatch(/\{time \?\? \(hasData && asOf === null && `\$\{up \? '\+' : ''\}\$\{changePct\.toFixed\(2\)\}% \(\$\{range\}\)`\)\}/);
+    expect(CHART, 'MONEY an old history\'s own time, on its ranges').toContain('{view !== LIVE_PILL && hasData && asOf !== null && <span className={styles.chartAsOf}>chart {asOfLabel(asOf, Date.now())}</span>}');
     expect(CHART, 'MONEY muted when old').toMatch(/const color\s+= old \? 'var\(--text-muted\)'/);
     // moved on purpose (BL72, the owner's look of 2026-12-09): the Journal's price "to conform to the other btc price ticker"
     expect(read('components/SimpleMode/SafetyDashboard.tsx'), 'MONEY THIS MONTH and Daily: whole dollars, as everywhere').toMatch(/const priceSlot = <PriceChart \/>;/);

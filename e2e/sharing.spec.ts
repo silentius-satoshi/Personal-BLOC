@@ -236,6 +236,8 @@ test.describe('Settings › Sharing — a change reads the relays first', () => 
     const sent = (await token(owner).textContent())!, said = await owner.locator('dd').last().innerText(); await button(owner, 'Done').click();
     const phone = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' })).newPage();
     await phone.routeWebSocket(/relay\.test/, relay.serve({ on: true }));
+    // (Batch 1b, rule 9: a copy that shows balances carries no price, so the phone needs one of its own: here Coinbase's, from the start)
+    await phone.route(/api\.coinbase\.com\/v2\/prices/, (r) => r.fulfill({ contentType: 'application/json', body: JSON.stringify({ data: { amount: '100000.00' } }) }));
     await phone.addInitScript((version) => localStorage.setItem('personal-bloc-store', JSON.stringify({ version, state: { onboardingComplete: false, nostrRelays: ['wss://relay.test'] } })), STORE_VERSION);
     await phone.goto('/app');
     await phone.getByText('Connect to a shared plan').click();

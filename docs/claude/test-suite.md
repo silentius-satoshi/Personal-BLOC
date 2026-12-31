@@ -792,7 +792,7 @@ goes red.)
       `? <PowerLawFace />` inside `<main>`, both `[data-active-tab="powerlaw"]` rules, and the four old files gone
       (W1–W3);
     - no block-height fetch — no `useMempoolData` / `mempool` / `useChainTip` / `fetch(` in the face (W5),
-      `useMempoolData.ts` gone, the face's hooks exactly `useLivePrice` + `usePowerLawData` (BL64; `useBtcPrice` before), `useLivePrice(` only in
+      `useMempoolData.ts` gone, the face's hooks exactly `useMarketPrice` + `usePowerLawData` (Batch 1b; `useLivePrice` before), `useMarketPrice(` only in
       TodayTiles, and `export const PowerLawChart = memo(function PowerLawChart(` (R2 — red with the memo dropped).
   - `src/styles/__tests__/composedOverrides.test.ts` — ⭐ ONE source-reading `it`, and it IS the audit (P9–P11).
     - **What it checks.** For every composing rule in every `*.module.css` under `src/`, no single-class rule of the
@@ -4132,6 +4132,38 @@ goes red.)
     three relays over real sockets, "a sent entry is there for a new phone" after every step: none gone, where `main` lost one in 10 of 72; the same on
     weak lines, with entries given a day in another month: none gone, and nothing sent to and fro while nobody did anything; the coins' judge, 1,000 owners: none wrong, where `main` had 831; the
     update itself, 8,000 figures: 30 wrong ones put right and ⚠ one right one turned wrong (a Coinbase deposit logged late for a day whose total was typed: `journal.md`, "The coins at both lenders").
+- **Batch 1b — One price on a screen, and its age (BL103, 2026-12-30)** (spec `pbloc-spec-batch-1b-v1`, v1.1; +4 files, +41 tests; e2e +1 spec, +9 tests. Every ⭐ red, by its own words, under the
+  bugs planted for it: 201 here, 29 in the browser):
+  - `src/lib/__tests__/shownPrice.test.ts` (8; the state's rules, pure): ⭐ SHOWN PRICE (live · heard, at its own time · typed · none; one that is no longer live is still the newest) · ⭐ NEVER STEPS BACK ·
+    ⭐ NEVER SAFER THAN ITS PRICE (the levels' price, on any walk; at an exact line the card and the crash day say one thing) · ⭐ A VIEWER'S OWN SAMPLE · ⭐ PRICE WORDS · ⭐ ONE RULE · ⭐ FIGURES APART ·
+    ⭐ READERS (which file reads the price, and which only a word or an answer: no plan figure reads it).
+  - `src/lib/__tests__/appPrice.test.ts` (4, new; the real store beside a feed the test speaks for): ⭐ KEEPS ITS TIME · ⭐ TYPED IS NOT HEARD · ⭐ ONE CRASH DAY (it holds until BTC is 1.5% clear of its low, and
+    says so where BTC is just back above the trigger) · ⭐ ONE OBJECT (a screen is drawn once a price).
+  - `src/lib/__tests__/liveFeed.test.ts` (25, +10): ⭐ LIVE MEANS LIVE ×4 (59 s, 61 s, a minute hidden; the site's price in a live one's place; after a night; an answer asked for last night) · ⭐ THE HOST
+    CARRIES IT ×2 · ⭐ NEVER BACK TO AN OLDER CLOSE · ⭐ A WILD PRICE WAITS (each source; the first of a session; a second that agrees with neither) · ⭐ A LEVEL HOLDS · ⭐ THE SOCKET IS TRIED AGAIN.
+  - `src/lib/__tests__/liveBtc.test.ts` (2, new; the real `liveBtc.ts` over the real store, a module and a storage afresh per session, `fetch` answered by the test): the wires — ⭐ THE HOST CARRIES IT
+    (refused: the site at once; hanging: after 5 s; saved at the close's own time) · ⭐ A WILD PRICE WAITS (held against the saved price, never against a typed one).
+  - `src/lib/__tests__/priceReplay.test.ts` (1, new; ~2 s): ⭐ REPLAY — 40 histories of four hours, second by second, through the real feed, the real question to the site and the one state; the judge knows
+    the market's price at each second and nothing of the app, and counts what each history reached, so that a quiet network can't pass for a kept rule.
+  - `src/hooks/__tests__/useBtcHistory.test.ts` (10, +2): ⭐ THE SITE'S WILD CLOSE (which one counts; and on the screen, the minute it comes and the next).
+  - `src/components/SimpleMode/__tests__/onePrice.test.tsx` (12, new; each screen rendered over one real store and one feed): ⭐ ONE PRICE ×5 (every loan figure at the big price, in every state; a typed one;
+    Settings' goal line; what is said, where; never grey) · ⭐ THE TABS' WORD · ⭐ THE PLAN DOESN'T MOVE · ⭐ NO PRICE, NO LEVEL · ⭐ A VIEWER'S OWN SAMPLE · ⭐ ONE CRASH DAY · ⭐ LIVE MEANS LIVE ×2 (the badges; the saved price's age).
+  - `e2e/onePrice.spec.ts` (9, new; Coinbase and the app's site answered, refused or silent by the test): ⭐ THE HOST CARRIES IT · ⭐ NOTHING ANSWERS · ⭐ TYPED, AND BACK · ⭐ NO PRICE, NO LEVEL · ⭐ NOTHING MOVES (320, 390,
+    600, 1280 px: what stands under the word, measured before and after) · ⭐ THE CLOCK ALONE · ⭐ STANDS STILL · ⭐ A VIEWER'S OWN SAMPLE ×2.
+  - One each, beside what it guards: `liveStrip` ⭐ NEVER GREY · `priceChart` ⭐ NOTHING MOVES · `engineScene` ⭐ LEVELS · `powerLawView` ⭐ LIVE MEANS LIVE · `sheetBalances` ⭐ AT THE PRICE BESIDE IT ·
+    `viewerAlmanacWiring` ⭐ CALL SITES (`followLive`: in the hub, the Converter's badge alone).
+  - Asked of the new rules, each where a person sees something else now: `shownPrice` · `engineScene` ⭐ LIVE · `liveFeed` ⭐ RECONNECT, ⭐ SILENT SOCKET · `liveStrip` · `priceChart` · `priceMove` · `btcCandlesCache`
+    ⭐ F12 MONEY · `engineView`, `macroView` · `powerLawView` · `yourPlanGoal` · `useStrikeOutage` · `planEdgesWiring`, `planYearWiring`, `planRunWiring`, `workedOut` (the crash day's one question) ·
+    `liveWiring` ⭐ ONE WRITER · `viewerAlmanacWiring` ⭐ WRITES, ⭐ GATES; and `e2e/`: `engine` ⭐ LIVE FEED, `engineMacro` ⭐ STOP MOVES, `livePrice` ⭐ CREDIT USED ×2 and ⭐ POWER LAW (a price more than a tenth from the last
+    is sent twice, a second apart — none got a smaller jump) and ⭐ CONSOLE CLOCK (the app's site refused too: with it up its price comes, and Emergency is rightly fresh) · `startup` ⭐ F12 OLD · `sharing` ⭐ THE OTHER PHONE (it needs a price first) · `planOfRecord` ⭐ STALL.
+  - ⚠ Scenes that passed with their bug planted until they were made to bite: a site's close more than a minute old hides "called live" (give it one of 20 s); a credit line that binds hides a credit worked at the
+    saved price (let the coins bind); a second wild price that agrees with the first hides a feed that believes any second one; a socket silent after one that spoke is not one silent from the start; and the
+    wires in `liveBtc.ts` had only their source read until `liveBtc.test.ts`.
+  - **The benches** (outside the repo; `Claude outputs/batch-1b-v1/bench/`): the price, second by second, through the feed and the one state: 200 invented histories of each kind — every sort of network, with
+    prices typed and taken back; a crash in each; a calm day —, 7.0 million seconds: "live" never over a price that isn't the market's of the last minute, no figure stepped back, no level safer than its price,
+    the card and the crash day never two things, where `main`, over 200, had 508,927 seconds, 344 steps and 8,542 seconds of them. A fall of 15% in a minute, 60 of each: the crash day says it at most 1 s after the
+    price crossed its line on the per-second socket, 5 s on its batch, 10 s on the REST price alone, two minutes on the app's own site alone; it was never missed. A day without Coinbase: the site asked once a minute,
+    a socket tried every five, and "live" 10 s after it is back.
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

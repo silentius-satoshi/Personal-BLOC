@@ -82,8 +82,10 @@ describe('⭐ STALL — both history fetches run inside the limit (read off the 
   // labeled once it is old, so a failed load keeps whatever it can draw — Run 4's "a failed refresh keeps the chart",
   // widened — and says so only with nothing to draw. The rules pinned are BL23's, unchanged.
   it('⭐ STALL — the chart: the request and its body inside the limit; a failed load keeps the history it can draw, and with none says so', () => {
-    expect(CANDLES, 'STALL candles in the limit').toMatch(/await withTimeLimit\(HISTORY_TIMEOUT_MS, async \(signal\) => \{\s*const res = await fetch\(`\/api\/btc-candles\?granularity=\$\{granularity\}`, \{ signal \}\);/);
-    expect(CANDLES, 'STALL candles body in the limit').toMatch(/return await res\.json\(\) as number\[\]\[\];\s*\}, outer\.signal\);/);
+    // Batch 1b (rule 4): the one question to the app's own site is `askHost`'s, for the chart's history and for the live feed's newest close alike — both inside the limit
+    expect(CANDLES, 'STALL candles in the limit').toMatch(/return withTimeLimit\(HISTORY_TIMEOUT_MS, async \(signal\) => \{\s*const res = await fetch\(`\/api\/btc-candles\?granularity=\$\{granularity\}`, \{ signal \}\);/);
+    expect(CANDLES, 'STALL candles body in the limit').toMatch(/return parseCandles\(await res\.json\(\) as number\[\]\[\], count\);\s*\}, outer\);/);
+    expect(CANDLES.match(/\bawait askHost\([^)]*\)/g), 'STALL who asks: the feed\'s close, and the chart, whose unmount aborts it').toEqual(['await askHost(granularity, count)', 'await askHost(granularity, count, outer.signal)']);
     expect(CANDLES, 'STALL a failed load is recorded').toMatch(/\} catch \{[\s\S]*?if \(!cancelled\) setFailed\(true\);\s*\}/);
     expect(CANDLES, 'STALL a failed load keeps what the chart can draw; with nothing, it says so').toMatch(/error:\s+failed && !drawn,/);
     expect(CANDLES, 'STALL the chart draws from the cache, never from state a load cleared').not.toMatch(/setCandles\(/);

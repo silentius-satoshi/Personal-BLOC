@@ -224,6 +224,9 @@ describe('⭐ the canvas\'s words — the prototype\'s', () => {
     expect([tapeTitle('live', 30, 0, true), tapeTitle('live', 30, 0, false), tapeTitle('live', 1, 0, true), tapeTitle('live', 1, 0, false)], 'TAPE WORDS live')
       .toEqual(['Last 30 min', 'Price · live, last 30 minutes', 'Live', 'Price · live']);
     expect([tapeTitle('stale', 30, 4, true), tapeTitle('stale', 30, 0, true)], 'TAPE WORDS stale').toEqual(['Last price 4 min ago', 'Last price 1 min ago']);
+    // it opens on last night's price, with its time (Batch 1b): in hours, then days. Mutation: minutes whatever the age ("Last price 1440 min ago") → red
+    expect([59, 60, 540, 1_439, 1_440, 5_000].map((m) => tapeTitle('stale', 30, m, false)), 'TAPE WORDS an old one')
+      .toEqual(['Last price 59 min ago', 'Last price 1 hour ago', 'Last price 9 hours ago', 'Last price 23 hours ago', 'Last price 1 day ago', 'Last price 3 days ago']);
     expect([tapeTitle('manual', 30, 0, true), tapeTitle('off', 30, 0, false), tapeTitle('manual', 1, 0, true)], 'TAPE WORDS held or off')
       .toEqual(['Last 30 min', 'Price · last 30 minutes', 'Price']);
     expect([400, 250, 160, 120].map((w) => liqFooter(w, '$58,140', '41.86%')), 'TAPE WORDS the foot').toEqual([
@@ -352,9 +355,13 @@ describe('⭐ the price bar (BL67) — the prototypes\' nameplate, where the fra
     expect([stale.change?.text, stale.note], 'PLATE WORDS last seen: the move kept, the time it was heard, no range').toEqual(['▲ 2.0%', `Coinbase · last price at ${at}`]);
     const manual = plateView('manual', AT, UP);
     expect([manual.change, manual.spark, manual.note], 'PLATE WORDS your typed price: no market move beside it').toEqual([null, null, 'Using the price you typed.']);
+    // Batch 1b — heard before today: its day too, so a price from last night never reads as this morning's. Mutation: the time alone → red
+    const NEXT = new Date(2026, 10, 26, 8, 0, 0).getTime();
+    expect(plateView('stale', AT, UP, NEXT).note, 'PLATE WORDS last seen, yesterday').toBe('Coinbase · last price on Nov 25, 1:46 PM');
+    expect(plateView('stale', AT, UP, AT + 3 * 3_600_000).note, 'PLATE WORDS last seen, earlier today').toBe(`Coinbase · last price at ${at}`);
     const off = plateView('off', null, UP);
-    expect([off.change, off.spark, off.note], 'PLATE WORDS no live price yet: the saved one, said')
-      .toEqual([null, null, 'Looking for a live price; this is the last one saved.']);
+    expect([off.change, off.spark, off.note], 'PLATE WORDS no price ever heard: a new plan\'s sample, and said')
+      .toEqual([null, null, 'No price yet: this is an example']);
     const old = plateView('live', AT, null);
     expect([old.change, old.spark, old.note], 'PLATE WORDS an old line (the Dashboard\'s "as of"): no move, no range').toEqual([null, null, `Coinbase · ${at}`]);
     expect(plateView('live', AT, [{ price: 50_000 }]).change, 'PLATE WORDS one price is no move').toBeNull();
@@ -400,6 +407,12 @@ describe('⭐ the cards', () => {
     ]);
     expect(TRIED_NOTE, 'PRICE the note').toBe("A price you're trying: nothing is saved, and the plan doesn't change.");
     expect(partCard('price', engineScene(facts(), 390, null).card).title, 'PRICE today').toBe('Bitcoin $100,000');
+    // Batch 1b — the card says what the price is: "kept live" only while it is live. Mutation: one line for them all → red
+    const says = (feed: EngineFacts['feed']) => partCard('price', engineScene(facts({}, { feed, livePrice: 100_000, liveAt: NOW }), 390, null).card).lines[0];
+    expect((['live', 'stale', 'manual', 'off'] as const).map(says), 'PRICE what it is').toEqual([
+      'The price every screen reads, kept live while the app is open.', 'The last price heard: every screen reads it until a new one comes.',
+      'Your manual price — the one every screen reads while it is set.', 'No price yet: this is an example.',
+    ]);
   });
 
   it('⭐ MONTH CARD — the month\'s parts by name and their sums; moves between the loans said to be left out', () => {

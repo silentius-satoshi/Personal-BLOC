@@ -14,7 +14,7 @@ export function MiningInputsPanel() {
   const setMiningDevice   = useStore((s) => s.setMiningDevice);
   const addMiningDevice   = useStore((s) => s.addMiningDevice);
   const removeMiningDevice = useStore((s) => s.removeMiningDevice);
-  const { livePrice }     = useBtcPrice();
+  const { livePrice, isStale } = useBtcPrice();
   const { selected, btcPrice } = useMiningSimulation();
   const currency = miningInputs.currency;
 
@@ -242,7 +242,7 @@ export function MiningInputsPanel() {
             />
           ) : (
             <div className={styles.livePriceNote}>
-              Live: ${(livePrice ?? btcPrice).toLocaleString()}
+              {livePrice === null ? 'No price yet, an example' : isStale ? 'Last price' : 'Live'}: ${(livePrice ?? btcPrice).toLocaleString()}
             </div>
           )}
         </div>

@@ -1,4 +1,5 @@
-import { STALE_MS } from '../../lib/liveFeed';
+import { HISTORY_FRESH_MS } from '../../lib/btcCandlesCache';
+import { lastPriceAgo } from '../../lib/shownPrice';
 
 /**
  * The price chart's LIVE strip (BL65) — its words and its few numbers, pure: no store, no DOM, no clock of its own. The
@@ -28,21 +29,25 @@ export const STRIP_PAD_TOP = 30;
 export const STRIP_PAD_BOTTOM = 24;
 
 /** The headline's change, which colours the strip's line as the chart's other ranges colour theirs (BL72): up, down, or
- *  a history more than 5 minutes old (muted, as the headline is). */
+ *  muted, over an old history while no price comes (Batch 1b). */
 export type StripTone = 'up' | 'down' | 'old';
 export function stripTone(old: boolean, up: boolean): StripTone {
   return old ? 'old' : up ? 'up' : 'down';
 }
 
-/** The feed, as the strip tells it: live, a last price more than 5 minutes old (as everywhere — `STALE_MS`), or none. */
+/** The feed, as the strip tells it: live, a last price that isn't (the feed's own word — `LiveTick.live`; never the host's), or none. */
 export type StripFeed = 'live' | 'stale' | 'off';
-export function stripFeed(liveAt: number | null, now: number): StripFeed {
-  return liveAt === null ? 'off' : now - liveAt > STALE_MS ? 'stale' : 'live';
+export function stripFeed(liveAt: number | null, isLive: boolean): StripFeed {
+  return liveAt === null ? 'off' : isLive ? 'live' : 'stale';
 }
+
+/** Its line is grey once no price has come for five minutes — what makes the chart's other ranges grey — and never while they come, live or not:
+ *  where Coinbase is blocked the app's own site brings one a minute, a minute or two old (Batch 1b). */
+export const stripGrey = (heardAt: number | null, now: number): boolean => heardAt === null || now - heardAt > HISTORY_FRESH_MS;
 
 /** The window, named in the strip's corner. */
 export function stripTitle(feed: StripFeed, window: LiveWindow, agoMin: number): string {
-  if (feed === 'stale') return `Last price ${Math.max(1, agoMin)} min ago`;
+  if (feed === 'stale') return lastPriceAgo(agoMin);
   return feed === 'live' ? `Live · last ${window} min` : `Last ${window} min`;
 }
 

@@ -1,0 +1,16 @@
+.badge {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.8px;
+  white-space: nowrap;
+  padding: 2px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--amber);
+  background: transparent;
+  color: var(--amber);
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+.badge:hover { text-decoration: underline; opacity: 0.85; }
+.badge:disabled { cursor: default; opacity: 1; text-decoration: none; }
+.live { border-color: var(--green); color: var(--green); }

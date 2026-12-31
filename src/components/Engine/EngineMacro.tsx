@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState, type RefObject } from 'react';
 import { usePageVisibility } from '../../hooks/usePageVisibility';
+import { MOTION_NOTE } from '../../hooks/useReducedMotion';
 import type { EngineFacts } from './engineScene';
 import { MACRO_BACKS, MACRO_PATHS, MACRO_PATH_LABEL, MACRO_OPENS_ON, MACRO_YEARS, type MacroBack, type MacroPath } from './macroRun';
 import { AGAIN_ICON, GYRO_BOX, GYRO_RINGS, gyroTurn, macroPlayEnd, macroScene, type LampLevel, type MacroFacts, type MonthCard } from './macroScene';
@@ -175,6 +176,7 @@ export default function EngineMacro({ facts, today, width, wrapRef, reducedMotio
           onTravel={travel}
         />
       </div>
+      {reducedMotion && <p className={styles.note} data-motion-note="">{MOTION_NOTE}</p>}
       <div className={styles.player} role="group" aria-label={PLAYER_LABEL} data-engine-player="">
         <div className={styles.playerMain} data-engine-player-main="">
         <button type="button" className={`${styles.playBtn} ${!played ? styles.beckon : ''}`} aria-label={playWord} data-playing={playing} onClick={press}>

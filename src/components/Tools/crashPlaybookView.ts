@@ -83,6 +83,10 @@ export function atTriggerLine(triggerPct: number, consoleRuns: boolean): string 
     + `${consoleRuns ? '' : ' (it runs once your Coinbase loan is switched on)'}.`;
 }
 
+/** Batch 1b — the crash day holds while BTC is just back above the trigger (the levels' price, `levelAfter`'s CLEAR_RISE): the console and the CB Loan tab's banner say so,
+ *  one sentence. */
+export const JUST_BACK_LINE = 'BTC is just back above your trigger. The Emergency steps stay until it has risen 1.5% from its low.';
+
 /** The CB Loan tab's crash day — the console's, never a fourth answer: where it starts (the owner's trigger, at the price
  *  it fires today) and who answers it. Replaced the tab's typed "Emergency Protocol" (income to Coinbase at 70%, back to
  *  Smart BLOC under 60%). No price when there is none to show — a paid-off loan, no collateral, or a figure under the 50¢

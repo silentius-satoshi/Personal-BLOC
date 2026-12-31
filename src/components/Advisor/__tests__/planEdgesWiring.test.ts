@@ -21,6 +21,7 @@ import { PLAN_POLICY_DEFAULTS } from '../../../lib/planPolicy';
  *  - RULES — the Advisor tab's sidebar names the plan's rules, as the plan runs them, where the typed PRIORITY RULES stood;
  *  - CBTAB — the CB Loan tab's crash day is the console's (the trigger, a link), its colours Safety's, and its projection
  *    (which read the retired monthly payment) gives way to the plan's year;
+ *    Batch 1b (F10): the crash day is ONE question, `crashDayNow` — these four screens ask it and none answers it for itself;
  *  - COLOUR — today's Coinbase LTV wears Safety's colour on the Advisor tab;
  *  - SAFETY (D7) / VIEWER (D9) — the at-support reading reaches the owner's Safety card, the viewer's home and the safe
  *    snapshot (its pure rule: simulation/__tests__/safetyAtSupport.test.ts);
@@ -40,6 +41,8 @@ const DECISION_VIEW = read('components/Almanac/decisionView.ts');
 const CARD_INPUTS = read('components/SimpleMode/usePlanCardInputs.ts');
 const DAILY = read('components/Daily/DailyModeView.tsx');
 const CRASH_VIEW = read('components/Tools/crashPlaybookView.ts');
+const CRASH_NOW = read('components/Tools/crashDayNow.ts');
+const CONSOLE = read('components/Tools/EmergencyConsole.tsx');
 const SETTINGS = read('components/Settings/SettingsMain.tsx');
 const CB_SIDEBAR = read('components/CoinbaseLoan/CoinbaseLoanSidebar.tsx');
 const CB_TAB = read('components/CoinbaseLoan/CoinbaseLoanMain.tsx');
@@ -89,8 +92,13 @@ describe('⭐ GATE — D3: the Emergency Console runs with a Coinbase loan', () 
     expect(DECISION, 'GATE the card\'s context').toMatch(/\n\s+consoleRuns,\n/);
     expect(code(DECISION), 'GATE the face reads no strategy').not.toMatch(/cbPaymentStrategy/);
     expect(CRASH_VIEW, 'GATE the crash day').toMatch(/hasCbLoan: boolean; cbDebt: number; cbCollateralBtc: number; price: number; triggerPct: number;\s*\}\): boolean \{\s*if \(!f\.hasCbLoan\) return false;/);
-    for (const [name, src] of Object.entries({ CARD_INPUTS, DAILY })) {
-      expect(src, `GATE ${name}`).toMatch(/isCrashDay\(\{\s*hasCbLoan, cbDebt: effectiveCbBalance, cbCollateralBtc,/);
+    // Batch 1b (F10) — asked in one place, on what is owed today; THIS MONTH and the Advisor tab, Daily, the CB Loan tab and the console read that answer.
+    expect(CRASH_NOW, 'GATE the one question').toMatch(/isCrashDay\(\{\s*hasCbLoan, cbDebt: accruedCbBalance\(useStore\.getState\(\)\.cbLoanBalance, useStore\.getState\(\)\.cbAprPct, useStore\.getState\(\)\.cbLoanBalanceAsOf\),/);
+    expect(code(CRASH_NOW), 'GATE the one question, no strategy').not.toMatch(/cbPaymentStrategy|ltvTriggered/);
+    const askers = sources(SRC).filter((f) => /\bisCrashDay\(\{/.test(code(readFileSync(f, 'utf8')))).map((f) => relative(SRC, f).replace(/\\/g, '/'));
+    expect(askers, 'GATE no second question').toEqual(['components/Tools/crashDayNow.ts']);
+    for (const [name, src] of Object.entries({ CARD_INPUTS, DAILY, CB_TAB, CONSOLE })) {
+      expect(src, `GATE ${name}`).toMatch(/const (?:crashDay|cbTriggered)\s+= useCrashDay\(\);/);
       expect(code(src), `GATE ${name} no strategy`).not.toMatch(/cbPaymentStrategy|ltvTriggered/);
     }
   });
@@ -161,8 +169,10 @@ describe('⭐ RULES — the Advisor tab\'s sidebar names the plan\'s rules', () 
 describe('⭐ CBTAB — the CB Loan tab: the console\'s crash day, Safety\'s colours, the plan\'s year', () => {
   it('⭐ CBTAB — no fourth crash-day answer: the trigger and a link, in the console\'s own words', () => {
     expect(code(CB_TAB), 'CBTAB no protocol').not.toMatch(/Emergency Protocol|Redirect all income|Resume Smart BLOC|0\.70|\b76%|\b84%/);
-    expect(CB_TAB, 'CBTAB the crash day').toMatch(/const crashDay\s+= isCrashDay\(\{ hasCbLoan, cbDebt: accruedBalance, cbCollateralBtc, price: btcPrice, triggerPct: cbLtvTriggerPct \}\);/);
-    expect(CB_TAB, 'CBTAB the banner').toMatch(/\{crashDay && \([\s\S]*?\{atTriggerLine\(cbLtvTriggerPct, true\)\}[\s\S]*?onClick=\{onOpenConsole\}>\{CONSOLE_LINK\} →/);
+    expect(CB_TAB, 'CBTAB the crash day').toMatch(/const crashDay\s+= useCrashDay\(\);/);
+    // Batch 1b — BTC just back above the trigger, the day not over: Emergency's own line for it, never "at or past your trigger at today's price".
+    expect(CB_TAB, 'CBTAB the banner').toMatch(/\{crashDay && \([\s\S]*?\{justBack \? JUST_BACK_LINE : atTriggerLine\(cbLtvTriggerPct, true\)\}[\s\S]*?onClick=\{onOpenConsole\}>\{CONSOLE_LINK\} →/);
+    expect(CB_TAB, 'CBTAB just back').toMatch(/const justBack\s+= useJustBack\(\);/);
     expect(CB_TAB, 'CBTAB the card').toMatch(/\{cbTabCrashDayLine\(cbLtvTriggerPct, m\.triggerPrice\)\}/);
     // A paid-off or unbacked loan has no trigger or seizure price: its rows read —, never "$0".
     expect(CB_TAB, 'CBTAB no price, no figure').toMatch(/\{shownUsd\(t\.price\) \? `\$\$\{Math\.round\(t\.price\)\.toLocaleString\(\)\}` : '—'\}/);
@@ -179,7 +189,8 @@ describe('⭐ CBTAB — the CB Loan tab: the console\'s crash day, Safety\'s col
       'CBTAB both console links only with the link').toBe(2);
   });
   it('⭐ CBTAB — Safety\'s colours; the projection gives way to the plan\'s year', () => {
-    expect(CB_TAB, 'CBTAB Safety\'s level').toMatch(/const safety\s+= deriveSafetyView\(useStore\(useShallow\(selectSafetyViewInputs\)\)\);/);
+    // Batch 1b — judged at the lower of the levels' price and the one the tab shows: never "SAFE" under its own crash-day banner.
+    expect(CB_TAB, 'CBTAB Safety\'s level').toMatch(/const levelPrice\s+= useTabLevelPrice\(\);\s*const safety\s+= deriveSafetyView\(\{ \.\.\.useStore\(useShallow\(selectSafetyViewInputs\)\), levelPrice \}\);/);
     expect(CB_TAB, 'CBTAB the stat card').toMatch(/valueColor=\{LEVEL_COLOR\[safety\.cbLevel\]\}\s*sub=\{LEVEL_WORD\[safety\.cbLevel\]\}/);
     expect(code(CB_TAB), 'CBTAB no projection, no second classifier').not.toMatch(/runCoinbaseLoan\(|classifyLtv\(|12-Month Projection|ltvColor/);
     expect(CB_TAB, 'CBTAB the plan\'s year').toMatch(/\{onOpenPlanPaths && \([\s\S]*?\{PLAN_PATHS_LINK\} →/);
@@ -202,7 +213,7 @@ describe('⭐ CBTAB — the CB Loan tab: the console\'s crash day, Safety\'s col
 
 describe('⭐ COLOUR — today\'s Coinbase LTV wears Safety\'s colour on the Advisor tab', () => {
   it('⭐ COLOUR — Safety\'s figure and level; no Advisor tiers', () => {
-    expect(ADVISOR, 'COLOUR Safety\'s view').toMatch(/const safety = deriveSafetyView\(useStore\(useShallow\(selectSafetyViewInputs\)\)\);/);
+    expect(ADVISOR, 'COLOUR Safety\'s view').toMatch(/const levelPrice = useTabLevelPrice\(\);\s*const safety = deriveSafetyView\(\{ \.\.\.useStore\(useShallow\(selectSafetyViewInputs\)\), levelPrice \}\);/);   // (Batch 1b: as the CB Loan tab's)
     expect(ADVISOR, 'COLOUR the card').toMatch(/style=\{\{ color: LEVEL_COLOR\[safety\.cbLevel\] \}\}>\s*\{fmtLtvPct\(safety\.cbLtv, 1\)\}/);
     expect(code(ADVISOR), 'COLOUR no tiers').not.toMatch(/getTier|getTierColor/);
   });
@@ -211,9 +222,9 @@ describe('⭐ COLOUR — today\'s Coinbase LTV wears Safety\'s colour on the Adv
 describe('⭐ SAFETY / VIEWER — the at-support reading reaches every Safety surface', () => {
   it('⭐ SAFETY — the owner\'s card: today\'s support, the reading on the bar\'s inputs, the line under the cushion, the verdict', () => {
     expect(SAFETY, 'SAFETY today\'s support').toMatch(/const support = useMemo\(\(\) => supportToday\(todayISO\), \[todayISO\]\);/);
-    // BL72 — one input set, at the price the card's figures are drawn at (the Engine's rule: the live price while live)
-    expect(SAFETY, 'SAFETY one input set').toMatch(/const view = deriveSafetyView\(\{ \.\.\.useStore\(useShallow\(selectSafetyViewInputs\)\), btcPrice, supportToday: support \}\);/);
-    expect(SAFETY, 'SAFETY its price, the shown one').toMatch(/const btcPrice\s+= useShownPrice\(\);/);
+    // BL72 — one input set, at the price the card's figures are drawn at; Batch 1b — its levels at their own price, from the same state
+    expect(SAFETY, 'SAFETY one input set').toMatch(/const view = deriveSafetyView\(\{ \.\.\.useStore\(useShallow\(selectSafetyViewInputs\)\), btcPrice, levelPrice: priced\.level \?\? 0, supportToday: support \}\);/);
+    expect(SAFETY, 'SAFETY its price, the shown one').toMatch(/const priced\s+= usePriceState\(\);\s*const btcPrice\s+= priced\.price \?\? 0;/);
     expect(SAFETY, 'SAFETY the line, to the cent').toMatch(/\{cbAtSupport && \([\s\S]*?\{ownerAtSupportLine\(cbAtSupport, moveBringsCbWithin\)\}/);
     // D-R4-1 — the screen's own run says when this month's move is the fix: THIS MONTH and Daily pass it.
     for (const [name, src] of Object.entries({ SIMPLE: read('components/SimpleMode/SimpleModeView.tsx'), DAILY })) {
@@ -224,7 +235,7 @@ describe('⭐ SAFETY / VIEWER — the at-support reading reaches every Safety su
   });
   it('⭐ VIEWER — the viewer\'s home and the safe snapshot', () => {
     expect(VIEWER_HOME, 'VIEWER today\'s support on the trusted path')
-      .toMatch(/computeViewerSafety\(safeSnap, livePrice, \{ \.\.\.inputs, btcPrice: livePrice, supportToday: supportToday\(todayLocalISO\(\)\) \}\);/);
+      .toMatch(/const \{ price, level \} = usePriceState\(\);[\s\S]*?computeViewerSafety\(safeSnap, price \?\? 0, \{ \.\.\.inputs, btcPrice: price \?\? 0, levelPrice: level \?\? 0, supportToday: supportToday\(todayLocalISO\(\)\) \}\);/);
     expect(VIEWER_HOME, 'VIEWER under the gauge').toMatch(/const cbAtSupportSub = s\.cbAtSupport \? `\\n\$\{cbAtSupportLine\(s\.cbAtSupport\)\}` : '';/);
     expect(PAYLOADS, 'VIEWER the snapshot reads today\'s support')
       .toMatch(/const view = deriveSafetyView\(\{ \.\.\.selectSafetyViewInputs\(s\), supportToday: supportToday\(todayLocalISO\(\)\) \}\);/);

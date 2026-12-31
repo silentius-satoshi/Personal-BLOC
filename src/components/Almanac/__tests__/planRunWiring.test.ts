@@ -212,10 +212,10 @@ describe('⭐ GOAL — BL14: the owner\'s goal reaches every run, and every scre
     expect(hook, 'GOAL tile — the plan\'s Coinbase coins').toMatch(/const cbBtc = useStore\(\(st\) => planCbCollateralOf\(st\)\);/);
     expect(hook, 'GOAL tile — Strike through its derive').toMatch(/const strikeBtc = useStore\(\(st\) => st\.getCurrentBtcHeld\(\)\);/);
     expect(hook, 'GOAL tile — cold through its derive').toMatch(/const coldBtc = useStore\(\(st\) => st\.getCurrentColdBtc\(\)\);/);
-    // BL72 — the live price while the feed is live (the Engine's rule), else the saved one: the tile and Settings alike
-    expect(hook, 'GOAL tile — the live price').toMatch(/const price = useShownPrice\(\);/);
+    // BL72, Batch 1b — the price the loans are drawn at, the newest this device knows: the tile and Settings alike; with none known there is no reading
+    expect(hook, 'GOAL tile — the shown price').toMatch(/const price = useShownPrice\(\);/);
     // G2-A — trusted-only: on the safe path (no amounts) the reading is null, so the tile never draws there.
-    expect(hook, 'GOAL tile — trusted-only, the figures').toMatch(/return safety\.mode === 'trusted' && f\s*\? netCoinsBtc\(\{ strikeBtc, cbBtc, coldBtc, strikeBalanceUsd: f\.strike\.balance, cbDebtUsd: f\.cb\.balance, price \}\)\s*: null;/);
+    expect(hook, 'GOAL tile — trusted-only, the figures').toMatch(/return safety\.mode === 'trusted' && f && price !== null\s*\? netCoinsBtc\(\{ strikeBtc, cbBtc, coldBtc, strikeBalanceUsd: f\.strike\.balance, cbDebtUsd: f\.cb\.balance, price \}\)\s*: null;/);
     expect(hook, 'GOAL tile — the trusted figures').toMatch(/const f = safety\.figures;/);
     expect(VIEWER_HOME, 'GOAL tile — the screen\'s own safety reading').toMatch(/const netToday = useNetCoinsToday\(s\);/);
     expect(VIEWER_HOME, 'GOAL tile — read where the figures are (BL72: HomeFigures)').toMatch(/function HomeFigures\([\s\S]*?const s = useViewerSafety\(previewSafeSnap\);[\s\S]*?const netToday = useNetCoinsToday\(s\);/);
@@ -456,8 +456,9 @@ describe('⭐ NOTE · CACHE · HOLD · WHATIF · CRASH', () => {
     expect(depsOf(move), 'WHATIF a dependency').toMatch(/\bmoveWhatIf\b/);
   });
   it('⭐ CRASH — D13: both main screens gate the crash title on the console\'s own rule', () => {
-    expect(INPUTS, 'CRASH THIS MONTH and the Advisor tab').toMatch(/= isCrashDay\(\{/);
-    expect(DAILY, 'CRASH Daily').toMatch(/const crashDay = isCrashDay\(\{/);
+    // Batch 1b (F10) — the rule asked in one place, `crashDayNow` (planEdgesWiring's GATE): both screens read that answer
+    expect(INPUTS, 'CRASH THIS MONTH and the Advisor tab').toMatch(/const cbTriggered = useCrashDay\(\);/);
+    expect(DAILY, 'CRASH Daily').toMatch(/const crashDay = useCrashDay\(\);/);
     expect(DAILY, 'CRASH Daily title').toMatch(/crashDay\s*\?\s*\{ tone: 'bad' as const, title: PLAN_CRASH_TITLE \}/);
   });
 });

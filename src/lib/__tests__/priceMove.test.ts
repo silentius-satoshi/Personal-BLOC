@@ -27,7 +27,9 @@ describe('⭐ a price line\'s move', () => {
 
   it('⭐ ONE MOVE — the Dashboard chart and the Engine\'s bar read the one expression; neither computes its own', () => {
     const chart = read('src/components/SimpleMode/PriceChart.tsx');
-    expect(chart, 'ONE MOVE the chart\'s "(1D)"').toContain('const changePct = lineChangePct(series) ?? 0;');
+    // (Batch 1b: behind an old history LIVE still takes its colour from the way BTC has gone since, while prices come — the same expression, on the same line with the price last)
+    expect(chart, 'ONE MOVE the chart\'s "(1D)"').toContain('const changePct = lineChangePct(asOf === null || !coming ? series : withLivePoint(candles, { price: last ?? 0, at: market.at ?? 0 }, true)) ?? 0;');
+    expect(chart.match(/\blineChangePct\(/g), 'ONE MOVE asked once').toHaveLength(1);
     expect(chart, 'ONE MOVE no move of its own').not.toMatch(/\(last - first\)|\/ first/);
     const view = read('src/components/Engine/engineView.ts');
     expect(view, 'ONE MOVE the bar\'s pill').toContain('const pct = line !== null ? lineChangePct(line) : null;');
@@ -37,6 +39,6 @@ describe('⭐ a price line\'s move', () => {
     expect(plate, 'ONE MOVE the chart\'s line: the live price last, while the history is fresh')
       .toMatch(/if \(asOf !== null\) return null;[\s\S]*return withLivePoint\(candles, tick, true\);/);
     expect(read('src/components/SimpleMode/PriceChart.tsx'), 'ONE MOVE premise: the chart\'s own line')
-      .toContain('withLivePoint(candles, live, asOf === null)');
+      .toContain('withLivePoint(candles, market.price !== null && market.at !== null ? { price: market.price, at: market.at } : null, asOf === null)');
   });
 });

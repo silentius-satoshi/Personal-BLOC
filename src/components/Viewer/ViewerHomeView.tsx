@@ -18,7 +18,10 @@ import { planGoalOf } from '../../lib/planGoal';
 import { netCoinsBtc } from '../../simulation/goal';
 import { planCbCollateralOf } from '../Almanac/planRun';
 import { RolePill, useGrantedRoles } from './RolePill';
-import { useShownPrice } from '../../hooks/useShownPrice';
+import { useNow } from '../../hooks/useClock';
+import { usePriceState, useShownPrice } from '../../hooks/useShownPrice';
+import { priceWord, priceWordShort, type PriceState } from '../../lib/shownPrice';
+import { PriceNote } from '../ui/PriceNote';
 import styles from './ViewerHomeView.module.css';
 
 /**
@@ -34,7 +37,7 @@ import styles from './ViewerHomeView.module.css';
  * Inherently read-only — no inputs. Recomputes on price tick.
  *
  * BL72 — the figures ride the live price, as the Engine's do (the owner's look of 2026-12-09): the price they are drawn
- * at is the Engine's rule (`useShownPrice` — the live price while the feed is live, else the saved price). They are their
+ * at is the app's one price state (`usePriceState`: the newest price known — Batch 1b). They are their
  * own component (`HomeFigures`: the pill, the gauges, the two bars and the goal tile), so a price re-renders them and the
  * chart alone — never the header, the greeting or the screen.
  */
@@ -110,13 +113,13 @@ function strikeSubSafe(level: SafetyLevel, dropPct: number): string {
  */
 export function useViewerSafety(injectedSafeSnap?: SafeSnapshot | null): ViewerSafetyResult {
   const storeSnap = useStore((s) => s.viewerSafeSnapshot);
-  const livePrice = useShownPrice();                                // the live price while the feed is live, else the saved (BL72)
+  const { price, level } = usePriceState();                         // the newest this device knows, and the one its levels are judged at (Batch 1b)
   const inputs    = useStore(useShallow(selectSafetyViewInputs));   // trusted path (subscribed either way; harmless in safe mode)
   const safeSnap  = injectedSafeSnap !== undefined ? injectedSafeSnap : storeSnap;
   // D7 (Run 4) — the trusted path reads Coinbase at today's support; the clock read stays here, out of the pure core.
   // BL72 — and at the shown price, as the Engine's view is (`engineScene`): the trusted path reads its price from its
   // inputs, the safe one scales by the price handed in — both the shown one.
-  return computeViewerSafety(safeSnap, livePrice, { ...inputs, btcPrice: livePrice, supportToday: supportToday(todayLocalISO()) });
+  return computeViewerSafety(safeSnap, price ?? 0, { ...inputs, btcPrice: price ?? 0, levelPrice: level ?? 0, supportToday: supportToday(todayLocalISO()) });   // (none known: `HomeFigures` draws nothing from it)
 }
 
 /**
@@ -132,7 +135,7 @@ export function useNetCoinsToday(safety: ViewerSafetyResult): number | null {
   const coldBtc = useStore((st) => st.getCurrentColdBtc());
   const price = useShownPrice();   // the figures' price (BL72): the Dashboard's tile and Settings → Your plan alike
   const f = safety.figures;
-  return safety.mode === 'trusted' && f
+  return safety.mode === 'trusted' && f && price !== null
     ? netCoinsBtc({ strikeBtc, cbBtc, coldBtc, strikeBalanceUsd: f.strike.balance, cbDebtUsd: f.cb.balance, price })
     : null;
 }
@@ -230,7 +233,9 @@ function HomeFigures({ previewSafeSnap, preview, owner, lastSync }: {
   const venueColdBtc = useStore((st) => st.getCurrentColdBtc());
   // The gauge sub-lines render pre-computed absolutes from computeViewerSafety, so there is no existing
   // resolved-price binding to reuse — this is the same source useViewerSafety reads internally (BL72: the shown price).
-  const venuePrice = useShownPrice();
+  const priced = usePriceState();
+  const venuePrice = priced.price;
+  useNow(60_000);   // "updated 3m ago" and the Coinbase debt move with the clock where no price does: a typed one (LP-LABELS)
   // BL14 (G1-C) — the goal tile's reads: the saved goal (through its one read rule; a trusted viewer's arrives with the
   // snapshot, G2-A), and net coins today through their ONE reading (BL33 — Settings → Your plan reads the same hook).
   const goal = useStore((st) => planGoalOf(st.planGoalNetBtc));
@@ -248,6 +253,7 @@ function HomeFigures({ previewSafeSnap, preview, owner, lastSync }: {
   const cbSub = (f ? `Liq at ~${fmtUSD(f.cb.liqPrice)}\n${fmtUSD(f.cb.balance)} balance`
                    : CB_SUB[s.cbLevel]) + cbAtSupportSub;
 
+  if (venuePrice === null) return <PriceNote />;   // Batch 1b — no price known: no level is drawn from a sample
   return (
     <>
       {/* Overall pill */}
@@ -256,8 +262,9 @@ function HomeFigures({ previewSafeSnap, preview, owner, lastSync }: {
         <span className={styles.pillText} style={{ color: LEVEL_COLOR[s.overall] }}>
           {OVERALL_COPY[s.overall]}
         </span>
-        <span className={styles.pillAge}>{preview ? 'live preview' : owner ? 'live' : relativeAge(lastSync)}</span>
+        <span className={styles.pillAge}>{preview ? 'live preview' : owner ? <PriceAge priced={priced} /> : relativeAge(lastSync)}</span>
       </div>
+      <PriceNote />
 
       {/* Status cards */}
       <div className={styles.cards}>
@@ -313,6 +320,13 @@ function HomeFigures({ previewSafeSnap, preview, owner, lastSync }: {
       </div>
     </>
   );
+}
+
+/** The price's word beside the owner's status, in its short form ("live", "2:05 PM", "Dec 29", "typed"): one line on the narrowest phone (Batch 1b). The full words
+ *  stand under the big price, and here for a screen reader. */
+function PriceAge({ priced }: { priced: PriceState }) {
+  const now = Date.now(), full = priceWord(priced, now), short = priceWordShort(priced, now);
+  return short === full ? full : <><span aria-hidden="true">{short}</span><span className={styles.srOnly}>{full}</span></>;
 }
 
 function StatusCard({

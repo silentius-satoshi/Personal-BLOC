@@ -357,7 +357,8 @@ test.describe('the plan of record — Run 4', () => {
     await expect(strip, 'STALL the chart past the limit').toHaveAttribute('data-empty', 'No prices right now');
     // — on a range too, in its own words, as before BL65.
     await page.locator('[data-old]').getByRole('button', { name: '1D', exact: true }).click();
-    await expect(page.getByText('price history unavailable', { exact: true }), 'STALL a range past the limit').toBeVisible();
+    // (Batch 1b, §4.2: a whole sentence, and what it doesn't touch)
+    await expect(page.getByText("Can't reach the price history right now. Your loan figures don't use it.", { exact: true }), 'STALL a range past the limit').toBeVisible();
     await expect(page.getByText('Something crashed')).toHaveCount(0);
   });
 

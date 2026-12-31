@@ -68,7 +68,8 @@ function hubClosure(): { path: string; code: string; storeImports: string[] }[] 
 }
 
 /** What the hub's faces may call on the store (V4 B — a viewer's what-ifs save nothing): two reads; the viewer's own
- *  device tools — the live-height switch, the Sats converter and its live quote, Mining's list; and three writes no viewer
+ *  device tools — the live-height switch, the Sats converter and its live quote (the LIVE badge: the price and its mode, through
+ *  `followLive` alone — Batch 1b), Mining's list; and three writes no viewer
  *  reaches — Scenario's pin (its row the owner's only: PIN) and FIRE's inputs (no FIRE face for a viewer: OWNER ONLY;
  *  locked inside it: WHAT-IF). (THIS MONTH's breaker cache, `usePlanMonth`'s own, left the hub with the Engine — BL67: the
  *  Engine is a page of the owner's header.) A name not on the list is a write a trusted viewer
@@ -76,7 +77,7 @@ function hubClosure(): { path: string; code: string; storeImports: string[] }[] 
 const HUB_STORE_CALLS = [
   'getCurrentBtcHeld', 'getCurrentColdBtc',
   'setAlmanacLiveConsented', 'setAlmanacLiveEnabled',
-  'setBtcPrice', 'setConverterActiveField', 'setConverterRawValue',
+  'setBtcPrice', 'setBtcPriceMode', 'setConverterActiveField', 'setConverterRawValue',
   'addMiningDevice', 'removeMiningDevice', 'setMiningCurrency', 'setMiningDevice', 'setMiningInputs', 'setMiningStrategy',
   'setPinnedScenario', 'setFireInputs', 'setInflationRate',
 ].sort();
@@ -100,10 +101,14 @@ describe('⭐ what the hub\'s faces can write (V4 B)', () => {
     const closure = hubClosure();
     const code = (f: string): string => closure.find((c) => c.path === f)?.code ?? '';
     const readers = closure.filter((c) => /\bviewerMode\b/.test(c.code)).map((c) => c.path).sort();
-    expect(readers, 'GATES viewerMode: the lens, the shared inputs\' lock, the two data rules and the Ledger\'s call, FIRE\'s own lock').toEqual([
+    expect(readers, 'GATES viewerMode: the lens, the shared inputs\' lock, the two data rules and the Ledger\'s call, FIRE\'s own lock, and the price a viewer\'s copy was sealed at (Batch 1b)').toEqual([
       'src/components/Almanac/FireFace.tsx', 'src/components/Almanac/LedgerFace.tsx', 'src/components/Almanac/seenAsViewer.ts',
-      'src/components/Tools/crashPlaybookView.ts', 'src/components/ui/viewerWhatIf.ts', 'src/lib/ledgerCsv.ts',
+      'src/components/Tools/crashPlaybookView.ts', 'src/components/ui/viewerWhatIf.ts', 'src/lib/appPrice.ts', 'src/lib/ledgerCsv.ts',
     ]);
+    // …read for that price alone, once: it opens no gate.
+    expect(code('src/lib/appPrice.ts').match(/\bviewerMode\b/g), 'GATES the price a viewer\'s copy holds, once').toHaveLength(1);
+    expect(code('src/lib/appPrice.ts'), 'GATES the price a viewer\'s copy holds')
+      .toContain('const owners = useStore.getState().viewerMode ? useStore.getState().viewerSafeSnapshot?.btcPriceAtSnapshot ?? null : null;');
     // The Ledger reads it for its months alone: read, handed to the one rule, and that rule's dependency.
     expect(code('src/components/Almanac/LedgerFace.tsx').match(/\bviewerMode\b/g), 'GATES the Ledger\'s months only').toHaveLength(4);
     expect(code('src/components/Almanac/LedgerFace.tsx'), 'GATES the Ledger\'s months only: the rule')
@@ -133,7 +138,8 @@ describe('⭐ what the hub\'s faces can write (V4 B)', () => {
       setInflationRate: ['Almanac/FireFace.tsx'],
       setAlmanacLiveConsented: ['Almanac/AlmanacView.tsx'],
       setAlmanacLiveEnabled: ['Almanac/AlmanacView.tsx'],
-      setBtcPrice: ['Converter/ConverterSidebar.tsx', 'src/lib/liveBtc.ts'],   // the LIVE badge; the live price's rule (BL64)
+      setBtcPrice: ['src/lib/appPrice.ts', 'src/lib/liveBtc.ts'],   // the LIVE badge's tap, `followLive` (Batch 1b); the live price's rule (BL64)
+      setBtcPriceMode: ['src/lib/appPrice.ts'],                     // `followLive`, and nowhere else
       setConverterActiveField: ['Converter/ConverterMain.tsx'],
       setConverterRawValue: ['Converter/ConverterMain.tsx'],
       addMiningDevice: ['Mining/MiningInputsPanel.tsx'],
@@ -146,6 +152,16 @@ describe('⭐ what the hub\'s faces can write (V4 B)', () => {
     for (const [fn, files] of Object.entries(SITES)) expect(where(fn), `CALL SITES ${fn}`).toEqual(files);
     expect(Object.keys(SITES).sort(), 'CALL SITES premise: every write WRITES allows').toEqual(
       HUB_STORE_CALLS.filter((f) => !/^getCurrent/.test(f)));
+  });
+
+  it('⭐ CALL SITES — `followLive` writes the price and its mode: in the hub, only the Converter\'s LIVE badge calls it (Batch 1b)', () => {
+    // mutation: another face calls it, or draws the badge → red
+    const closure = hubClosure();
+    const naming = (word: string): string[] => closure.filter(({ code }) => new RegExp(`\\b${word}\\b`).test(code)).map((c) => c.path).sort();
+    expect(naming('followLive'), 'CALL SITES followLive: its home and the badge').toEqual(['src/components/ui/PriceBadge.tsx', 'src/lib/appPrice.ts']);
+    expect(naming('PriceBadge'), 'CALL SITES the badge: the Converter\'s').toEqual(['src/components/Converter/ConverterSidebar.tsx', 'src/components/ui/PriceBadge.tsx']);
+    expect(closure.find((c) => c.path === 'src/components/ui/PriceBadge.tsx')?.code, 'CALL SITES a tap, never on its own').toMatch(/onClick=\{followLive\}/);
+    expect(closure.find((c) => c.path === 'src/components/ui/PriceBadge.tsx')?.code.match(/\bfollowLive\b/g), 'CALL SITES the tap alone').toHaveLength(2);
   });
 });
 

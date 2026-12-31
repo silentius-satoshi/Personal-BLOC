@@ -70,12 +70,13 @@ function LiveStripCanvas({ money, tone }: { money: (n: number) => string; tone: 
   const press = useRef<Press | null>(null);
   const lastPress = useRef<Press | null>(null);
   const frame = useRef(0);
-  const facts = useRef({ points, windowMin, money, width, failed, tone });
-  facts.current = { points, windowMin, money, width, failed, tone };
+  const isLive = tick !== null && tick.live;
+  const facts = useRef({ points, isLive, windowMin, money, width, failed, tone });
+  facts.current = { points, isLive, windowMin, money, width, failed, tone };
 
   const draw = useCallback((ts: number) => {
     const cv = canvasRef.current;
-    const { points: p, windowMin: w, money: usd, width: W, failed: none, tone: tn } = facts.current;
+    const { points: p, isLive: on, windowMin: w, money: usd, width: W, failed: none, tone: tn } = facts.current;
     if (cv === null || !(W > 0)) return;
     const ctx = cv.getContext('2d');
     if (ctx === null) return;
@@ -87,7 +88,7 @@ function LiveStripCanvas({ money, tone }: { money: (n: number) => string; tone: 
       motion.current.read = null;   // a new width: the readout's place is gone with the old one
     }
     const out = drawStrip(ctx, motion.current, tones.current, {
-      ts, now: Date.now(), dpr, reduce: reducedMotion, W, H: STRIP_H, closes: p.closes, live: p.live, failed: none, windowMin: w,
+      ts, now: Date.now(), dpr, reduce: reducedMotion, W, H: STRIP_H, closes: p.closes, live: p.live, isLive: on, failed: none, windowMin: w,
       money: usd, tone: tn,
     });
     // what the frame drew, for a test to read: never state

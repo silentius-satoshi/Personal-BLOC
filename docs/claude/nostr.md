@@ -112,7 +112,8 @@ from devtools → anyone could `curl /api/strike-balances` with the secret and r
   false-return AND the throw — then `unpackEventFromToken` → `pubkey === OWNER_PUBKEY` else **403**; missing/
   expired/bad-sig/url-mismatch → **401**. The `STRIKE_API_KEY` 503-guard stays first, and says that alone: Strike's
   own failure answers **502** whatever its status (BL96 — its 503 passed on read as "no key here", and the app
-  stopped asking with "Connected" still green); the Strike fetch is unchanged. `_lib/` is `_`-prefixed so Vercel does NOT route it (bundled into each function's import graph);
+  stopped asking with "Connected" still green). The app reads a 503 so only with that guard's own words in its body: one of
+  the host's own is an outage, asked again the next minute (Batch 1b). The Strike fetch is unchanged. `_lib/` is `_`-prefixed so Vercel does NOT route it (bundled into each function's import graph);
   plain ESM `.js` so it imports in both the Vercel node runtime AND vitest.
 - **The `u`-tag gotcha (get right on first deploy):** server validates against **`PUBLIC_ORIGIN` + req.url**
   (a configured env, robust over header reconstruction behind Vercel's edge). `PUBLIC_ORIGIN` must equal the

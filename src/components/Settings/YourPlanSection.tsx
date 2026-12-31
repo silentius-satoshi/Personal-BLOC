@@ -7,6 +7,9 @@ import { PLAN_CLAMP } from '../Almanac/planClamp';
 import { planGoalOf, parseGoalInput, goalText } from '../../lib/planGoal';
 import { useNetCoinsToday, useViewerSafety } from '../Viewer/ViewerHomeView';
 import { goalNowView, type GoalNowView } from '../Viewer/goalTileView';
+import { useNow } from '../../hooks/useClock';
+import { usePriceState } from '../../hooks/useShownPrice';
+import { oldPriceWord } from '../../lib/shownPrice';
 import inputStyles from '../ui/NumberInput.module.css';
 import goalStyles from './YourPlanSection.module.css';
 
@@ -110,7 +113,8 @@ function GoalGroup({ styles }: { styles: Record<string, string> }) {
   const goal = useStore((s) => planGoalOf(s.planGoalNetBtc));
   const safety = useViewerSafety(null);
   const net = useNetCoinsToday(safety);
-  const now = goalNowView(net, goal);
+  const priced = usePriceState(), old = oldPriceWord(priced.at, useNow(60_000));   // (the shown price: what `net` is worked out at)
+  const now = goalNowView(net, goal, priced.kind === 'typed' ? 'typed' : old);
   return (
     <div className={styles.setupGroup}>
       <div className={styles.setupGroupLabel}>GOAL</div>

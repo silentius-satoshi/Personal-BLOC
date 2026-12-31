@@ -24,6 +24,18 @@ happen on the lenders' screens and are logged through the Daily flows. Monthly C
   `waitingCard(input, cbLtvTriggerPct)`: target < LTV < trigger (and under 86%) → "No action … where your plan waits";
   otherwise null and the playbook runs — at or under the target it reads "nothing to do", at or over the trigger (or
   past 86%) it acts.
+- **⚠ A crash day is ONE question, at one price (Batch 1b — BL103, F10).** THIS MONTH, Daily, the Advisor and CB Loan tabs
+  and this console ask it in one place, `crashDayNow()` (`Tools/crashDayNow.ts`, read through `useCrashDay`): `isCrashDay`
+  at the price the Safety card's levels are judged at (`ui.md`, "One price on a screen, and its age"). Until then each asked
+  for itself at its own price, and the card could say one thing and the crash day another. It starts at the trigger, at
+  once, and ends only once BTC has risen 1.5% from its low. With no price ever heard there is no saying: no crash day.
+- **Just back above the trigger** (`justBackNow()`, `useJustBack`: the day holds, and BTC is above the trigger by the newest
+  price AND by the saved one a tab shows): the steps stay — `waitingCard` gives way while the day holds — with one line over
+  them, "BTC is just back above your trigger. The Emergency steps stay until it has risen 1.5% from its low."
+  (`JUST_BACK_LINE`), and the CB Loan tab's banner says the same sentence in place of "at or past your trigger at today's
+  price". Not over a card that names no step, and not while a price is simulated: there the tried price alone decides.
+- **Its banner says what its price is** (the console stands on the SAVED one): over 15 minutes old, its age; typed, "typed by
+  you"; none ever heard, "none yet, this is an example" (Batch 1b: a sample said nothing until then).
 - **Inputs — `playbookInputFromLive` (crashPlaybookView), the one live builder:**
   - the Coinbase debt ALREADY accrued (`accruedCbBalance` — the accrual boundary stays in the component);
   - the Strike balance is the LIVE `advisorActualBlocBalance` (A1), never `deriveCurrentPosition`'s last logged
@@ -79,7 +91,7 @@ still models the debt shift.
 ⚠ **Run 2 (the plan of record):** the line now sits in THIS MONTH's card STATUS on a crash day — `PLAN_CRASH_TITLE`
 ("Crash day — work from the Emergency Console") over the line's items, then `crashNote(true)` (PlanMonthCard; Daily's
 plan card shows the title) — gated by `isCrashDay`, the console's own gate (since the plan of record's Run 4 the
-Coinbase loan alone; the `ltvTriggered` mode too until then). Box 2, "CB runway" and Box 3's "(if you
+Coinbase loan alone; the `ltvTriggered` mode too until then; asked through `crashDayNow()` since Batch 1b, above). Box 2, "CB runway" and Box 3's "(if you
 shift debt)" suffix went with the three boxes, and the label is at two sites. The bullets below keep Run 3's record:
 their "box" is now the card's status, which is full width, so the compact shapes' 70px reason is Run 3's; the inputs,
 the one reading and the compact shapes themselves are current.

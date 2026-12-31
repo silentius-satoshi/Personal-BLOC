@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { useLivePrice } from '../../hooks/useLivePrice';
+import { useMarketPrice } from '../../hooks/useShownPrice';
 import { usePowerLawData } from '../../hooks/usePowerLawData';
+import { priceWord } from '../../lib/shownPrice';
 import { plBandsAt } from '../../simulation/powerLaw';
 import { PowerLawChart, PowerLawChartEmpty } from './PowerLawChart';
 import { PL_FACE_TITLE, PL_FRAMING, PL_DISCLAIMER, todayTiles, modelLines } from './powerLawView';
@@ -14,7 +15,7 @@ import styles from './PowerLawFace.module.css';
  * on the network, so the chart opens on screen on a phone and never moves as the numbers fill in (F2).
  *
  * - Every class composes its namesake in CyclingFace.module.css (I2), so the face can't drift from the four.
- * - Its hooks are useLivePrice and usePowerLawData — no block-height fetch (D2), so the Almanac's "live off" holds (F1).
+ * - Its hooks are useMarketPrice and usePowerLawData — no block-height fetch (D2), so the Almanac's "live off" holds (F1).
  * - The copy that carries a figure or a band name comes from powerLawView (I8).
  * - The live price (BL64, a price every 5 s) lives in TodayTiles and in the chart's live dot: each re-renders itself on
  *   a tick, never the face. PowerLawChart stays memoised on its stable props (R2).
@@ -49,12 +50,12 @@ export function PowerLawFace() {
   );
 }
 
-/** Today's tiles — the only part of the face that reads the live price. Today's lines are one Date per mount, like the
- *  chart's "Today" line: a Date taken in the render would move on every re-render. */
+/** Today's tiles — the only part of the face that reads the price: the market's newest, and its word (Batch 1b, F9). Today's lines are one Date
+ *  per mount, like the chart's "Today" line: a Date taken in the render would move on every re-render. */
 function TodayTiles() {
-  const live = useLivePrice();
+  const market = useMarketPrice();
   const [today] = useState(() => new Date());
-  const tiles = todayTiles(live?.price ?? null, plBandsAt(today));
+  const tiles = todayTiles(market.price, plBandsAt(today), priceWord(market, Date.now()));
 
   return (
     <div className={styles.statGrid}>

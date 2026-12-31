@@ -67,7 +67,8 @@ describe('⭐ GOAL GROUP — first on "Your plan", where you stand, and the rule
     // The owner Dashboard's own mount (AppShell: previewSafeSnap={null}) — never undefined, which would read a store snapshot.
     expect(body, 'GOAL NOW the trusted live derive').toMatch(/const safety = useViewerSafety\(null\);/);
     expect(body, 'GOAL NOW the one hook').toMatch(/const net = useNetCoinsToday\(safety\);/);
-    expect(body, 'GOAL NOW the tile\'s words').toMatch(/const now = goalNowView\(net, goal\);/);
+    // Batch 1b — and the time of the price it is worked out at (the shown one), once that is old, or that it is typed (drawn: onePrice.test.tsx). Mutation: the saved price's time → red
+    expect(body, 'GOAL NOW the tile\'s words, and its price\'s time').toMatch(/const priced = usePriceState\(\), old = oldPriceWord\(priced\.at, useNow\(60_000\)\);[^\n]*\n\s*const now = goalNowView\(net, goal, priced\.kind === 'typed' \? 'typed' : old\);/);
     // The order: the lead, the reading, the field, the rules.
     const at = (needle: string) => body.indexOf(needle);
     expect(at('{GOAL_LEAD}'), 'GOAL NOW lead').toBeGreaterThan(0);
@@ -92,5 +93,13 @@ describe('⭐ GOAL GROUP — first on "Your plan", where you stand, and the rule
     expect(bare).toContain('>net coins today<');
     expect(bare, 'no goal, no bar').not.toContain('width:');
     expect(bare).toContain('aria-label="Net coins today: 1.800 bitcoin."');
+    // Batch 1b — an old price's time after them, on the line and to a screen reader; none, and nothing is added
+    const old = goalNowView(0.5, 2, 'as of 2:05 PM');
+    if (old === null) throw new Error('premise');
+    const said = renderToStaticMarkup(createElement(GoalNow, { view: old }));
+    expect(said, 'GOAL NOW an old price').toContain('>net coins today · 25% · price as of 2:05 PM<');
+    expect(said, 'GOAL NOW an old price, read out').toContain('of 2.000 — 25%. Price as of 2:05 PM."');
+    expect(goalNowView(0.5, 2, null), 'GOAL NOW a fresh price: as before').toEqual(under);
+    expect(goalNowView(null, 2, 'as of 2:05 PM'), 'GOAL NOW no reading, no line').toBeNull();
   });
 });

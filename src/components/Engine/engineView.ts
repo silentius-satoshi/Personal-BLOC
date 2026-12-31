@@ -1,5 +1,7 @@
 import { fmtBufferPct, fmtLtvPct, fmtUSD, shownUsd } from '../../utils/format';
 import { lineChangePct, lineRange, type PricePoint } from '../../lib/priceMove';
+import { asOfLabel } from '../../lib/btcCandlesCache';
+import { lastPriceAgo } from '../../lib/shownPrice';
 import { CB_MOVE_BRINGS_WITHIN, cbAtSupportLine, type CbAtSupport, type SafetyLevel } from '../../simulation/safetyView';
 import type { CycleLegView } from '../Almanac/cycleClockView';
 
@@ -60,12 +62,13 @@ export function bufferPctText(drop: number): string {
   return fmtBufferPct(drop);
 }
 
-/** The live feed's state, as the motor's lamp and the tape show it. */
+/** The price's state, as the motor's lamp and the tape show it — the app's one (`lib/shownPrice.ts`, Batch 1b): live, heard a while ago, typed, or
+ *  none ever heard, where the Engine runs on a new plan's sample and says so. */
 export type FeedState = 'live' | 'stale' | 'manual' | 'off';
 
 /** The tape's title, by the prototype's rule: how much it shows, and whether it is live. `narrow` is a tape under 330 px. */
 export function tapeTitle(feed: FeedState, minutes: number, agoMin: number, narrow: boolean): string {
-  if (feed === 'stale') return `Last price ${Math.max(1, agoMin)} min ago`;
+  if (feed === 'stale') return lastPriceAgo(agoMin);
   const live = feed === 'live';
   if (minutes < 2) return live ? (narrow ? 'Live' : 'Price · live') : 'Price';
   return narrow ? `Last ${minutes} min` : `Price · ${live ? 'live, ' : ''}last ${minutes} minutes`;
@@ -420,9 +423,12 @@ export interface PlateView {
   note: string;
 }
 
+/** With no price ever heard, the Engine runs on a new plan's sample: said on the bar, on the price's card and by Macro's Outside lamp (Batch 1b). */
+export const NO_PRICE_YET = 'No price yet: this is an example';
+
 /** The bar's words and marks. `day` is the Dashboard chart's 1D line with the live price as its last point, while that
- *  history is fresh — else null; `liveAt`, when this device heard the live price. */
-export function plateView(feed: FeedState, liveAt: number | null, day: readonly PricePoint[] | null): PlateView {
+ *  history is fresh — else null; `liveAt`, when this device heard the live price; `now`, for the day of one heard before today. */
+export function plateView(feed: FeedState, liveAt: number | null, day: readonly PricePoint[] | null, now = liveAt ?? 0): PlateView {
   const market = feed === 'live' || feed === 'stale';
   const line = market && day !== null && day.length >= 2 ? day : null;
   const pct = line !== null ? lineChangePct(line) : null;
@@ -431,8 +437,11 @@ export function plateView(feed: FeedState, liveAt: number | null, day: readonly 
   const range = feed === 'live' && line !== null ? lineRange(line) : null;
   let note: string;
   if (feed === 'manual') note = 'Using the price you typed.';
-  else if (feed === 'off' || liveAt === null) note = 'Looking for a live price; this is the last one saved.';
-  else if (feed === 'stale') note = `${PLATE_SOURCE} · last price at ${readoutTime(liveAt)}`;
+  else if (feed === 'off' || liveAt === null) note = NO_PRICE_YET;
+  else if (feed === 'stale') {
+    const when = asOfLabel(liveAt, now).replace(/^as of /, '');   // "Dec 29, 2:05 PM", or the time alone today
+    note = `${PLATE_SOURCE} · last price ${when.includes(',') ? `on ${when}` : `at ${readoutTime(liveAt)}`}`;
+  }
   else note = `${PLATE_SOURCE} · ${readoutTime(liveAt)}${range === null ? '' : ` · 24h range ${usdK(range.lo)} to ${usdK(range.hi)}`}`;
   return { pill: platePill(feed), change, spark, note };
 }
@@ -494,9 +503,10 @@ export function partCard(part: EnginePart, f: CardFigures): PartCard {
         title: f.tried ? `Test price ${fmtUSD(f.price)}` : `Bitcoin ${fmtUSD(f.price)}`,
         lines: f.tried
           ? [`Today's price is ${fmtUSD(f.realPrice)}. The piston, the loan levels, the buffer and the gauge follow the price you're trying; the month's two pipes stay the plan's, at today's price.`, TRIED_NOTE]
-          : [f.feed === 'manual'
-            ? 'Your manual price — the one every screen reads while it is set.'
-            : 'The price every screen reads, kept live while the app is open.',
+          : [f.feed === 'manual' ? 'Your manual price — the one every screen reads while it is set.'
+            : f.feed === 'off' ? `${NO_PRICE_YET}.`
+              : f.feed === 'stale' ? 'The last price heard: every screen reads it until a new one comes.'
+                : 'The price every screen reads, kept live while the app is open.',
           'Drag the piston, or use the buttons below, to try another price.'],
       };
     case 'sale': {

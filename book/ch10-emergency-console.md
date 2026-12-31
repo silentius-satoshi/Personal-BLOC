@@ -44,6 +44,8 @@ The band comes from the power-law **support line**, which the stage header shows
 
 It acts at your trigger — 75% LTV by default — and brings Coinbase back to your target, 65% by default; between the two it reads "No action," because that is where your plan waits. When it acts, the card ends with the after-state and the outcome: back at your target, still short (and by how much), or unable to clear 86% at all.
 
+A crash rarely falls in a straight line, so the day doesn't end the moment the price ticks back over your trigger. The steps stay until bitcoin has risen 1.5% from its low, and the page says so. The Dashboard, the journal and this page ask whether it is a crash day in one place, so they start and end it together. The console stands on the last price your device saved, and tells you when that price is old, when you typed it, or when it is only an example because none has come yet.
+
 A **Simulate** button lets you move the price and watch the stage, the rail and the playbook follow — for this session only, never saved.
 
 ## The last resorts
@@ -65,7 +67,7 @@ Model it before you live it: planning software, not financial advice — the dec
 
 ## From the code
 
-- **Files:** `src/simulation/emergencyModel.ts` (`CB_LADDER`, `classifyStage`, `wall3Sale`, `wall4External`, `STRIKE_MARGIN_CALL_LTV`), `src/simulation/crashPlaybook.ts` (`crashPlaybook`, the one crash-day answer), `src/components/Tools/crashPlaybookView.ts` (`playbookInputFromLive`, `waitingCard`, `playbookCard`, `isCrashDay`), `src/components/Tools/EmergencyConsole.tsx` (staleness banner · simulate banner · stage header + band rail · crash playbook card · last resorts · session-only checklist), `src/components/Tools/CbDefenseTool.tsx` (the one gate: a Coinbase loan), `src/simulation/cbMetrics.ts` (`accruedCbBalance`, the accrual boundary), `src/simulation/strikeCredit.ts` (`STRIKE_MAX_DRAW_LTV`, `STRIKE_RETRIEVE_MAX_LTV`)
+- **Files:** `src/simulation/emergencyModel.ts` (`CB_LADDER`, `classifyStage`, `wall3Sale`, `wall4External`, `STRIKE_MARGIN_CALL_LTV`), `src/simulation/crashPlaybook.ts` (`crashPlaybook`, the one crash-day answer), `src/components/Tools/crashPlaybookView.ts` (`playbookInputFromLive`, `waitingCard`, `playbookCard`, `isCrashDay`), `src/components/Tools/crashDayNow.ts` (the one place it is asked), `src/components/Tools/EmergencyConsole.tsx` (staleness banner · simulate banner · stage header + band rail · crash playbook card · last resorts · session-only checklist), `src/components/Tools/CbDefenseTool.tsx` (the one gate: a Coinbase loan), `src/simulation/cbMetrics.ts` (`accruedCbBalance`, the accrual boundary), `src/simulation/strikeCredit.ts` (`STRIKE_MAX_DRAW_LTV`, `STRIKE_RETRIEVE_MAX_LTV`)
 - **Numbers:** ladder 0.69 / 0.72 / 0.75 / 0.81 vs `CB_LLTV` 0.86 (instant, `CB_LIF` ≈ 1.04384, ~4.4% penalty) · Strike margin call 0.70 · draw clamp 0.50 · Strike releases collateral only at or under 0.40, never within 60 days of a deposit · trigger / target 75 / 65 by default
 - **Tests:** `src/simulation/__tests__/emergencyModel.test.ts`, `crashPlaybook.test.ts`; `src/components/Tools/__tests__/crashPlaybookView.test.ts`, `emergencyConsoleWiring.test.ts`
 

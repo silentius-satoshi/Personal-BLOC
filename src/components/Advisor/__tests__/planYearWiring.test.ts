@@ -66,7 +66,10 @@ describe('⭐ INPUTS — the card\'s inputs, gathered once per screen', () => {
     expect(INPUTS, 'INPUTS the accrued balance, behind the loan switch')
       .toMatch(/const effectiveCbBalance\s+= hasCbLoan \? accruedCbBalance\(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf\) : 0;/);
     // Run 4 (D3): the crash gate is the Coinbase loan's — the console's own — no longer the LTV-triggered strategy.
-    expect(INPUTS, 'INPUTS the crash gate').toMatch(/= isCrashDay\(\{\s*hasCbLoan, cbDebt: effectiveCbBalance, cbCollateralBtc,/);
+    // Batch 1b (F10): it is the one question every screen asks (`crashDayNow`), and the line behind it is the console's, on the accrued balance.
+    expect(INPUTS, 'INPUTS the crash gate').toMatch(/const cbTriggered = useCrashDay\(\);/);
+    expect(INPUTS, 'INPUTS the crash line, on the live Coinbase figures').toMatch(/cbDebt: effectiveCbBalance, cbCollateralBtc,/);
+    expect(INPUTS, 'INPUTS the crash line, behind the gate').toMatch(/const playbookLine = cbTriggered \? monthPlaybookLine\(crashPlaybook\(playbookInput\), playbookInput\) : null;/);
     // THIS MONTH's NDP card reads the hook's figures — it computes none itself.
     expect(SIMPLE, 'INPUTS THIS MONTH takes them').toMatch(/const \{ pm, crashLine, ndp, ndpEstimate, ndpActionActive \} = usePlanCardInputs\(\);/);
     expect(SIMPLE, 'INPUTS no second NDP').not.toMatch(/getNdpStatus\(|planNdpBalance\(|planNdpEstimateUsd\(/);

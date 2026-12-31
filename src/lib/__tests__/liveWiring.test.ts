@@ -45,14 +45,20 @@ describe('the live price\'s wiring (BL64)', () => {
 
   it('⭐ ONE WRITER — the saved price is written by the feed and by the owner\'s own taps, nowhere else', () => {
     // mutation: a hook or a chart writing the store's price on a tick → red
+    // Batch 1b (rule 8): the three fields where he types a price; and every tap on LIVE through ONE place, `followLive`, which takes the last price heard with its
+    // own time. (Before, five badges each wrote the price they showed, dated at the tap.)
     expect(where(/\bsetBtcPrice\(/), 'ONE WRITER').toEqual([
-      'src/components/Advisor/AdvisorSidebar.tsx',
       'src/components/CoinbaseLoan/CoinbaseLoanSidebar.tsx',
-      'src/components/Converter/ConverterSidebar.tsx',
       'src/components/Inputs/InputsPanel.tsx',
       'src/components/LivingOnBitcoin/LivingInputsPanel.tsx',
+      'src/lib/appPrice.ts',
       'src/lib/liveBtc.ts',
     ]);
+    for (const p of SRC.filter((f) => f.startsWith('src/components/'))) {
+      expect(stripComments(read(p)).match(/.*\bsetBtcPrice\(.*/g) ?? [], `ONE WRITER ${p}: typed, and so his own`).toEqual(
+        /(CoinbaseLoanSidebar|LivingInputsPanel|[/]InputsPanel)\.tsx$/.test(p) ? [expect.stringContaining("onChange={(v) => { setBtcPrice(v); setBtcPriceMode('manual'); }}")] : []);
+    }
+    expect(where(/\bfollowLive\b/), 'ONE WRITER the tap on LIVE').toEqual(['src/components/ui/PriceBadge.tsx', 'src/components/ui/PriceNote.tsx', 'src/lib/appPrice.ts']);
     const hooks = stripComments(read('src/hooks/useBtcPrice.ts')) + stripComments(read('src/hooks/useLivePrice.ts'));
     expect(hooks, 'ONE WRITER the hooks write nothing').not.toMatch(/useStore|setBtcPrice/);
   });
@@ -80,6 +86,11 @@ describe('the live price\'s wiring (BL64)', () => {
     expect(day, 'CLOCKS the day: a day, never a timestamp').toMatch(/useState\(todayLocalISO\)/);
     expect(day, 'CLOCKS set to the day alone').toMatch(/setDay\(todayLocalISO\(\)\)/);
     expect(day, 'CLOCKS woken at the next local midnight').toMatch(/msToNextLocalDay\(Date\.now\(\)\)/);
+    // Batch 1b (LP-LABELS): with a typed price nothing re-draws the figures: the Coinbase debt's cents and "updated 3m ago" keep a minute clock of their own.
+    // Mutation: either dropped → red (what it looks like: `e2e/onePrice.spec.ts`, THE CLOCK ALONE and A VIEWER)
+    const home = stripComments(read('src/components/Viewer/ViewerHomeView.tsx'));
+    expect(home.slice(home.indexOf('function HomeFigures('), home.indexOf('function PriceAge(')), 'CLOCKS the Dashboard\'s figures').toMatch(/^\s*useNow\(60_000\);/m);
+    expect(fnBody(stripComments(read('src/components/SimpleMode/SafetyDashboard.tsx')), 'SafetyDashboard'), 'CLOCKS the Safety card').toMatch(/^\s*useNow\(60_000\);/m);
   });
 
   it('⭐ CADENCES — the old screens keep the old cadence; what you watch gets the live one', () => {
@@ -88,9 +99,15 @@ describe('the live price\'s wiring (BL64)', () => {
     expect(old, 'CADENCES useBtcPrice: the slow one').toMatch(/useSyncExternalStore\(liveBtc\.subscribeSlow, liveBtc\.getSlow/);
     const live = stripComments(read('src/hooks/useLivePrice.ts'));
     expect(live, 'CADENCES useLivePrice: the live one').toMatch(/useSyncExternalStore\(liveBtc\.subscribe, liveBtc\.get,/);
+    // Batch 1b: what draws the market's price reads the app's one state of it, at the live cadence; the strip and the Engine hold the per-second feed as before
+    const shown = stripComments(read('src/hooks/useShownPrice.ts'));
+    expect(shown, 'CADENCES the state: the live one').toContain('return useSyncExternalStore(liveBtc.subscribe, read, read);');
+    expect(shown, 'CADENCES the state: no other').not.toMatch(/subscribeSlow|getSlow/);
     for (const p of ['src/components/SimpleMode/PriceChart.tsx', 'src/components/PowerLaw/PowerLawFace.tsx', 'src/components/PowerLaw/PowerLawChart.tsx']) {
-      expect(stripComments(read(p)), `CADENCES ${p}`).toMatch(/\buseLivePrice\(\)/);
+      expect(stripComments(read(p)), `CADENCES ${p}`).toMatch(/\bconst market = useMarketPrice\(\);/);
+      expect(stripComments(read(p)), `CADENCES ${p}: no price of its own`).not.toMatch(/\buseLivePrice\(|\buseBtcPrice\(/);
     }
+    expect(where(/\buseLivePrice\(\{ perSecond: true \}\)/), 'CADENCES the per-second feed').toEqual(['src/components/Engine/useEngineFacts.ts']);
   });
 
   it('⭐ TESTS NEVER REACH COINBASE — the browser tests resolve its feed and its REST price nowhere', () => {

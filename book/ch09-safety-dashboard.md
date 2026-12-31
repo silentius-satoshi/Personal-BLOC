@@ -50,6 +50,14 @@ An LTV percentage is abstract. The dashboard translates it: for each loan it sho
 
 The gauges are live, but not because a server watches your accounts — nothing does. When you log a day in the journal, the required balance reading (chapter 6) sets your Strike balance and your Coinbase balance, each with the day you read it — the newest reading of each, unless you typed one later. The live price feed then moves the LTVs in realtime between readings. Feeds inform; readings anchor. Log a paydown at breakfast and the red bar retreats before you've finished your coffee — not because the app talked to your lender, but because you told it the truth and it did the arithmetic.
 
+## One price, and how old it is
+
+Every LTV on the page has a price in it, so the page tells you which one. The large figure at the top and every bar beneath it stand on the same price: the newest your device knows. While Coinbase brings a fresh one at least once a minute, the page says "live." When it stops — a tunnel, a VPN that blocks exchanges — the last price stays where it is and the word becomes its time: *as of 2:05 PM*, with the day if it isn't today's. The figures never slip back to an older price. And if Coinbase can't be reached at all, the app asks its own site for the newest price it has, a minute or two old, and says so.
+
+You can type a price of your own to see your loans there; one line says you did, with the way back beside it. A phone that has never heard a price shows no gauge at all, because an LTV at a made-up price is worse than none.
+
+One detail matters near a line. A level worsens the moment the price reaches it, but it improves only once bitcoin has risen 1.5% from its low. Without that, a price hovering at a line would flip the verdict every few seconds. So a gauge can read a little worse than its price for a while. It can never read better.
+
 ## The crash lens
 
 Next to every live LTV sits its shadow: the same LTV computed at price × 0.2 — an 80% drawdown, roughly the worst bitcoin has done from a cycle top. `deriveSafetyView` returns it as `crashLtv`, and since LTV scales inversely with price, the crash figure is exactly five times the live one. The lens exists to keep a green dashboard humble. A position can be comfortably Safe today and still be a liquidation at price × 0.2; the lens shows you that *while everything is fine*, which is the only time the information is cheap.
@@ -68,9 +76,9 @@ The dashboard tells you where you stand. When the answer is Act, the next chapte
 
 ## From the code
 
-- **Files:** `src/simulation/safetyView.ts` (`deriveSafetyView`, `selectSafetyViewInputs`, `deriveViewerOverall`, `LEVEL_COLOR`, `CREDIT_WARN_USED`, `CREDIT_ACT_USED`), `src/simulation/cbMetrics.ts` (`cbMetrics`, `accruedCbBalance`, `barLevel`, `cbBarLevel`, `worseLevel`, `CB_ACT_LTV_FACTOR`), `src/simulation/strikeCredit.ts` (`computeStrikeLtv`, `strikeAvailableCredit`), `src/simulation/runCoinbaseLoan.ts` (`CB_LLTV`), `src/components/SafetyDashboard.tsx`
-- **Numbers:** credit warn 0.75 / act 0.90 · Strike bands at liq × 0.76 / × 0.82 (0.646 / 0.697 at the default 85% liquidation LTV) · Strike terms 65 / 70 (72h cure) / 85 (at once) · CB green below trigger (default 75), red at cbLiqFrac × 0.93 (`CB_ACT_LTV_FACTOR`) · `CB_LLTV` 0.86, instant, ~4.4% penalty · crash lens price × 0.2 (crash LTV = live LTV × 5)
-- **Tests:** `src/simulation/__tests__/safetyView.test.ts` (19 cases: band edges, zero-guards, hasCbLoan gating, overall composition), `cbMetrics.test.ts` (metrics, accrual, the worked-out liquidation price, `barLevel`/`worseLevel`), `src/components/CoinbaseLoan/__tests__/workedOut.test.tsx` (no screen reads a stored one)
+- **Files:** `src/simulation/safetyView.ts` (`deriveSafetyView`, `selectSafetyViewInputs`, `deriveViewerOverall`, `LEVEL_COLOR`, `CREDIT_WARN_USED`, `CREDIT_ACT_USED`), `src/simulation/cbMetrics.ts` (`cbMetrics`, `accruedCbBalance`, `barLevel`, `cbBarLevel`, `worseLevel`, `CB_ACT_LTV_FACTOR`), `src/simulation/strikeCredit.ts` (`computeStrikeLtv`, `strikeAvailableCredit`), `src/simulation/runCoinbaseLoan.ts` (`CB_LLTV`), `src/components/SafetyDashboard.tsx`, `src/lib/shownPrice.ts` (the one price and its words), `src/lib/liveFeed.ts` (`levelAfter`)
+- **Numbers:** credit warn 0.75 / act 0.90 · Strike bands at liq × 0.76 / × 0.82 (0.646 / 0.697 at the default 85% liquidation LTV) · Strike terms 65 / 70 (72h cure) / 85 (at once) · CB green below trigger (default 75), red at cbLiqFrac × 0.93 (`CB_ACT_LTV_FACTOR`) · `CB_LLTV` 0.86, instant, ~4.4% penalty · crash lens price × 0.2 (crash LTV = live LTV × 5) · "live" up to 60 seconds · a level improves on a 1.5% rise
+- **Tests:** `src/simulation/__tests__/safetyView.test.ts` (19 cases: band edges, zero-guards, hasCbLoan gating, overall composition), `cbMetrics.test.ts` (metrics, accrual, the worked-out liquidation price, `barLevel`/`worseLevel`), `src/components/CoinbaseLoan/__tests__/workedOut.test.tsx` (no screen reads a stored one), `src/components/SimpleMode/__tests__/onePrice.test.tsx` (one price on each screen, and its age)
 
 *Related chapters: ch06 (readings anchor the gauges), ch10 (what Act means), ch11 (the crash test), ch14 (the viewer's gauges).*
 

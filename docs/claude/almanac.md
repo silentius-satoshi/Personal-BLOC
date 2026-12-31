@@ -415,7 +415,7 @@ agreement with `cbMetrics` at t=0 plus the invariants in `cyclingSim.test.ts`.
   `strikeMinFromIncome` (Run 2, D-R2-7) · `STRIKE_MAX_DRAW_LTV` · `STRIKE_MARGIN_CALL_LTV`.
   The prototype's direct CoinGecko `fetch` is GONE — no new external host. ⚠ **AMENDED:** the consented
   `useChainTip` is not the Almanac's only *background* network call: the Power Law, Mining and Sats faces read the
-  live price — the app's one feed (BL64; `useLivePrice` on the Power Law face, `useBtcPrice`'s 10 s cadence elsewhere), and the Power Law, Decision and FIRE faces fetch the price history on mount
+  live price — the app's one feed (BL64; the Power Law face through the one price state, `useMarketPrice`, since Batch 1b; Mining at `useBtcPrice`'s 10 s cadence), and the Power Law, Decision and FIRE faces fetch the price history on mount
   (`usePowerLawData`). Both cycling faces now also carry
   **`useMorphoRateOnDemand`** — same-origin `/api/morpho-rate`, **never on mount and never on a timer**,
   fires only when the owner taps "Check Morpho's rate" / "Try again" / "Refetch". It writes to the SESSION OVERLAY, never the
@@ -1831,7 +1831,7 @@ what its buttons do.
   own tab list (SettingsMain's `ALL_TABS`, kept in step — ui.md) names it "Emergency" too, and its Strike collateral
   hint names what reads the figure now (the plan, the Safety card, the Emergency Console). The crash day, `isCrashDay({ hasCbLoan,
   cbDebt, cbCollateralBtc, price, triggerPct })`, has no `ltvTriggered`: THIS MONTH and the Advisor tab (both through
-  `usePlanCardInputs`), Daily and the CB Loan tab read it. The Decision face's `consoleRuns = s.hasCbLoan`;
+  `usePlanCardInputs`), Daily and the CB Loan tab read it (with the console, through `crashDayNow()` since Batch 1b: one price, one answer — `crash.md`). The Decision face's `consoleRuns = s.hasCbLoan`;
   `MoveCardContext.ltvTriggered` became `consoleRuns`, and the console's gate words read "(it runs once your Coinbase
   loan is switched on)".
 - **D3 — `cbPaymentStrategy` and `cbMonthlyPayment` retire, inert** (invariant 6 now covers seven fields — Run 3's five
@@ -1843,7 +1843,7 @@ what its buttons do.
   off, the bar shows neither the CB Loan tab nor the console's, and neither stays open (AppShell's bounce effect).
 - **The CB Loan tab (`CoinbaseLoanMain`)** takes `onOpenConsole` and `onOpenPlanPaths` (AppShell passes
   `consoleInFullMode` — none while the Emergency tab is hidden — and `planPathsInFullMode`). Its crash-day banner shows on `isCrashDay`, with
-  `atTriggerLine(trigger, true)` and an "Open the Emergency Console →" button. Its price alerts are two rows — "Your
+  `atTriggerLine(trigger, true)` (Batch 1b: `JUST_BACK_LINE` where BTC is just back above it) and an "Open the Emergency Console →" button. Its price alerts are two rows — "Your
   trigger" (the owner's `cbLtvTriggerPct` at `cbMetrics`' trigger price: "Work from the Emergency Console") and
   "Auto-Liquidation" (86%); the typed 70% "Emergency Protocol", 76% "Critical" and 84% "Danger" rows are gone.
   `LtvSafetyBar` colours today's LTV by Safety's level and marks the trigger ("↑N% your trigger"); the CURRENT LTV card
@@ -1895,8 +1895,9 @@ what its buttons do.
   drawn for the same range when a refresh fails (`shownRange`), for as long as the page stays in view, so the chart
   says "unavailable" only when a first load fails — and a page back in view starts with a first load. *(5e, F12,
   superseded the chart's half: it now draws this device's copy of the range's history at once, at any age — muted with
-  "as of …" once more than 5 minutes old — keeps whatever it can draw through a failed load, and says "unavailable"
-  only with nothing to draw; `shownRange` is gone. The time limit is unchanged.)*
+  "as of …" once more than 5 minutes old (on its ranges alone since Batch 1b) — keeps whatever it can draw through a failed load, and says
+  "Can't reach the price history right now. Your loan figures don't use it." only with nothing to draw; `shownRange` is gone. The time limit
+  is unchanged.)*
 - **BL26 / F-R4-1 — THIS MONTH's expenses prompt.** `planReanchorWords(avg, expenses)` (it replaced `planReanchorLine`):
   "Monthly expenses: your last 3 logged months averaged $X; your plan uses $Y.", with [Update plan to $X] [Keep $Y]. One
   figure: `toCents(avg)` is what the line prints, Update names and Update stores; Keep does what Dismiss did.
@@ -2519,12 +2520,13 @@ they carry the family's figures. Every figure in it is the app's own — none of
   (`selectSafetyViewInputs` and today's support, keyed on the day); THIS MONTH's run (`usePlanMonth`) and its month 1,
   `rows[1] ?? last` — Daily's `pr1`; the Cycle Clock's leg (`cycleLegAt`, `cycleLegView`), re-read once a minute; the
   market's last hour (`useBtcHistory('1H')`) and the live price each second (`useLivePrice({ perSecond: true })`:
-  while the Engine is open, the app's one feed carries Coinbase's per-second channel — BL64); and the plan's halt
+  while the Engine is open, the app's one feed carries Coinbase's per-second channel — BL64; the price itself, its kind and the
+  levels' price are the app's one state since Batch 1b: `useMarketPrice`, `usePriceState`); and the plan's halt
   (`planHaltOf` on that run's move, its breaker seed and `breakerNext`).
 - **The price bar** (BL67, `EnginePlate.tsx` — the owner's ask of 2026-11-25: the prototypes' nameplate in place of the
   framing sentence, "Your two loans as an engine…", which is gone). Under the face's title: "Bitcoin" and the feed's
-  state in a pill — Live (green, its dot beating), Last seen (stale, past 5 minutes), Your price (manual), Not live (no
-  live price yet: the saved one); the price the Engine draws (`scene.realPrice`), counting to each new one as the
+  state in a pill — Live (green, its dot beating), Last seen (no longer live, by the feed's word), Your price (manual), Not live (none ever
+  heard: "No price yet: this is an example" — Batch 1b); the price the Engine draws (`scene.realPrice`), counting to each new one as the
   Dashboard's does (`useCountTo`) and flashing green or red the way it moved for 650 ms — while live, never under
   reduced motion, and a flash under way ends at once when motion is reduced or the feed stops being live; the day's move
   as a pill, "▲ 2.3%", and a 58 × 18 line in its colour; and where and when — "Coinbase · 10:15:42 AM · 24h range $98.0K
@@ -2532,14 +2534,15 @@ they carry the family's figures. Every figure in it is the app's own — none of
   chart's 1D — `useBtcHistory('1D')`, the live price last (`withLivePoint`), while that history is fresh — and its move
   and range one expression with the chart's "(1D)" (`lib/priceMove.ts`: `lineChangePct`, `lineRange`), so the two never
   disagree. Manual, or with an old history, no pill, no line and no range: "Using the price you typed."; last seen,
-  "Coinbase · last price at …". A named group, never a live region (the price moves each second). On a computer the
+  "Coinbase · last price at …" ("on Dec 29, 2:05 PM" when it isn't today's). A named group, never a live region (the price moves each second). On a computer the
   words sit beside the price, cut short if they must; on a phone the price is 32 px and the words take their own line,
   as on the prototypes' phone.
 - **The scene** (`engineScene.ts`, pure): facts, the canvas's width (300–700 px, the phone layout, centred wider) and a
-  tried price in; every figure, word, place and tap area out. The price drawn: live, the live price — the whole picture
+  tried price in; every figure, word, place and tap area out. The price drawn: the newest one known, live or not (Batch 1b; a
+  stale one gave way to the saved price until then) — the whole picture
   rides it, as in the prototypes (BL64), while the saved price behind the plan's figures keeps its rule (the loans'
-  figures on the other screens ride the same price since BL72, `lib/shownPrice.ts`); manual, stale
-  or off, the saved price; a tried price swaps either. The figures: `deriveSafetyView` on the Dashboard's inputs
+  figures on the other screens ride the same price since BL72, `lib/shownPrice.ts`); typed, or none ever
+  heard, the store's; a tried price swaps either. The levels' words are judged at the levels' price, as on the Dashboard. The figures: `deriveSafetyView` on the Dashboard's inputs
   at the price drawn — Coinbase's and Strike's loan levels and words, the liquidation price, the accrued debt, the at-
   support reading; Strike's liquidation price from `computeViewerSafety` (the Dashboard's formula); the room to
   liquidation, the Dashboard's `liqDropPct` (`(price − liquidation) ÷ price`), shown as the buffer; what Coinbase would sell under the line,

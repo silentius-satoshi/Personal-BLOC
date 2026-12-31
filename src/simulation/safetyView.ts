@@ -73,6 +73,8 @@ export interface SafetyViewInputs {
   creditLine: number;
   currentBtcHeld: number;
   btcPrice: number;
+  /** Batch 1b — the price the LEVELS are judged at (`lib/liveFeed.ts`'s `levelAfter`): the live screens' alone, never above `btcPrice`. Absent: `btcPrice`. */
+  levelPrice?: number;
   strikeLiquidationLtvPct: number;
   hasCbLoan: boolean;
   cbLoanBalance: number;
@@ -215,6 +217,7 @@ export function deriveSafetyView(inputs: SafetyViewInputs): SafetyView {
     creditLine,
     currentBtcHeld,
     btcPrice,
+    levelPrice,
     strikeLiquidationLtvPct,
     hasCbLoan,
     cbLoanBalance,
@@ -226,16 +229,19 @@ export function deriveSafetyView(inputs: SafetyViewInputs): SafetyView {
     supportToday: support,
   } = inputs;
 
+  const at = levelPrice !== undefined && levelPrice > 0 && btcPrice > 0 ? levelPrice : btcPrice;   // the levels' LTVs, at their own price: the crash day's own division (`isCrashDay`), so an exact tie is one answer
+
   // ── Strike LTV (mirrors SafetyDashboard) ──
   const strikeLiqLtv = strikeLiquidationLtvPct / 100;
   const strikeLtv = computeStrikeLtv(advisorActualBlocBalance, currentBtcHeld, btcPrice);
   const crashLtv = computeStrikeLtv(advisorActualBlocBalance, currentBtcHeld, btcPrice * 0.2);
-  const strikeLevel = barLevel(strikeLtv, strikeLiqLtv * 0.76, strikeLiqLtv * 0.82);
+  const strikeLtvAt = computeStrikeLtv(advisorActualBlocBalance, currentBtcHeld, at);
+  const strikeLevel = barLevel(strikeLtvAt, strikeLiqLtv * 0.76, strikeLiqLtv * 0.82);
 
   // ── Strike credit — BL73: of what Strike lets you borrow now, at this price ──
   const lineUsed = creditLine > 0 ? advisorActualBlocBalance / creditLine : 0;
   const creditUsed = creditUsedOf(lineUsed, strikeLtv);
-  const creditLevel = barLevel(creditUsed, CREDIT_WARN_USED, CREDIT_ACT_USED);
+  const creditLevel = barLevel(creditUsedOf(lineUsed, strikeLtvAt), CREDIT_WARN_USED, CREDIT_ACT_USED);
 
   // ── Coinbase LTV (mirrors SafetyDashboard; 'safe'/0 when no CB loan) ──
   // Intermediates hoisted with no-CB defaults so the return always carries them; when !hasCbLoan the
@@ -251,7 +257,7 @@ export function deriveSafetyView(inputs: SafetyViewInputs): SafetyView {
     cbLiqPrice = m.liqPrice;   // Batch 3 — worked out, never typed: no reader of the stored one is left
     cbLtv = m.ltv;
     cbLiqFrac = CB_LLTV;
-    cbLevel = cbBarLevel(cbLtv, cbLtvTriggerPct, cbLiqFrac);
+    cbLevel = cbBarLevel(cbMetrics(accruedBalance, cbCollateralBtc, at, cbLtvTriggerPct).ltv, cbLtvTriggerPct, cbLiqFrac);
   }
   const cbAtSupport = cbAtSupportOf({
     hasCbLoan, debt: accruedBalance, collateralBtc: cbCollateralBtc, support, limit: cbLimitAtSupport,
@@ -354,12 +360,13 @@ export interface SafeSnapshot {
  * livePrice unavailable (offline / feed down) → factor 1 → returns the at-snapshot levels (fallback).
  */
 export function scaleSafetyView(
-  snap: SafeSnapshot, livePrice: number,
+  snap: SafeSnapshot, livePrice: number, levelPrice: number = livePrice,
 ): ViewerSafeSafety & { strikeDropPct: number; creditUsed: number } {
   // D9 — the at-support reading isn't price-scaled: it is the snapshot day's (support moves a little each day, and the
   // owner republishes on every change); its verdict is the owner's.
   const f = livePrice > 0 && snap.btcPriceAtSnapshot > 0 ? snap.btcPriceAtSnapshot / livePrice : 1;
   const { strikeLiqLtv, cbLtvTriggerPct, cbLiqFrac } = snap.thresholds;
+  const k = levelPrice > 0 && livePrice > 0 ? livePrice / levelPrice : 1;   // Batch 1b — the levels, at their own price
   const capacityUsed = snap.safety.capacityUsed; // the line's share — price-free
   // R1 (BL73's run) — a sealed LTV crosses the wire as JSON, which writes ∞ (a debt with no collateral, `ltvOf`) as null;
   // `ltvOf` gives only finite or +∞, so a null here is ∞. Read as 0, it showed a viewer "safe" beside the owner's ∞.
@@ -369,9 +376,9 @@ export function scaleSafetyView(
   const cbLtv = (sealedCbLtv ?? Number.POSITIVE_INFINITY) * f;
   const crashLtv = strikeLtv * 5; // Strike LTV at price × 0.2 (an 80% crash) — 1/0.2 = 5
   const creditUsed = creditUsedOf(capacityUsed, strikeLtv); // BL73 — at the live price, the owner's figure
-  const creditLevel = barLevel(creditUsed, CREDIT_WARN_USED, CREDIT_ACT_USED);
-  const strikeLevel = barLevel(strikeLtv, strikeLiqLtv * 0.76, strikeLiqLtv * 0.82);
-  const cbLevel: SafetyLevel = snap.hasCbLoan ? cbBarLevel(cbLtv, cbLtvTriggerPct, cbLiqFrac) : 'safe';
+  const creditLevel = barLevel(creditUsedOf(capacityUsed, strikeLtv * k), CREDIT_WARN_USED, CREDIT_ACT_USED);
+  const strikeLevel = barLevel(strikeLtv * k, strikeLiqLtv * 0.76, strikeLiqLtv * 0.82);
+  const cbLevel: SafetyLevel = snap.hasCbLoan ? cbBarLevel(cbLtv * k, cbLtvTriggerPct, cbLiqFrac) : 'safe';
   const base = worseLevel(creditForOverall(creditLevel), strikeLevel);   // BL73's call: credit amber at most
   const cbLtvAtSupport = snap.hasCbLoan ? snap.safety.cbLtvAtSupport ?? null : null;
   const cbAtSupportLevel: SafetyLevel = cbLtvAtSupport !== null ? snap.safety.cbAtSupportLevel ?? 'safe' : 'safe';
@@ -414,7 +421,7 @@ export function computeViewerSafety(
   inputs: SafetyViewInputs,
 ): ViewerSafetyResult {
   if (safeSnap) {
-    const v = scaleSafetyView(safeSnap, livePrice);
+    const v = scaleSafetyView(safeSnap, livePrice, inputs.levelPrice);
     return {
       mode: 'safe',
       creditUsed: v.creditUsed, creditLevel: v.creditLevel,

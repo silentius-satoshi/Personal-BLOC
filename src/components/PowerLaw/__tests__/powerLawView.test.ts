@@ -104,6 +104,12 @@ describe('⭐ today\'s tiles — the price, vs Fair and the three bands (I5)', (
     expect(t[0].sub).toBe('live');
   });
 
+  it('⭐ LIVE MEANS LIVE, the price tile (Batch 1b, F9) — under the price stands the word it is handed, "live" or its time; with no price to say it of, that', () => {
+    // mutation: "live" whatever it is handed → red
+    expect(['live', 'as of 2:05 PM', 'as of the last update'].map((word) => todayTiles(50_000, BANDS, word)[0].sub)).toEqual(['live', 'as of 2:05 PM', 'as of the last update']);
+    expect(todayTiles(null, BANDS, 'no price')[0].sub).toBe('no live price yet');
+  });
+
   it('⭐ vs Fair: a true minus, no sign at 0.0, and the colour and the words follow the true side of the line', () => {
     // mutations: V2 an ASCII hyphen; V3 `above = dev > 0` (exactly on the line reads red, "below")
     const vs = (p: number) => todayTiles(p, BANDS).find((x) => x.key === 'vsFair')!;

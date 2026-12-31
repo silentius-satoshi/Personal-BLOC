@@ -37,7 +37,7 @@ export default function EnginePlate({ feed, price, livePrice, liveAt, reducedMot
     const tick = livePrice !== null && liveAt !== null ? { price: livePrice, at: liveAt, source: 'socket' as const } : null;
     return withLivePoint(candles, tick, true);
   }, [candles, asOf, livePrice, liveAt]);
-  const view = plateView(feed, liveAt, day);
+  const view = plateView(feed, liveAt, day, Date.now());
   const shown = useCountTo(price);
 
   // The price shows the way it moved, a moment — while it is the market's live price, and never under reduced motion

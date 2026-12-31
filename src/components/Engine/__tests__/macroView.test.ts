@@ -131,8 +131,11 @@ describe('⭐ BOARD — the lamps\' words', () => {
     expect(outsideWords(scene(0).s)).toEqual({ read: '+1.2% today', full: 'bitcoin is up 1.2% in 24 hours' });
     expect(outsideWords(scene(0, {}, { dayChangePct: -7.06 }).s)).toEqual({ read: '−7.1% today', full: 'bitcoin is down 7.1% in 24 hours' });
     expect(outsideWords(scene(0, {}, { feed: 'manual' }).s).read).toBe('your price');
-    expect(outsideWords(scene(0, {}, { feed: 'off' }).s).read).toBe('not live');
+    // Batch 1b — no price ever heard: the picture is a new plan's sample, and says so
+    expect(outsideWords(scene(0, {}, { feed: 'off' }).s)).toEqual({ read: 'no price yet', full: 'no price yet: this is an example' });
+    // with no day's move to say, "live" only where it is. Mutation: 'live' for one heard a while ago → red
     expect(outsideWords(scene(0, {}, { dayChangePct: null }).s).read).toBe('live');
+    expect(outsideWords(scene(0, {}, { feed: 'stale', dayChangePct: null }).s)).toEqual({ read: 'not live', full: 'the price is the last one heard, not a live one' });
     // on Support the price sits on the line: "at support"; on Fair it runs over it
     const onLine = scene(12).s;
     expect(outsideWords(onLine).read, 'OUTSIDE WORDS on the Support path').toBe('at support');

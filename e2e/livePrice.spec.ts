@@ -73,6 +73,13 @@ function candleRows(granularity: number, close: number): number[][] {
 /** `sent`: what the app sent each socket, one list per socket (as `subscribedChannels` reads it). */
 interface Feed { sockets: WebSocketRoute[]; sent: string[][]; tick: (price: string) => void }
 
+/** A price more than a tenth from the last: it waits for a second that agrees, a second on (Batch 1b, rule 5) — so it is sent twice, a second apart. */
+async function leap(feed: Feed, price: string, aSecond: () => Promise<void>): Promise<void> {
+  feed.tick(price);
+  await aSecond();
+  feed.tick(price);
+}
+
 /** Daily, with a Coinbase loan: $50,000 on 1 ₿ — 50.0% at the $100,000 saved, its liquidation price $58,139.53 (BL72). */
 const seedLoan = (mode: 'live' | 'manual'): string => `
   window.__APP_BOOTED = true;
@@ -96,15 +103,16 @@ const seedConsole = (atMs: number): string => `
   localStorage.setItem('personal-bloc-onboarded', '1');
 `;
 
-/** The history, the REST price (`spot`, or none) and a fake feed; then Daily (or `seed`'s page, at its `landmark`). */
+/** The history (`site: false`: the app's own site refused too), the REST price (`spot`, or none) and a fake feed; then Daily (or `seed`'s page, at its `landmark`). */
 async function open(page: Page, o: {
-  mode?: 'live' | 'manual'; spot?: string | null; feed?: boolean; counter?: boolean; seed?: string; landmark?: string;
+  mode?: 'live' | 'manual'; spot?: string | null; site?: false; feed?: boolean; counter?: boolean; seed?: string; landmark?: string;
 } = {}): Promise<Feed> {
   const feed: Feed = { sockets: [], sent: [], tick: (price) => {
     const ws = feed.sockets[feed.sockets.length - 1];
     ws.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price }));
   } };
   await page.route(/\/api\/btc-candles/, (route) => {
+    if (o.site === false) return route.abort();
     const g = Number(new URL(route.request().url()).searchParams.get('granularity')) || 900;
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify(candleRows(g, 99_000)) });
   });
@@ -274,7 +282,7 @@ test.describe('the live price (BL64)', () => {
     await expect(page.getByText(/^\$10,000\.00 of \$25,000\.00 · \$15,000\.00 available$/), 'CREDIT USED premise: the line beside it').toBeVisible();
     await expect.poll(() => feed.sockets.length).toBe(1);
     await page.clock.fastForward(1_100);
-    feed.tick('80000.00');
+    await leap(feed, '80000.00', () => page.clock.fastForward(1_100));
     await page.clock.runFor(600);
     await expect(page.getByText('50% used', { exact: true }), 'CREDIT USED the card, at the live price').toBeVisible();
     await expect(page.getByText(/^\$10,000\.00 of \$20,000\.00 · \$10,000\.00 available$/), 'CREDIT USED …with the line beside it').toBeVisible();
@@ -282,7 +290,7 @@ test.describe('the live price (BL64)', () => {
     await page.locator('[data-owner-header]').getByLabel('Dashboard', { exact: true }).click();
     await expect(page.getByLabel('Strike BLOC credit 50%', { exact: true }), 'CREDIT USED the Dashboard\'s gauge, at the live price').toBeVisible();
     await page.clock.fastForward(1_100);
-    feed.tick('100000.00');
+    await leap(feed, '100000.00', () => page.clock.fastForward(1_100));
     await page.clock.runFor(600);
     await expect(page.getByLabel('Strike BLOC credit 40%', { exact: true }), 'CREDIT USED …and back with it').toBeVisible();
   });
@@ -292,7 +300,7 @@ test.describe('the live price (BL64)', () => {
     await expect(page.getByText('40% used', { exact: true }), 'CREDIT USED manual premise: the card at the typed price').toBeVisible();
     await expect.poll(() => feed.sockets.length).toBe(1);
     await page.waitForTimeout(1_100);
-    feed.tick('80000.00');
+    await leap(feed, '80000.00', () => page.waitForTimeout(1_100));
     await expect(chart(page).getByText('$80,000', { exact: true }), 'CREDIT USED manual premise: the chart heard it').toBeVisible();
     await page.waitForTimeout(400);
     await expect(page.getByText('40% used', { exact: true }), 'CREDIT USED manual: the card stands').toBeVisible();
@@ -359,7 +367,7 @@ test.describe('the live price (BL64)', () => {
     const t0 = new Date('2026-10-12T12:00:00');
     await page.clock.install({ time: t0 });
     await page.setViewportSize({ width: 1280, height: 900 });   // the console's full-mode tab: full mode is a computer's (BL67)
-    await open(page, { spot: null, seed: seedConsole(t0.getTime()), landmark: '50.0% CB LTV' });
+    await open(page, { spot: null, site: false, seed: seedConsole(t0.getTime()), landmark: '50.0% CB LTV' });   // (with the app's site up its price comes each minute, and the page is rightly fresh: Batch 1b)
     const banner = page.getByText('⚠ Figures may be stale — verify before acting.', { exact: true });
     await expect(banner, 'CONSOLE CLOCK fresh at first').toHaveCount(0);
     await page.clock.fastForward('16:00');                            // no price for 16 minutes; nothing else moves
@@ -386,7 +394,7 @@ test.describe('the live price (BL64)', () => {
     await expect(page.getByText('$100,000', { exact: true }), 'POWER LAW the REST price').toBeVisible();
     await expect(page.getByTestId('powerlaw-live-dot'), 'POWER LAW the dot').toHaveCount(1);
     const before = await page.getByTestId('powerlaw-live-dot').getAttribute('cy');
-    feed.tick('150000.00');
+    await leap(feed, '150000.00', () => page.waitForTimeout(1_100));
     await expect(page.getByText('$150,000', { exact: true }), 'POWER LAW a tick').toBeVisible();
     await expect.poll(() => page.getByTestId('powerlaw-live-dot').getAttribute('cy'), { message: 'POWER LAW the dot moves' })
       .not.toBe(before);

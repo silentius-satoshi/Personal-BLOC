@@ -77,8 +77,8 @@ describe('⭐ the figures are the Dashboard\'s', () => {
       .toEqual([0.5, 58_140, 0.2, 23_529, true]);
   });
 
-  it('⭐ LIVE — live, the whole picture rides the live price: the Dashboard\'s call at it, the month unmoved; manual, stale or off, the saved price; a tried price over both (BL64)', () => {
-    // mutations: the picture on the saved price while live → red; the live price taken in manual mode → red
+  it('⭐ LIVE — the whole picture rides the price the loans are drawn at: the live one, and once it is no longer live the last one heard, never back to the saved one; typed, or none ever heard, the store\'s; the month unmoved; a tried price over all (BL64, Batch 1b)', () => {
+    // mutations: the picture on the saved price while live, or once it is no longer live → red; the live price taken in manual mode → red
     const base = engineScene(facts(), 390, null);
     const live = engineScene(facts({ feed: 'live', livePrice: 90_000, liveAt: NOW }), 390, null);
     const v = deriveSafetyView({ ...INPUTS, btcPrice: 90_000 });
@@ -87,10 +87,24 @@ describe('⭐ the figures are the Dashboard\'s', () => {
     expect(live.drop, 'LIVE the buffer').toBe((90_000 - v.cbLiqPrice) / 90_000);
     expect(live.labels.priceText, 'LIVE the tag').toBe('$90,000');
     expect(live.flows, 'LIVE the month stays the plan\'s, at the saved price').toEqual(base.flows);
-    for (const feed of ['manual', 'stale', 'off'] as const) {
-      expect(engineScene(facts({ feed, livePrice: 90_000, liveAt: NOW }), 390, null).price, `LIVE ${feed}: the saved price`).toBe(100_000);
+    const heard = engineScene(facts({ feed: 'stale', livePrice: 90_000, liveAt: NOW - 3_600_000 }), 390, null);
+    expect([heard.price, heard.cb.ltv, heard.cb.liq, heard.labels.priceText], 'LIVE no longer live: still the newest price, the figures with it').toEqual([90_000, v.cbLtv, v.cbLiqPrice, '$90,000']);
+    expect(heard.flows, 'LIVE no longer live: the month at the saved price').toEqual(base.flows);
+    for (const feed of ['manual', 'off'] as const) {
+      expect(engineScene(facts({ feed, livePrice: 90_000, liveAt: NOW }), 390, null).price, `LIVE ${feed}: the store's price`).toBe(100_000);
     }
     expect(engineScene(facts({ feed: 'live', livePrice: 90_000, liveAt: NOW }), 390, 70_000).price, 'LIVE a tried price over it').toBe(70_000);
+  });
+
+  it('⭐ LEVELS — each loan\'s word is judged at the levels\' price, as on the Dashboard; its number and the gauge\'s needle at the price drawn; a tried price is judged at itself (Batch 1b)', () => {
+    // mutations: the levels' price left out of the scene → red; carried over to a tried price → red
+    const held = facts({ feed: 'live', livePrice: 67_000, liveAt: NOW, level: 66_000 });   // $50,000 on 1 ₿: 74.6% at $67,000, 75.8% at $66,000
+    const sc = engineScene(held, 390, null);
+    const v = deriveSafetyView({ ...INPUTS, btcPrice: 67_000, levelPrice: 66_000 });
+    expect([v.cbLevel, deriveSafetyView({ ...INPUTS, btcPrice: 67_000 }).cbLevel], 'LEVELS premise: held at its line').toEqual(['watch', 'safe']);
+    expect([sc.price, sc.cb.level, sc.cb.ltv, sc.gaugeFig.level, sc.gaugeFig.needle], 'LEVELS the word held, the number the price\'s').toEqual([67_000, 'watch', v.cbLtv, 'watch', 50_000 / 67_000]);
+    expect(engineScene(held, 390, 67_000).cb.level, 'LEVELS a tried price, judged at itself').toBe('safe');
+    expect(engineScene(facts({ feed: 'live', livePrice: 67_000, liveAt: NOW }), 390, null).cb.level, 'LEVELS none handed over: the price drawn').toBe('safe');
   });
 
   it('⭐ TRIED — a tried price is the Dashboard\'s call with the price swapped: the levels move, the lines and the month stay, the facts are untouched', () => {

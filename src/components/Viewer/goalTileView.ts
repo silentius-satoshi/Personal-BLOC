@@ -50,9 +50,15 @@ export interface GoalNowView {
 /**
  * BL33 — the goal section's reading in Settings → Your plan. With a goal it IS the tile's view (`goalTileView`), so the
  * Dashboard and Settings say the same thing in the same words; with none, net coins today alone — what a goal would be
- * measured against. `null` when net coins can't be read. Like the tile, it never names a plan move.
+ * measured against. `null` when net coins can't be read. Like the tile, it never names a plan move. `priceWord` — its price's own time,
+ * once that is old, or that it is a typed one (Batch 1b): the Dashboard says it beside the price, and Settings shows none.
  */
-export function goalNowView(net: number | null, goal: number | null): GoalNowView | null {
+export function goalNowView(net: number | null, goal: number | null, priceWord: string | null = null): GoalNowView | null {
+  const view = goalNow(net, goal);
+  return view === null || priceWord === null ? view : { ...view, sub: `${view.sub} · price ${priceWord}`, aria: `${view.aria} Price ${priceWord}.` };
+}
+
+function goalNow(net: number | null, goal: number | null): GoalNowView | null {
   if (net === null || !Number.isFinite(net)) return null;
   const tile = goalTileView(net, goal);
   if (tile !== null) return tile;

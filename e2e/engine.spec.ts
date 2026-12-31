@@ -390,6 +390,10 @@ test.describe('the Engine · Micro (BL61)', () => {
     await expect(canvas(page), 'LIVE FEED the picture rides the live price').toHaveAttribute('aria-label', /^The Engine, right now\. Bitcoin \$100,050\./);
     expect((await stored(page)).btcPrice, 'LIVE FEED the saved price stays').toBe(100_000);
     await page.waitForTimeout(1_100);
+    // Batch 1b (rule 5): more than a tenth from the last, it waits for a second that agrees, a second on, and then counts
+    feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '90000.00' }));
+    await page.waitForTimeout(1_100);
+    await expect(canvas(page), 'LIVE FEED one price alone, a tenth away, is not shown').toHaveAttribute('aria-label', /^The Engine, right now\. Bitcoin \$100,050\./);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '90000.00' }));
     await expect(status(page, '35.40% buffer to the liquidation price'), 'LIVE FEED the status rides it').toBeVisible();
     await almanac.click();   // leaving the Engine page (BL67: the header's way)

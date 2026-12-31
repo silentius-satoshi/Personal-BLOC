@@ -164,8 +164,10 @@ export function outsideWords(s: Pick<MacroScene, 'now' | 'outsideFig'>): LampWor
   const f = s.outsideFig;
   if (s.now && f.zone === null) {
     if (f.feed === 'manual') return { read: 'your price', full: 'the price is one you typed: no live price to check' };
-    if (f.feed === 'off') return { read: 'not live', full: 'no live price to check' };
-    if (f.dayChangePct === null || !Number.isFinite(f.dayChangePct)) return { read: 'live', full: 'the price is live' };
+    if (f.feed === 'off') return { read: 'no price yet', full: 'no price yet: this is an example' };
+    if (f.dayChangePct === null || !Number.isFinite(f.dayChangePct)) {
+      return f.feed === 'live' ? { read: 'live', full: 'the price is live' } : { read: 'not live', full: 'the price is the last one heard, not a live one' };
+    }
     const up = f.dayChangePct >= 0;
     return {
       read: `${signedPct1(f.dayChangePct)} today`,

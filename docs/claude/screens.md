@@ -55,6 +55,10 @@ the BLOC APR field) — BLOC APR editing is now single-homed in Settings → Str
   from your balance and coins." (`cbLiqPriceLine`, on `cbSeizurePrice`; none with nothing to seize.)
 - The AUTO-LIQ PRICE and DROP TO LIQ cards (`cbLiqCards`) and the liquidation maths below them (`LiquidationModeler`) run on that one
   debt. Pins: `workedOut.test.tsx` (WORKED OUT, CB-FIELDS), `cbLoanCards.test.ts`, `e2e/numberField.spec.ts` (COINBASE).
+- **The price it stands on is the saved one (Batch 1b).** It says its time once that is more than 15 minutes old (`ui/SavedPriceAge`, under
+  the price; the Advisor tab and THIS MONTH the same); its badge is full mode's one (`ui/PriceBadge`). SAFE / FAIR / POOR is judged at the
+  lower of that price and the levels' own (`useTabLevelPrice`), so it never says "Safe" under its own crash-day banner; where BTC is just
+  back above the trigger the banner says so (`crash.md`). Pins: `onePrice.test.tsx` (THE TABS' WORD, ONE CRASH DAY).
 
 ---
 

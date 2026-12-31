@@ -141,7 +141,7 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
   the line's share is sealed, never the figure — a maximum can't be re-priced). A sealed LTV that is ∞ (a debt with no
   collateral) crosses the relay as JSON `null`, read back as ∞ (BL73's run, R1 — read as 0 it showed a viewer "safe"
   beside the owner's ∞, Strike's and Coinbase's gauges included); `crashLtv' = strikeLtv'×5`; re-`barLevel`s from the payload
-  thresholds; `overall'`; `strikeDropPct = 1 − strikeLtv'/liqLtv`. **`livePrice` absent → factor 1 → the
+  thresholds (Batch 1b: at the levels' own price, the third argument — `ui.md`, "One price on a screen, and its age"); `overall'`; `strikeDropPct = 1 − strikeLtv'/liqLtv`. **`livePrice` absent → factor 1 → the
   at-snapshot levels are the offline fallback.** (CB accrual drift between publishes is negligible for a
   gauge.) (Run 4, D9: `cbLtvAtSupport` passes unscaled — it is the snapshot day's reading — and `cbAtSupportLevel`
   folds into `overall'`; with no ratio it reads `'safe'`.)
@@ -168,7 +168,7 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
   (partialize-excluded, cleared in `clearViewerData`).
 - **Render (`ViewerHomeView.tsx`):** one `useViewerSafety(injectedSafeSnap?)` seam unifies both modes into a
   render shape — safe → `scaleSafetyView(viewerSafeSnapshot, liveBtcPrice)` (live via the app's one feed,
-  held by AppShell's `useLiveFeedHold()` — BL64); trusted → `deriveSafetyView(selectSafetyViewInputs(s))` + computed figures. Gauges/pill/
+  held by AppShell's `useLiveFeedHold()` — BL64; the one price state since Batch 1b); trusted → `deriveSafetyView(selectSafetyViewInputs(s))` + computed figures. Gauges/pill/
   badges identical; only the SUB-LINES differ — C-safe = plain V1 language + live drop% ("Safe through a ~N%
   dip"); C-trusted = real figures (credit "$X of $Y · $Z available"; Strike/CB "Liq at ~$P · $B balance"). CB
   card gates on the seam's `hasCbLoan` (safe mode's store `hasCbLoan` is a seed default — comes from the
@@ -215,8 +215,14 @@ The owner→viewer snapshot is now **MODE-SHAPED**, default **C-safe** (privacy-
   strip reads no store, so nothing of the owner's can reach it (`docs/claude/ui.md`, "LIVE on the price chart"). Since
   BL72 its price is drawn bigger there (`hero`), and the home's figures — the pill, gauges, bars and goal tile — ride the
   live price as the Engine's do (`HomeFigures`, `useShownPrice`; on a viewer's device, its own feed): the safe path scales
-  the snapshot's ratios by it, the trusted path derives at it (`docs/claude/ui.md`, "Loan figures ride the live price"). The greeting sub-line was removed (the pill is the single overall-status element — it had
-  duplicated the pill copy verbatim). No sync/publish/persistence/schema change; no store bump.
+  the snapshot's ratios by it, the trusted path derives at it (`docs/claude/ui.md`, "Loan figures ride the price above them").
+  **⚠ A viewer whose phone knows no price of its own (Batch 1b, F2) never sees a figure at its sample.** One who sees loan
+  health gets the owner's last price — `btcPriceAtSnapshot`, in the sealed copy already — and the big price says "as of the
+  last update"; one who sees balances waits for the phone's first price, a second or so, once per phone ("No Bitcoin price
+  yet. …"): that copy carries none, and gets no new field. From then on the phone's own price stands, live or with its time.
+  A price typed on that phone before it was a viewer's says its one line, with "Use the live price": one who sees loan
+  health has no other page to take it back on. The greeting sub-line was removed (the pill is the single overall-status
+  element — it had duplicated the pill copy verbatim). No sync/publish/persistence/schema change; no store bump.
 - **Sharing page extracted → `components/Settings/SharingPage.tsx`** (+ `.module.css`, the FIRST delegated
   subpage; SettingsMain renders `<SharingPage/>` for `settingsPage==='sharing'`, owner-only). YOUR SHARE
   CODE (owner npub + copy) + YOUR VIEWER (list-ready grant card: label + npub + Active dot + the "Show real
@@ -394,8 +400,8 @@ and the faces' words: `almanac.md` § BL14.
   owner's. Since BL33 the three conditions are split, unchanged: `useNetCoinsToday(s)` returns null unless
   `safety.mode === 'trusted' && f`, and `goalTileView(netToday, goal)` is null without a goal — the tile reads the
   screen's own `s`, so every mode draws as before, the owner preview's included.
-- **The figure: net coins TODAY, the plan's own definition** (`simulation/goal`'s `netCoinsBtc`), at the live price
-  (`btcPrice`): Strike's coins (`getCurrentBtcHeld()`) + Coinbase's AS THE PLAN COUNTS THEM (`planCbCollateralOf` — none
+- **The figure: net coins TODAY, the plan's own definition** (`simulation/goal`'s `netCoinsBtc`), at the price shown
+  (`useShownPrice`; none known, no tile — Batch 1b): Strike's coins (`getCurrentBtcHeld()`) + Coinbase's AS THE PLAN COUNTS THEM (`planCbCollateralOf` — none
   with the Coinbase loan switched off, D-R2-4; since BL51 the venue bar's `venueCbBtc` reads the same) + cold
   (`getCurrentColdBtc()`), less Strike's balance (`f.strike.balance`) and Coinbase's ACCRUED balance (`f.cb.balance`, 0
   with no loan) — each the read

@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 
 const QUERY = '(prefers-reduced-motion: reduce)';
 
+/** What a moving picture says of itself while it stands still: under the Engine's (both views) and the price chart's LIVE strip (Batch 1b). */
+export const MOTION_NOTE = 'Motion is reduced on this device, so the picture stands still.';
+
 /**
  * useReducedMotion (Gesture & Motion System — P0) — the JS side of the reduced-motion policy. The
  * global CSS block (`global.css`) already strips CSS transitions/animations to 80ms cross-fades; this

@@ -43,15 +43,15 @@ it moved through `hooks/useTickFlash.ts` — the page's own green or red at once
 is drawn bigger (BL72 — `hero`, `.price.hero`: 40px on a phone and a computer, "there is more space above it", as
 Strike's is); the Journal's stays the Engine's.
 
-**Loan figures ride the live price (BL72).** The Dashboard's figures — the pill, the three gauges, the venue and
-ownership bars, the goal tile — and the Journal's Safety card (its bars, "% used", the cushion lines and their buffer)
-are drawn at the Engine's price — "% used" and the "Strike BLOC credit" gauge among them since BL73, which counts the
-balance against what Strike lets you borrow at that price (`creditUsedOf`: the larger of the line's share and the LTV
+**Loan figures ride the price above them (BL72; Batch 1b).** The Dashboard's figures — the pill, the three gauges, the
+venue and ownership bars, the goal tile — and the Journal's Safety card (its bars, "% used", the cushion lines and their
+buffer) are drawn at the Engine's price — "% used" and the "Strike BLOC credit" gauge among them since BL73, which counts
+the balance against what Strike lets you borrow at that price (`creditUsedOf`: the larger of the line's share and the LTV
 over 50%), the limit the "$X of $Y" beside it names; under BL72 alone they were the line's share, with no price in
-them: `lib/shownPrice.ts` (`feedStateOf`, `shownPriceOf`), read through
-`hooks/useShownPrice.ts` — the live price while the feed is live, else the saved one (manual, stale, off). So they move
+them. Which price that is, and what is said of it: § One price on a screen, and its age. It is read through
+`hooks/useShownPrice.ts`, so the figures move
 each second while a LIVE strip or the Engine holds the per-second channel, every 5 s otherwise; the hook asks for no
-channel, and in manual mode hears no price (the typed price stands). On the Dashboard they are a component of their own
+channel, and in manual mode draws nothing again (the typed price stands). On the Dashboard they are a component of their own
 (`HomeFigures`), so a price re-renders them and the chart, never the screen or its header; the Safety card re-renders
 itself once a price, never the screen under it (`e2e/livePrice.spec.ts` FIGURES FRAME). Daily's trio reads it for its
 "Avail credit" (`TrioAvailCredit`, a component of its own), so it agrees to the cent with the card's "… · $X available"
@@ -60,21 +60,84 @@ Code's plan of v1.0). Settings → Your plan's GOAL
 line reads the tile's one reading (`useNetCoinsToday`), so it moves with them; its field keeps what is typed. `useViewerSafety` hands the
 shown price to `computeViewerSafety` as both its price and its inputs' — the trusted path reads its inputs' price, the
 safe one scales by the one handed in. The plan's figures never read it: THIS MONTH, the Almanac's faces and the Engine's
-month stay on the saved price — and so does Daily's plan card, which says the price it runs at ("BTC $100,000.00"), and
-its crash day's gate. Full mode's tabs on a computer are as they were: their figures on the saved price, their
-sidebars' LIVE badge on the slow snapshot (`useBtcPrice`, BL64).
+month stay on the saved price — and so does Daily's plan card, which says the price it runs at ("BTC $100,000.00"). Its
+crash day is the Safety card's since Batch 1b. Full mode's tabs on a computer keep their figures on the saved price
+(BL64); their badge says the one state's word, and the Mining tab alone still reads the slow snapshot (`useBtcPrice`).
 
-*The chart flashes from one live price to the next, and for nothing else (v1.1).* Its figure is the feed's price only
-while the line ends in it (`isTick`: `withLivePoint` adds the live price after a fresh history); any other figure — this
-device's old copy before the live history lands, a close newer than the last price, the "BTC" placeholder — is "no
-figure" to the flash (`null`). So the hand-over from an old copy, and a range tapped, count to the live price as they
-always did and never flash (v1.0 flashed at each: `e2e/liveChart.spec.ts` TICKS ONLY). *A flash under way ends on any
+*The chart flashes from one live price to the next, and for nothing else (v1.1).* Its figure is the feed's only while the
+price is live (`isTick`: since Batch 1b the state's own kind); any other — a last price that isn't live, a history's last
+close where none was ever heard, the "BTC" placeholder — is "no figure" to the flash (`null`). So a price that comes back
+counts to its new figure and never flashes, and neither does a range tapped (v1.0 flashed at each:
+`e2e/liveChart.spec.ts` TICKS ONLY). *A flash under way ends on any
 run of the effect that starts none* (`tickFlashOf`, pure; the effect sets its answer every run): the cleanup has
 already cleared the flash's timer, so a run that returned first would leave the colour standing — v1.0 did, when the
 figure went: a range with no history yet, tapped mid-flash, kept the price green until the next one (FLASH ENDS).
 ⚠ A second flash written in a component, or the chart's price restyled alone, turns `priceChart.test.ts` ONE PRICE
 red; `e2e/liveChart.spec.ts` PRICE reads both prices' computed type in a browser — which is how the Engine's phone
 size (a media rule) was found.
+
+---
+
+## One price on a screen, and its age (Batch 1b — BL103)
+
+Until this batch the big price and the loan figures under it could be two prices, and an old one could be called "live":
+every screen kept its own clock for the word (5 minutes), and past it the figures went back to the SAVED price, which could
+be older still. Now there is one state, and what is drawn and what is said beside it both come from it.
+
+- **The state** — `lib/shownPrice.ts` (pure: `PriceState`, `priceStateOf`), put together from the feed and the store in
+  `lib/appPrice.ts`, read through `hooks/useShownPrice.ts`. Four kinds: **live** · **heard** (at its own time) · **typed** ·
+  **none**. It is the newest price this device knows, the last one heard or the one saved, so the figures never step back
+  to an older one. It carries the price, when it was the market's (`at`; null for a typed one) and the price the levels are
+  judged at (`level`). `appPrice.market` is the same state as if none were typed: the big price's.
+- **Who stands on it** — the Dashboard, the Journal's Safety card and trio, the Engine and Macro, a viewer's home, Settings'
+  goal line; the market's alone: the big price, the Power Law tab's tile and dot. **Who doesn't** — the plan (THIS MONTH's
+  run, the Almanac's faces, the Engine's month), Emergency and full mode's figures: the saved `btcPrice`, a minute behind
+  while the app is open. Once that is over 15 minutes old (`OLD_PRICE_MS`) they say its time: THIS MONTH, the CB Loan and
+  Advisor tabs through `ui/SavedPriceAge`, Emergency on its banner.
+- **"live" is the feed's word** (`LiveTick.live`): Coinbase's own price, no more than 60 s old (`LIVE_MS`). `watchLive`
+  ends it once, for every screen: it looks once a second, and at every sign of being shown, since a phone's sleep stops a
+  timer and never the clock. ⚠ No screen keeps a clock for the word, and none compares an age to say it.
+- **Coinbase answers neither way** (a VPN it refuses, a network that blocks exchanges): the app's own site is asked, once a
+  minute (`HOST_MS`), for its newest minute close (`hostClose`, `hooks/useBtcHistory.ts`: the last hour's candles, kept in
+  the chart's own cache). It counts only if it is newer than the last price heard or saved, keeps its own time, and is
+  never "live". A question to Coinbase that hangs is given up after 5 s; its socket, after three silent tries, is tried
+  every five minutes. While Coinbase answers, the site is never asked for a price.
+- **A wild price waits** (`admit`): more than 10% (`WILD_MOVE`) from the last — the first of a session, from the one saved —
+  it is held until another agrees, from the other source or a second on. Never shown, never saved. The site's last close
+  counts where the one before it agrees; where they don't, the one of the two that agrees with the close before them, the
+  newer if both do; else nothing that minute.
+- **The levels have a price of their own** (`levelAfter`): down with the price at once, up again only on a rise of 1.5%
+  (`CLEAR_RISE`, half a point of LTV at 35%). Safe · Fair · Poor, the verdict, the Engine's lamps and a crash day are judged
+  at it; every figure and every bar at the price itself. So a level doesn't flip with each price at its line, two screens
+  can't say two things, and none is ever safer than its price. CB Loan and the Advisor stand on the saved price: they judge
+  at the lower of the two (`useTabLevelPrice`). `deriveSafetyView` works the levels' LTVs out at `levelPrice` by the crash
+  day's own division, so an exact tie is one answer (engines.md).
+- **A crash day is one question** — `crashDayNow()` (`Tools/crashDayNow.ts`), at the levels' price: `crash.md`.
+- **The words**, few: where nothing is wrong, nothing is added but "live". Under the big price, the day's change; not live,
+  "as of 2:05 PM" in its place, the day too when it isn't today ("as of Dec 29, 2:05 PM"). Beside the Dashboard's status the
+  short form (`priceWordShort`): "live", else "2:05 PM", "Dec 29" or "typed", on one line at 320 px, with the full words for
+  a screen reader. The Journal's card doesn't say it again. On a phone (under 600 px) the word under the big price keeps a
+  line of its own whatever it says; wider, it shares the price's line, where the longest has room. So nothing on the page
+  moves as "live" ends.
+- **A typed price** — the loans stand on it, the big price stays the market's, and one line says so (`ui/PriceNote`): "Loan
+  figures use your own price, $80,000. Use the live price". Settings' goal line, where no price stands, says "price typed"
+  (an old one, "price as of …"). That button and full mode's badges (`ui/PriceBadge`: LIVE only
+  while live; "Not live" and "Manual" in amber) are one tap, `followLive` (`lib/appPrice.ts`): the mode back to live, the
+  last price heard saved WITH ITS OWN TIME. ⚠ `setBtcPrice(price, at)` — a price keeps its own time; a typed one's is never
+  read as a price heard (`savedPrice` in `lib/liveBtc.ts` and `appPrice` both give null while one is typed).
+- **None ever heard** — a new plan's `btcPrice` is a sample (`btcPriceUpdatedAt` null). No loan figure and no level is drawn
+  from it: "No Bitcoin price yet. Your loan levels need one, and show as soon as it comes." (`PriceNote`); the Engine draws
+  its machine and says "No price yet: this is an example"; the screens on the saved price say the same in a few words
+  (`EXAMPLE_PRICE`). A viewer: viewer.md.
+
+Limits, named: coming back to the app the word can read "as of …" for up to a second; after a phone's sleep that nothing
+announces, "live" can stand for as long. After weeks away the first price waits for a second
+(10 s with the socket blocked) if BTC has moved more than 10%. Two devices can differ for a while at a line: each holds its
+levels from the lowest price it heard itself, and starts afresh with each session. From the app's site the price is one to
+two minutes old, and says so; two wild closes among its last three that agree would be believed.
+
+Pinned by `shownPrice.test.ts`, `liveFeed.test.ts`, `liveBtc.test.ts`, `appPrice.test.ts`, `priceReplay.test.ts`,
+`onePrice.test.tsx` and `e2e/onePrice.spec.ts` (`docs/claude/test-suite.md`, "One price on a screen, and its age").
 
 ---
 
@@ -454,16 +517,18 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
 - **What LIVE shows**: the market's price second by second, drawn plain, as the chart's other ranges are (BL72, the
   owner's look of 2026-12-09: "replicate how it looks for strike's btc price chart … keep the live animation and its
   pulse with its +/- numbers") — the line price to price and its fill (0.22 of its colour to none, `PriceChart`'s own),
-  in the headline change's colour (`stripTone`: green up, red down, an old history muted; a stale feed's faint grey), the
+  in the headline change's colour (`stripTone`: green up, red down; grey only when no price comes — Batch 1b), the
   pen resting at the live price with its glow and the ring a fresh price sends out, how much the last price moved
   floating off it ("+$21"), sparks thrown up or down with the move, and the window named in the corner ("Live · last 30
   min"). No box, no price levels, no times, no dashed level: nothing crosses the pen (until BL72 the box's right edge — where
   the pen sits — and the dashed level both ran through it, and its levels read as a stale price). No loan figure, no plan figure: it reads no store, so a viewer
   sees what the owner sees.
-- **The headline is unchanged on LIVE**: the price (counting to each new one, in whole dollars) and
-  the DAY's change, "+0.52% (1D)" — `LIVE_HEADLINE_RANGE`; the history behind it is the 1D one, so "as of 2:05 PM" and
-  the muted old state (5e, F12) work as before. The strip itself needs no history: it draws from this device's copy of
-  the last hour (`useBtcHistory('1H')`) and from the live prices alone if that is all there is.
+- **The headline is the same on LIVE**: the one price (§ One price on a screen, and its age), counting to each new one, in
+  whole dollars, and the DAY's change, "+0.52% (1D)" — `LIVE_HEADLINE_RANGE`; not live, "as of 2:05 PM" stands in the
+  change's place (Batch 1b: the PRICE's time — until then the history's, F12). A history more than five minutes old says its
+  own time on its ranges ("chart as of 1:40 PM") and is drawn grey there; on LIVE neither the line nor the price goes grey
+  for it while prices come, Coinbase's or the site's (`coming`). The strip itself needs no history: it draws from this
+  device's copy of the last hour (`useBtcHistory('1H')`) and from the prices heard alone if that is all there is.
 - **The window**: the last 30 minutes, or the last 5 after a tap on the chart (a tap again goes back; Enter and Space
   do the same — the canvas is a button, "Bitcoin's live price, the last 30 minutes. Press to show the last 5
   minutes."). It opens on 30 (`LIVE_OPENS_ON` — BL71, the owner's call at the Light batch's look: as much as the
@@ -498,13 +563,15 @@ the owner's preview of it) has four pills: **LIVE · 1H · 1D · 1W**. It opens 
 - **Motion**: the frame loop runs only while the page is visible, the strip is on screen and motion is allowed. Under
   reduced motion the line stays and what moves for its own sake goes — the ring, the pen's breath, the floating move,
   the sparks, the window's easing; a still frame is drawn when a price lands, and one a second otherwise so the tape
-  keeps the time.
+  keeps the time. One quiet line under it says so (`MOTION_NOTE`, the Engine's too — Batch 1b).
 - **Nothing to draw**: with no live price and no close inside the window the strip says "Waiting for prices" and draws
   no pen — never an old price as today's; once its history's load has failed with nothing to draw (BL23: a request that
   never answers ends as failed) it says "No prices right now" until a retry is under way or a price lands (a range
-  keeps the chart's own "loading…" and "price history unavailable"). With a history but no live price the line is the
-  paint's faint grey and the corner says "Last 30 min" ("Last 5 min" on the other window); a last price more than 5
-  minutes old (`STALE_MS`) reads "Last price 7 min ago". A live price older than the window (and 90 s more — the closes' own line) sets no pen either
+  keeps the chart's own "loading…", then "Can't reach the price history right now. Your loan figures don't use it.").
+  With a history but no live price the line is the
+  paint's faint grey and the corner says "Last 30 min" ("Last 5 min" on the other window); a last price that is no longer
+  live reads "Last price 7 min ago", then in hours and days (`lastPriceAgo`), and the line goes grey once none has come for
+  five minutes (`stripGrey`). A last price older than the window (and 90 s more — the closes' own line) sets no pen either
   (v1.1): with the feed down ten minutes and the app open, the 5-minute strip says "Last price 10 min ago" in its
   corner and waits in its box, where v1.0 drew a pen and two levels beside "Waiting for prices"; on 30 minutes that
   price is still inside the window and is drawn, faint.

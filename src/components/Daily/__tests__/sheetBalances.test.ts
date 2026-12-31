@@ -93,8 +93,28 @@ describe('⭐ STAYS CARRIED (D2)', () => {
   it('⭐ STAYS CARRIED, wired — the Strike box and Quick Setup hand on what changed since they opened; the Coinbase box, with its one figure, always says it', () => {
     // mutations: the Strike box or Quick Setup back on handing its figures over as they stand → red; the Coinbase box behind changedHere → red
     const card = code('SimpleMode/SafetyDashboard.tsx'), setup = code('SimpleMode/SimpleModeView.tsx');
-    expect(card.match(/emitBalanceReading\([^;]*;/g)).toEqual(['emitBalanceReading({ cbBal: draftBal });', 'emitBalanceReading(changedHere({ strikeBal: draftStrikeBal }, strikeShown));']);
+    // (Batch 1b, rule 10: with the price the card shows)
+    expect(card.match(/emitBalanceReading\([^;]*;/g)).toEqual(['emitBalanceReading({ cbBal: draftBal }, priced.price);', 'emitBalanceReading(changedHere({ strikeBal: draftStrikeBal }, strikeShown), priced.price);']);
     expect(setup.match(/emitBalanceReading\([^;]*;/g)).toEqual(['emitBalanceReading(changedHere({ strikeBal: modalDraft.blocBalance, strikeCollateral: modalDraft.btcHeld }, modalShown));']);
+  });
+});
+
+describe('⭐ AT THE PRICE BESIDE IT (Batch 1b, rule 10)', () => {
+  it('⭐ AT THE PRICE BESIDE IT — a balance saved on the Safety card works its LTVs out at the price that card shows, not at the saved one a minute behind it; with none known, at the saved one', () => {
+    // mutation: the LTVs worked out at the saved price, the card's not handed over or not used → red (8% and 40%, under a card that says 10% and 50%)
+    useStore.setState({ hasCbLoan: true, btcPrice: 100_000 });
+    st().addDayEvent(rd('r', -3, T0 - 3 * DAY, { strikeBal: 5000, strikeCollateral: 1, cbBal: 9000, cbCollateral: 1 }));
+    const wrote = (figure: { strikeBal: number } | { cbBal: number }, shownAt: number | null) => {
+      const before = new Set(readings().map((e) => e.id));
+      st().emitBalanceReading(figure, shownAt);
+      const [mine] = readings().filter((e) => !before.has(e.id));
+      return [mine.reading.price, mine.reading.strikeLtv, mine.reading.cbLtv];
+    };
+    expect(wrote({ strikeBal: 8000 }, 80_000), 'AT THE PRICE BESIDE IT the line').toEqual([80_000, 0.1, undefined]);
+    expect(wrote({ cbBal: 40_000 }, 80_000), 'AT THE PRICE BESIDE IT Coinbase\'s').toEqual([80_000, 0.1, 0.5]);
+    expect(wrote({ cbBal: 40_000 }, null), 'AT THE PRICE BESIDE IT none known').toEqual([100_000, 0.08, 0.4]);
+    // …and both of the card's boxes hand its price over
+    expect(code('SimpleMode/SafetyDashboard.tsx').match(/emitBalanceReading\([^;]*, priced\.price\);/g), 'AT THE PRICE BESIDE IT handed over, by both boxes').toHaveLength(2);
   });
 });
 

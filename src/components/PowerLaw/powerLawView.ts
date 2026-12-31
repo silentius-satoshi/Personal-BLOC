@@ -88,12 +88,13 @@ const timesFair = (a: number): string => `${(a / PL_A_FAIR).toFixed(2)}× fair`;
  * price reads "—" and vs Fair is left out — never NaN. (Stricter than the old side panel, which showed vs Fair for any
  * non-null price, so a price of 0 read −100.0%.) vs Fair prints a true minus and no sign at 0.0; its colour and its
  * words follow the TRUE side of the line, so a price 0.01% under fair reads "0.0%" in red, "below the fair line".
+ * `word` — what is said of the price: "live", or its time ("as of 2:05 PM" — Batch 1b, F9).
  */
-export function todayTiles(livePrice: number | null, bands: Record<PlBand, number>): PlTile[] {
+export function todayTiles(livePrice: number | null, bands: Record<PlBand, number>, word = 'live'): PlTile[] {
   const priced = livePrice !== null && Number.isFinite(livePrice) && livePrice > 0;
   const tiles: PlTile[] = [{
     key: 'price', label: 'Price', value: priced ? fmtUSD(livePrice) : '—',
-    sub: priced ? 'live' : 'no live price yet', color: 'var(--text-primary)',
+    sub: priced ? word : 'no live price yet', color: 'var(--text-primary)',
   }];
   if (priced && bands.fair > 0) {
     const dev = ((livePrice - bands.fair) / bands.fair) * 100;

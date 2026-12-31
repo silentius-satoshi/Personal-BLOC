@@ -12,6 +12,11 @@
  *   has brought no price for DEAD_MS is closed, and opened again as one that dropped is (BL96).
  * - Two cadences come out: `get` for what you watch (each price let through), and `getSlow` for the screens that read the
  *   price as before — about every 10 s (`useBtcPrice`).
+ * - Neither of Coinbase's two answers (a VPN it refuses, a network that blocks exchanges): the app's own host is asked, once a minute, for its
+ *   newest close (Batch 1b). It is the market's price a minute or two old, so it is never called live.
+ * - ONE wild print is held: more than WILD_MOVE from the last price, it waits for a second to agree (`admit`). Never shown, never saved.
+ * - A price says itself whether it is live: LIVE_MS after the last one, with none since, `live` goes, once, for every screen. And it carries the
+ *   price the LEVELS are judged at (`levelAfter`): down with it at once, up again only on a rise of CLEAR_RISE.
  * - The saved price (the store's `btcPrice`) keeps the rule it always had — a 0.1% move or a minute, live mode only —
  *   written here alone, once for the app, and weighed on the slow snapshot alone: at most once in about 10 s on either
  *   feed, as simple mode's one poll did (v1.1). Before, every screen that polled pushed it on its own clock.
@@ -33,16 +38,32 @@ export const PUSH_MS         = 60_000;         // the saved price: at least once
 export const PUSH_MOVE       = 0.001;          // …or on a 0.1% move, at the next slow snapshot
 export const RETRY_HEARD_MS  = 5_000;          // reconnect after a socket that spoke…
 export const RETRY_SILENT_MS = 45_000;         // …or after one that never did
-export const MAX_FAILS       = 3;              // silent sockets in a row before the REST price carries alone
+export const MAX_FAILS       = 3;              // silent sockets in a row before the REST price carries alone…
+export const RETRY_LONG_MS   = 5 * 60_000;     // …and a socket is tried this often from then on
 export const IDLE_MS         = 1_000;          // the last holder gone this long → close, or back to the batch (no churn on a remount)
-export const STALE_MS        = 5 * 60_000;     // a price older than this is called stale (as before)
+export const LIVE_MS         = 60_000;         // with no price for this long, the last one is no longer live (the feed and its poll bring one every 5 to 22 s)
+export const HOST_MS         = 60_000;         // the app's host, asked when Coinbase answers neither way
+export const WILD_MOVE       = 0.10;           // a price this far from the last waits for a second one
+export const CLEAR_RISE      = 0.015;          // the levels' price goes up again on a rise of this much: half a point of LTV at 35%
 
 export type Channel = 'ticker' | 'ticker_batch';
 
 export interface LiveTick {
   price: number;
-  at: number;                      // when this device heard it (ms) — not the exchange's clock
-  source: 'socket' | 'poll';
+  at: number;                      // when this device heard it (ms) — not the exchange's clock; the host's: its close's own time
+  source: 'socket' | 'poll' | 'host';
+  live: boolean;                   // Coinbase's own, and no more than LIVE_MS old
+  level: number;                   // the price the levels are judged at (`levelAfter`): never above `price`
+}
+
+/** Two prices agree: the newer is within WILD_MOVE of the older. */
+export const agree = (newer: number, older: number): boolean => Math.abs(newer / older - 1) <= WILD_MOVE;
+
+/** The price the LEVELS are judged at (Safe, Fair, Poor; a crash day), after one more price. It follows a fall at once and a rise only once that is
+ *  CLEAR_RISE above it: so a level is entered at its line and left half a point clear of it, and doesn't flip with every price at the line. One
+ *  number for every screen: two can't say two things of one moment. It is never above the price: never safer than it. */
+export function levelAfter(level: number, price: number): number {
+  return price < level || price >= level * (1 + CLEAR_RISE) ? price : level;
 }
 
 /** The little of a WebSocket the feed uses. */
@@ -58,13 +79,15 @@ export interface SocketLike {
 export interface LiveDeps {
   openSocket: ((url: string) => SocketLike) | null;   // null → the REST price alone
   fetchSpot: () => Promise<number | null>;
+  fetchHost?: () => Promise<{ price: number; at: number } | null>;   // the app's own host's newest close, with its time
+  savedPrice?: () => { price: number; at: number } | null;           // the market's price as last saved: what a session's first price is held against
   now: () => number;
   setTimer: (fn: () => void, ms: number) => unknown;
   clearTimer: (id: unknown) => void;
   isVisible: () => boolean;
   onVisibility: (fn: () => void) => () => void;
   priceMode: () => 'live' | 'manual';
-  savePrice: (price: number) => void;
+  savePrice: (price: number, at: number) => void;
 }
 
 export interface LiveFeed {
@@ -109,7 +132,7 @@ export function subscribeMessage(type: 'subscribe' | 'unsubscribe', channel: Cha
 /** The chart's series with the live price as its last point: only after the history's last candle, and only while the
  *  history is fresh (an old one is drawn muted with its time, and a live point would hide the gap). Never mutates. */
 export function withLivePoint<C extends { t: number; price: number }>(
-  candles: C[], tick: LiveTick | null, historyFresh: boolean,
+  candles: C[], tick: Pick<LiveTick, 'price' | 'at'> | null, historyFresh: boolean,
 ): (C | { t: number; price: number })[] {
   if (!historyFresh || tick === null || candles.length < 2) return candles;
   if (!(tick.at > candles[candles.length - 1].t)) return candles;
@@ -134,8 +157,13 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
   let flushT: unknown = null;
   let idleT: unknown = null;
   let backT: unknown = null;
+  let quietT: unknown = null;
+  let lastHostAt = -Infinity;
 
-  let pending: LiveTick | null = null;
+  type Heard = Pick<LiveTick, 'price' | 'at' | 'source'>;
+  let doubt: Heard | null = null;         // a price too far from the last, waiting for a second
+
+  let pending: Heard | null = null;
   let lastScreenAt = -Infinity;
   let tick: LiveTick | null = null;
   let slow: LiveTick | null = null;
@@ -151,24 +179,52 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
    *  early price and perhaps the socket, once (closed as a silent one, opened again), never a price that stands still (BL96). */
   const gap = (from: number, to = deps.now()): number => (to < from ? Infinity : to - from);
 
-  function save(price: number): void {
+  /** Is this one to be believed? One far from the last (or, first of a session, from the one saved) waits for another that agrees: from the other source, or a second on. */
+  function admit(t: Heard): boolean {
+    const last = tick?.price ?? deps.savedPrice?.()?.price ?? null;
+    if (last === null || agree(t.price, last)) { doubt = null; return true; }
+    if (doubt !== null && agree(t.price, doubt.price)) {
+      if (t.source === doubt.source && gap(doubt.at, t.at) < SCREEN_MS) return false;
+      doubt = null;
+      return true;
+    }
+    doubt = t;
+    return false;
+  }
+
+  /** No price of Coinbase's for LIVE_MS, or the site's in its place: the last one stays, and is no longer live. Said once, to every screen; the clock for it runs from the
+   *  price itself, across a hide and a show. Looked at once a second, and at every sign of being shown: a phone's sleep stops a timer, never the device's clock. */
+  function watchLive(): void {
+    quietT = clear(quietT);
+    const left = tick?.live ? LIVE_MS - gap(tick.at) : 0;
+    if (left > 0) quietT = deps.setTimer(watchLive, Math.min(left, SCREEN_MS));
+    else quiet();
+  }
+  function quiet(): void {
+    if (tick?.live) { tick = { ...tick, live: false }; fastFns.forEach((f) => f()); }
+    if (slow?.live) { slow = { ...slow, live: false }; slowFns.forEach((f) => f()); }
+  }
+
+  function save(price: number, at: number): void {
     if (deps.priceMode() !== 'live') return;
     const moved = lastPush === null || Math.abs(price - lastPush) / lastPush >= PUSH_MOVE;
     if (moved || gap(lastPushAt) >= PUSH_MS) {
-      deps.savePrice(price);
+      deps.savePrice(price, at);
       lastPush = price;
       lastPushAt = deps.now();
     }
   }
 
-  function accept(t: LiveTick): void {
+  function accept(h: Heard): void {
     lastScreenAt = deps.now();
+    const t: LiveTick = { ...h, live: h.source !== 'host', level: tick === null ? h.price : levelAfter(tick.level, h.price) };
     tick = t;
+    watchLive();
     fastFns.forEach((f) => f());
     if (slow === null || gap(slow.at, t.at) >= SLOW_MS - 1_000) {   // a second's slack: a poll lands a little early or late
-      slow = t;
+      slow = tick;   // (as `watchLive` left it: one kept back over a sleep isn't live)
       slowFns.forEach((f) => f());
-      save(t.price);   // weighed here alone: a tick a second never saves more often than the old 10 s poll (v1.1)
+      save(t.price, t.at);   // weighed here alone: a tick a second never saves more often than the old 10 s poll (v1.1)
     }
   }
 
@@ -217,7 +273,9 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
       heard = true;
       fails = 0;
       lastSocketAt = aliveAt = deps.now();
-      pending = { price, at: lastSocketAt, source: 'socket' };
+      const t: Heard = { price, at: lastSocketAt, source: 'socket' };
+      if (!admit(t)) return;
+      pending = t;
       flush();
     };
     const gone = (): void => {
@@ -225,37 +283,54 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
       ws = null;
       wsChannel = null;
       if (!heard) fails++;
-      if (awake && fails < MAX_FAILS) {
-        retryT = deps.setTimer(() => { retryT = null; connect(); }, heard ? RETRY_HEARD_MS : RETRY_SILENT_MS);
-      }
+      if (!awake) return;
+      retryT = fails < MAX_FAILS
+        ? deps.setTimer(() => { retryT = null; connect(); }, heard ? RETRY_HEARD_MS : RETRY_SILENT_MS)
+        : deps.setTimer(() => { retryT = null; fails = MAX_FAILS - 1; connect(); }, RETRY_LONG_MS);   // (six quiet minutes left the poll alone until the app was put away and shown)
     };
     s.onclose = gone;
     s.onerror = () => { try { s.close(); } catch { /* ignore */ } gone(); };
   }
 
   function pollNow(): void {
+    const asked = deps.now();
     deps.fetchSpot().then((price) => {
-      if (!awake || price === null) return;
+      if (price === null) { askHost(); return; }
+      if (!awake || gap(asked) > QUIET_MS) return;   // (an answer from before a phone's sleep isn't a price of now)
       if (gap(lastSocketAt) <= QUIET_MS) return;   // the socket spoke meanwhile
-      accept({ price, at: deps.now(), source: 'poll' });
-    }, () => { /* the next poll tries again */ });
+      const t: Heard = { price, at: deps.now(), source: 'poll' };
+      if (admit(t)) accept(t);
+      else { pollT = clear(pollT); schedulePoll(SCREEN_MS); }   // held: a second one is asked for in a second, not at the next poll
+    }, askHost);   // (the next poll tries again)
   }
 
-  function schedulePoll(): void {
+  /** Coinbase answered neither way: the app's own host, once in HOST_MS. Only a close newer than the last price heard counts. */
+  function askHost(): void {
+    if (!awake || deps.fetchHost === undefined || gap(lastSocketAt) <= QUIET_MS || gap(lastHostAt) < HOST_MS - 1_000) return;
+    lastHostAt = deps.now();
+    deps.fetchHost().then((h) => {
+      if (!awake || h === null || gap(lastSocketAt) <= QUIET_MS || h.at <= Math.max(tick?.at ?? 0, deps.savedPrice?.()?.at ?? 0)) return;   // (never back to an older one)
+      doubt = null;
+      accept({ ...h, source: 'host' });   // (its own last two closes agree: `hostClose`)
+    }, () => { /* in a minute again */ });
+  }
+
+  function schedulePoll(ms = POLL_MS): void {
     pollT = deps.setTimer(() => {
       pollT = null;
       if (!awake) return;
       if (gap(aliveAt) >= DEAD_MS) ws?.onerror?.();   // it says nothing and isn't closed either (a phone's sleep, a network change): closed here, and its retry is a dropped one's
       if (gap(lastSocketAt) > QUIET_MS) pollNow();
       schedulePoll();
-    }, POLL_MS);
+    }, ms);
   }
 
   function wake(): void {
+    watchLive();        // (put away longer than LIVE_MS: the last price isn't live while the first is asked for)
     if (awake) return;
     awake = true;
     fails = 0;
-    lastSocketAt = -Infinity;
+    lastSocketAt = -Infinity;   // (not the site's: once in HOST_MS, however often the app is put away and shown)
     pollNow();          // a price at once, as before
     connect();
     schedulePoll();
@@ -268,7 +343,8 @@ export function createLiveFeed(deps: LiveDeps): LiveFeed {
     pollT = clear(pollT);
     flushT = clear(flushT);
     backT = clear(backT);
-    pending = null;
+    quietT = clear(quietT);
+    pending = doubt = null;
     const s = ws;
     ws = null;
     wsChannel = null;

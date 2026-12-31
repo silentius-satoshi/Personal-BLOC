@@ -5,7 +5,7 @@ import {
   clamp, drawPen, drawSparks, drawTape, hearTick, sparkBurst, type PenMotion, type Spark, type TapeMotion, type TickMotion,
 } from '../Engine/tapeDraw';
 import {
-  PEN_GUTTER, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING, stripEmpty, stripFeed, stripReadPrice, stripTitle,
+  PEN_GUTTER, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING, stripEmpty, stripFeed, stripGrey, stripReadPrice, stripTitle,
   type LiveWindow, type StripFeed, type StripTone,
 } from './liveStripView';
 
@@ -49,6 +49,8 @@ export interface StripFrame {
   /** The minute closes behind the live prices, oldest first, and the live price (`tapeOf`). */
   closes: readonly TapePoint[];
   live: TapePoint | null;
+  /** …and whether the feed calls it live (`LiveTick.live`). */
+  isLive: boolean;
   /** The history's last load failed and brought nothing: with no price to draw, the strip says so instead of waiting. */
   failed: boolean;
   /** The window shown, in minutes. */
@@ -86,7 +88,7 @@ export function drawStrip(ctx: CanvasRenderingContext2D, m: StripMotion, t: Stri
   const windowMs = f.windowMin * 60_000;
   const x0 = 0;
   const x1 = Math.max(x0 + 40, W - PEN_GUTTER);
-  const feed = stripFeed(f.live?.t ?? null, now);
+  const feed = stripFeed(f.live?.t ?? null, f.isLive);
 
   // what just happened: a live price landed
   hearStrip(m, f.live, true);
@@ -123,7 +125,7 @@ export function drawStrip(ctx: CanvasRenderingContext2D, m: StripMotion, t: Stri
   let read = '';
   const tape = drawTape(ctx, m, {
     x0, x1, y: 0, h: H, padTop: STRIP_PAD_TOP, padBottom: STRIP_PAD_BOTTOM, windowMs, closes: f.closes, price,
-    stale: feed !== 'live', now, dt, snap: reduce || !m.init, reduce, held: false, look: 'plain',
+    stale: stripGrey(f.live?.t ?? null, now), now, dt, snap: reduce || !m.init, reduce, held: false, look: 'plain',
     line: stripLineColour(t, f.tone), card: t.card, border: t.border, text: t.text, font: t.font,
     words: {
       level: tapePriceText, clock: tapeClock, waiting: STRIP_WAITING,
@@ -137,7 +139,7 @@ export function drawStrip(ctx: CanvasRenderingContext2D, m: StripMotion, t: Stri
     if (Math.abs(nt.by) >= 1 && m.deltas.length < 4) m.deltas.push({ t: tickDelta(nt.by), up: nt.by > 0, life: 1 });
     sparkBurst(m, reduce, tape.penX, tape.penY, 7, nt.dir < 0 ? MAT.sparkDown : MAT.sparkUp, 55, nt.dir < 0 ? Math.PI / 2 : -Math.PI / 2, 2.4);
   }
-  drawPen(ctx, m, { x: tape.penX, y: tape.penY, col: tape.col, stale: tape.stale }, t, dt, reduce, t.font);
+  drawPen(ctx, m, { x: tape.penX, y: tape.penY, col: tape.col, stale: feed !== 'live' }, t, dt, reduce, t.font);   // (it breathes only while live)
   drawSparks(ctx, m, dt);
   m.pulse *= Math.exp(-dt * 2.6);
   m.init = true;

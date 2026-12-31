@@ -4,8 +4,9 @@ const h = vi.hoisted(() => ({ visible: true }));
 vi.mock('react', async (actual) => (await import('./reactByHand')).byHand(await actual()));
 vi.mock('../usePageVisibility', () => ({ usePageVisibility: () => h.visible }));
 
-import { parseCandles, RANGE_CFG, useBtcHistory, type ChartRange } from '../useBtcHistory';
+import { hostClose, parseCandles, RANGE_CFG, useBtcHistory, type ChartRange } from '../useBtcHistory';
 import { resetCandlesCache, writeHistory } from '../../lib/btcCandlesCache';
+import { createLiveFeed } from '../../lib/liveFeed';
 import { mount } from './reactByHand';
 
 // Coinbase candles: [time(s), low, high, open, close, volume], returned NEWEST-FIRST.
@@ -89,5 +90,48 @@ describe('useBtcHistory — when it asks (BL96)', () => {
     const tap = async (r: ChartRange) => { range = r; chart.draw(); await vi.advanceTimersByTimeAsync(1_000); return state(); };
     await vi.advanceTimersByTimeAsync(5_000); const day = await tap('1D'), hour = await tap('1H'); chart.unmount();
     expect([day, hour, asked], 'NO ASK WHILE FRESH another range tapped').toEqual([[0, true, false], [2, false, false], [5]]);
+  });
+});
+
+describe('hostClose — the app\'s own site, asked for a price (Batch 1b)', () => {
+  const T = 1_780_000_025_000, MIN = 60_000;   // five seconds into a minute
+  let asks = 0;
+  /** The site, as it answers at any moment: the last minutes' closes, `of(0)` the minute under way, `of(1)` the one before it. */
+  const site = (of: (back: number) => number, count = 60): void => {
+    vi.stubGlobal('fetch', async () => { asks++; const s = Math.floor(Date.now() / MIN) * 60; return { ok: true, json: async () => Array.from({ length: count }, (_, k) => [s - 60 * k, 1, 1, 1, of(k), 1]) }; });
+  };
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(T); resetCandlesCache(null); asks = 0; });
+  afterEach(() => { resetCandlesCache(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  it('⭐ THE SITE\'S WILD CLOSE, which one counts — the last, where the one before it agrees (within 10%). Where they don\'t: the one of the two that agrees with the close before them, the newer if both do. Neither, or no third close: none', async () => {
+    // mutations: the earlier of the two taken unasked (the core) → red: a minute on, the wild one IS the earlier; the older where both agree → red; one with no third close to ask → red; the other's time on it → red
+    const newest = async (closes: number[]): Promise<unknown> => { resetCandlesCache(null); site((k) => closes[closes.length - 1 - k], closes.length); const h = await hostClose(); return h && [h.price, (h.at - Math.floor(T / MIN) * MIN) / 1000]; };   // (seconds from the minute under way)
+    expect(await newest([100_000, 100_010, 100_020]), 'THE SITE\'S WILD CLOSE none: the last, landed just now').toEqual([100_020, 5]);
+    expect(await newest([100_000, 100_010, 1_000_000]), 'THE SITE\'S WILD CLOSE the last is wild: the one before it, as its minute closed').toEqual([100_010, 0]);
+    expect(await newest([100_000, 1_000_000, 100_020]), 'THE SITE\'S WILD CLOSE a minute on').toEqual([100_020, 5]);
+    expect(await newest([1_000_000, 100_020, 100_030]), 'THE SITE\'S WILD CLOSE two on').toEqual([100_030, 5]);
+    expect(await newest([100_000, 100_000, 10_000]), 'THE SITE\'S WILD CLOSE a tenth').toEqual([100_000, 0]);
+    expect(await newest([100_000, 100_000, 85_000]), 'THE SITE\'S WILD CLOSE a real fall of 15% waits a minute').toEqual([100_000, 0]);
+    expect(await newest([100_000, 85_000, 84_900]), 'THE SITE\'S WILD CLOSE …and is believed').toEqual([84_900, 5]);
+    expect(await newest([100_000, 92_000, 108_000]), 'THE SITE\'S WILD CLOSE both agree with the third: the newer').toEqual([108_000, 5]);
+    expect(await newest([100_000, 10_000, 1_000_000]), 'THE SITE\'S WILD CLOSE neither does').toBeNull();
+    expect(await newest([1_000_000, 100_020]), 'THE SITE\'S WILD CLOSE no third close').toBeNull();
+    expect(await newest([100_000, 100_020]), 'THE SITE\'S WILD CLOSE two that agree need none').toEqual([100_020, 5]);
+  });
+
+  it('⭐ THE SITE\'S WILD CLOSE, on the screen — one close ten times too high, Coinbase answering neither way: never shown, never saved, the minute it comes and the next; the price goes on', async () => {
+    // mutation: the earlier of the two taken unasked (the core) → red: 1,000,000 on the screen, and saved, for the minute after
+    const wild = Math.floor(T / MIN) + 3;   // the minute that closes at ten times the market's price
+    site((k) => (Math.floor(Date.now() / MIN) - k === wild ? 1_000_000 : 100_000));
+    const saved: number[] = [], shown: number[] = [];
+    const feed = createLiveFeed({
+      openSocket: null, fetchSpot: async () => null, fetchHost: hostClose, now: () => Date.now(), setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (id) => clearTimeout(id as number),
+      isVisible: () => true, onVisibility: () => () => {}, priceMode: () => 'live', savePrice: (p) => { saved.push(p); },
+    });
+    const stop = feed.subscribe(() => { shown.push(feed.get()!.price); });
+    await vi.advanceTimersByTimeAsync(8 * MIN); stop();
+    expect([[...new Set(shown)], [...new Set(saved)]], 'THE SITE\'S WILD CLOSE never shown, never saved').toEqual([[100_000], [100_000]]);
+    expect(Date.now() - feed.get()!.at, 'THE SITE\'S WILD CLOSE the price goes on').toBeLessThan(2 * MIN);
+    expect(asks, 'THE SITE\'S WILD CLOSE the site asked once a minute').toBeLessThanOrEqual(9);
   });
 });

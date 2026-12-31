@@ -64,18 +64,20 @@ test.describe('5e — start-up and offline', () => {
     await expect(page.getByText('$98,765', { exact: true }), 'AT ONCE the copy replaced').toHaveCount(0);
   });
 
-  test('⭐ F12 OLD — a copy 5 minutes and 1 second old is drawn at once with its time; the live history replaces it, the label gone', async ({ page }) => {
+  // moved on purpose (Batch 1b, rules 1–3): Coinbase answers neither way here, so the price that replaces the copy's is the app's own site's newest close. It is
+  // not live, and says its time; the history it came with is fresh, and draws in its colour.
+  test('⭐ F12 OLD — a copy 5 minutes and 1 second old is drawn at once with its time; the live history replaces it, no longer grey, and the price keeps its "as of": the newest close\'s own', async ({ page }) => {
     await page.clock.setFixedTime(new Date(FIXED));
     await page.addInitScript(cacheSeed(FIXED - 5 * 60_000 - 1_000, 98_765.43));
     const release = await holdCandles(page, 99_000);
     await seedAndGoto(page);
     await expect(page.getByText('$98,765', { exact: true }), 'OLD drawn at once').toBeVisible();
-    await expect(page.getByText(/^as of \d{1,2}:\d{2}\s[AP]M$/), 'OLD labeled with its time').toBeVisible();
+    await expect(page.getByText('as of 11:54 AM', { exact: true }), 'OLD labeled with its time').toBeVisible();
     await expect(page.locator('[data-old="true"]'), 'OLD drawn muted').toHaveCount(1);
     await expect(page.getByText('loading…', { exact: true }), 'OLD never "loading…"').toHaveCount(0);
     release();
     await expect(page.getByText('$99,000', { exact: true }), 'OLD the live history').toBeVisible();
-    await expect(page.getByText(/^as of /), 'OLD the label gone').toHaveCount(0);
+    await expect(page.getByText(/^as of /), 'OLD the price\'s time: the newest close\'s, said once').toHaveText(['as of 11:56 AM']);
     await expect(page.locator('[data-old="true"]'), 'OLD no longer muted').toHaveCount(0);
   });
 

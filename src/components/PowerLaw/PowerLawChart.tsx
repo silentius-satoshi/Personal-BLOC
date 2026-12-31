@@ -16,7 +16,8 @@ import {
   timeTicks, tickDensity, fmtTimeTick, logTicks, priceTickFormatter, type Domain, type Scales, type View,
 } from '../../lib/chartZoom';
 import { useChartZoom, type ChartZoom } from '../../hooks/useChartZoom';
-import { useLivePrice } from '../../hooks/useLivePrice';
+import { useMarketPrice } from '../../hooks/useShownPrice';
+import { priceWord } from '../../lib/shownPrice';
 import { ChartZoomFrame, ChartZoomToolbar } from '../ui/ChartZoomFrame';
 import {
   PL_SERIES, PL_CHART_TITLE, powerLawTooltip, historyDrawn, legendEntries, type PlSeriesKey,
@@ -95,23 +96,25 @@ interface Props {
   bands: BandPoint[];
 }
 
-/** The live price on the Today line (BL64): recharts hands a Customized child the chart's axes and plot box; this one reads
- *  the live price itself, so a tick re-renders the dot alone. Outside the plot (a zoom that leaves it), it isn't drawn. */
+/** The market's price on the Today line (BL64): recharts hands a Customized child the chart's axes and plot box; this one reads
+ *  the price itself, so a tick re-renders the dot alone. Outside the plot (a zoom that leaves it), it isn't drawn. Not live, it is grey, and says its time (Batch 1b, F9). */
 interface AxisLike { scale?: (v: number) => number }
 interface PlotBox { left: number; top: number; width: number; height: number }
 function LiveTodayDot({ t, color, xAxisMap, yAxisMap, offset }: {
   t: number; color: string; xAxisMap?: Record<string, AxisLike>; yAxisMap?: Record<string, AxisLike>; offset?: PlotBox;
 }) {
-  const live = useLivePrice();
+  const market = useMarketPrice();
   const xs = xAxisMap ? Object.values(xAxisMap)[0]?.scale : undefined;
   const ys = yAxisMap ? Object.values(yAxisMap)[0]?.scale : undefined;
-  if (live === null || !xs || !ys || !offset) return null;
+  if (market.price === null || !xs || !ys || !offset) return null;
   const x = xs(t);
-  const y = ys(live.price);
+  const y = ys(market.price);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
   if (x < offset.left || x > offset.left + offset.width || y < offset.top || y > offset.top + offset.height) return null;
   return (
-    <circle data-testid="powerlaw-live-dot" cx={x} cy={y} r={3.5} fill={color} stroke="var(--bg-card)" strokeWidth={1.5} />
+    <circle data-testid="powerlaw-live-dot" cx={x} cy={y} r={3.5} fill={market.kind === 'live' ? color : 'var(--text-muted)'} stroke="var(--bg-card)" strokeWidth={1.5}>
+      <title>{priceWord(market, Date.now())}</title>
+    </circle>
   );
 }
 

@@ -260,7 +260,7 @@
 .scrubHeader { display: flex; flex-direction: column; gap: 8px; }
 .scrubHeaderTop { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .scrubTitleGroup { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-.scrubMeta { display: flex; align-items: baseline; gap: 8px; }
+.scrubMeta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .scrubMonthNum { color: var(--orange); }
 .scrubBadge {
   font-size: 9px;
@@ -272,6 +272,7 @@
 .scrubBadgeLogged    { color: var(--text-ghost); }
 .scrubBadgeProjected { color: var(--amber); }
 .scrubLtv { font-size: 12px; color: var(--text-secondary); font-family: 'IBM Plex Mono', monospace; white-space: nowrap; }
+@media (min-width: 640px) { .scrubLtv + .scrubLtv::before { content: '· '; } }   /* the saved price's age (Batch 1b): beside the price line, or under it on a phone */
 
 .scrubSlider {
   width: 100%;

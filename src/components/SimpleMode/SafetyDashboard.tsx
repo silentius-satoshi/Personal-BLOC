@@ -15,7 +15,9 @@ import { ALL_IN, fmtBufferPct, fmtUSDCents, fmtLtvPct, todayLocalISO } from '../
 import { cbBalanceAsOfLine, cbFieldStart } from '../CoinbaseLoan/cbLoanCards';
 import { changedHere } from './balanceBoxes';
 import styles from './SafetyDashboard.module.css';
-import { useShownPrice } from '../../hooks/useShownPrice';
+import { useNow } from '../../hooks/useClock';
+import { usePriceState } from '../../hooks/useShownPrice';
+import { PriceNote } from '../ui/PriceNote';
 
 interface SafetyDashboardProps {
   /** Run 4 (D-R4-1) — the screen's own plan run: this month's move brings Coinbase within its limit at support
@@ -27,10 +29,12 @@ interface SafetyDashboardProps {
 const isStale = (asOf: string | null): boolean => asOf !== null && Date.now() - Date.parse(asOf) > 31 * 86_400_000;
 
 export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardProps = {}) {
-  // BL72 — the card's figures ride the live price, as the Engine's do (the owner's look of 2026-12-09): the Engine's rule,
-  // the live price while the feed is live, else the saved price. Once a price, this card alone re-renders; the screen
-  // under it never does, and in manual mode nothing does.
-  const btcPrice               = useShownPrice();
+  // BL72 — the card's figures ride the live price, as the Engine's do (the owner's look of 2026-12-09): the app's one
+  // price state, the newest price known (Batch 1b). Once a price, this card alone re-renders; the screen under it never
+  // does, and in manual mode nothing does.
+  const priced                 = usePriceState();
+  const btcPrice               = priced.price ?? 0;   // none known: the card draws no figure from it (below)
+  useNow(60_000);                                     // the Coinbase debt's cents move with the clock where no price does: a typed one (LP-LABELS)
   const hasCbLoan              = useStore((s) => s.hasCbLoan);
   const setHasCbLoan           = useStore((s) => s.setHasCbLoan);
   const cbAprPct               = useStore((s) => s.cbAprPct);
@@ -73,7 +77,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   // the same inputs as the bar.
   const todayISO = todayLocalISO();
   const support = useMemo(() => supportToday(todayISO), [todayISO]);
-  const view = deriveSafetyView({ ...useStore(useShallow(selectSafetyViewInputs)), btcPrice, supportToday: support });
+  const view = deriveSafetyView({ ...useStore(useShallow(selectSafetyViewInputs)), btcPrice, levelPrice: priced.level ?? 0, supportToday: support });
   // creditLevel is intentionally NOT destructured — the owner's capacity bar is ALWAYS green (the
   // viewer colors it via creditLevel; wiring it up here is the single most likely future regression).
   const {
@@ -114,7 +118,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
 
   const saveReanchor = () => {
     // §5b — emit a journaled reading: Coinbase's balance, read today. The box holds that one figure, so Save says it, changed or not (D2).
-    emitBalanceReading({ cbBal: draftBal });
+    emitBalanceReading({ cbBal: draftBal }, priced.price);
     setEditing(false);
   };
 
@@ -141,12 +145,13 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
   const saveStrike = () => {
     // §5b — emit a journaled reading of the balance, where it was changed here (D2: saved for its credit line alone, the box
     // says nothing of it); creditLine / strikeLiquidationLtvPct are not reading fields → keep their direct setters.
-    emitBalanceReading(changedHere({ strikeBal: draftStrikeBal }, strikeShown));
+    emitBalanceReading(changedHere({ strikeBal: draftStrikeBal }, strikeShown), priced.price);
     if (strikeView === 'capacity') setCreditLine(draftCreditLine);
     else setStrikeLiquidationLtvPct(draftLiqLtv);
     setStrikeEditing(false);
   };
 
+  if (priced.price === null) return <div className={styles.dashboard}>{priceSlot}<div className={styles.safetyCard}><PriceNote money={fmtUSDCents} /></div></div>;   // Batch 1b
   return (
     <div className={styles.dashboard}>
       {priceSlot}
@@ -157,6 +162,7 @@ export function SafetyDashboard({ moveBringsCbWithin = false }: SafetyDashboardP
         <span className={styles.eyebrowLabel}>Safety ·</span>{' '}
         <span className={styles.eyebrowVerdict} style={{ color: LEVEL_COLOR[state] }}>{stateCopy}</span>
       </div>
+      <PriceNote money={fmtUSDCents} />
 
       {/* ── Strike bar (primary; body tap flips, edit control opens inline editor) ── */}
       <div

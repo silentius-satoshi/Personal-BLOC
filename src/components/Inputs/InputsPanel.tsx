@@ -1,5 +1,6 @@
 import { useStore } from '../../store/useStore';
-import { useBtcPrice } from '../../hooks/useBtcPrice';
+import { usePriceKind } from '../../hooks/useShownPrice';
+import { PriceBadge } from '../ui/PriceBadge';
 import { NumberInput } from '../ui/NumberInput';
 import { getCollateralForTier } from '../../simulation/runBlocYearOne';
 import { suggestedLineUsd } from '../../simulation/placement';
@@ -29,7 +30,6 @@ export function InputsPanel() {
   const advisorActualBlocBalance = useStore((s) => s.advisorActualBlocBalance);
   const ndpLastPaidDate          = useStore((s) => s.ndpLastPaidDate);
   const setNdpLastPaidDate       = useStore((s) => s.setNdpLastPaidDate);
-  const btcPriceMode    = useStore((s) => s.btcPriceMode);
   const setBtcPriceMode = useStore((s) => s.setBtcPriceMode);
 
   const strikeUsdBalance   = useStore((s) => s.strikeUsdBalance);
@@ -48,9 +48,7 @@ export function InputsPanel() {
 
   const effectiveCollateral = getCollateralForTier(activeTier, expenses, btcPrice, sandboxBtc);
 
-  const { livePrice, lastUpdated, isStale } = useBtcPrice();
-
-  const isSynced = livePrice !== null && Math.abs(btcPrice - livePrice) < 1;
+  const live = usePriceKind() === 'live';
 
   // Run 4 — the plan's suggested line, where the year-one model's "Recommended min" (its peak × 1.10, at a typed 15%
   // ceiling) stood: the Decision face's figure — two months of bills or one Coinbase paydown, with 25% spare — on the
@@ -162,35 +160,7 @@ export function InputsPanel() {
           <div className={styles.btcPriceRow}>
             <div className={styles.btcPriceLabelRow}>
               <span className={styles.fieldLabel}>BTC PRICE</span>
-              {btcPriceMode === 'manual' ? (
-                <button
-                  className={styles.liveBadge}
-                  style={{ color: 'var(--amber)', borderColor: 'var(--amber)' }}
-                  onClick={() => { if (livePrice !== null) setBtcPrice(livePrice); setBtcPriceMode('live'); }}
-                  title="Manual price — click to restore live"
-                >
-                  Manual
-                </button>
-              ) : isStale ? (
-                <button
-                  className={styles.liveBadge}
-                  style={{ color: 'var(--amber)', borderColor: 'var(--amber)' }}
-                  disabled={livePrice === null}
-                  onClick={() => { if (livePrice !== null) setBtcPrice(livePrice); }}
-                  title="Price may be stale — click to use last known live price"
-                >
-                  ⚠ stale
-                </button>
-              ) : (
-                <button
-                  className={`${styles.liveBadge} ${isSynced ? styles.liveBadgeSynced : ''}`}
-                  onClick={() => livePrice !== null && setBtcPrice(livePrice)}
-                  disabled={livePrice === null}
-                  title="Restore live price"
-                >
-                  LIVE
-                </button>
-              )}
+              <PriceBadge />
             </div>
             <NumberInput
               value={btcPrice}
@@ -201,7 +171,7 @@ export function InputsPanel() {
               prefix="$"
               save="leave"
             />
-            {lastUpdated && btcPriceMode === 'live' && <div className={styles.note}>Live — just updated</div>}
+            {live && <div className={styles.note}>Live — just updated</div>}
           </div>
           <NumberInput
             label="Credit Line"

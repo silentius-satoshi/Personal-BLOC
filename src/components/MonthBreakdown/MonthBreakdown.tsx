@@ -77,7 +77,7 @@ export default function MonthBreakdown() {
               <span className={styles.priceValue}>${projectedPrice.toLocaleString()}</span>
             </span>
             <span className={styles.priceEstimateRow}>
-              <span className={styles.priceLabel}>Live</span>
+              <span className={styles.priceLabel}>BTC price</span>
               <span className={styles.priceValue}>${Math.round(btcPrice).toLocaleString()}</span>
             </span>
           </div>

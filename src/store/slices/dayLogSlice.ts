@@ -135,11 +135,11 @@ export const createDayLogSlice = (set: StoreSet, get: StoreGet): DayLogSlice => 
   // re-anchor becomes a journaled balanceReading (one write path). Synthesizes the UN-edited half from current
   // derived state, and names it as carried (Batch 3) — the Strike LTV by computeStrikeLtv, LTVs as fractions. addDayEvent →
   // the one rule sets the balances from it. Said now (saidNow): today, or never behind the newest reading it answers.
-  emitBalanceReading: (overrides) => {
+  emitBalanceReading: (overrides, shownAt) => {
     const states = (['strikeBal', 'strikeCollateral', 'cbBal'] as const).filter((figure) => overrides[figure] !== undefined);
     if (states.length === 0) return;   // Batch 3 (D2) — nothing read, nothing logged: a box saved for its other figures
     const s = get();
-    const price = s.btcPrice;
+    const price = shownAt ?? s.btcPrice;   // Batch 1b (F5) — the price the card he read it beside was drawn at
     const btcHeld = s.getCurrentBtcHeld();
     // v20 — a strikeCollateral override makes this a COLLATERAL anchor: the reading carries it and the LTV is
     // computed against the NEW collateral (not getCurrentBtcHeld). Absent → byte-identical to today (debt re-anchor).

@@ -11,7 +11,6 @@ import {
   engineLabels, type CardFigures, type EngineLabels, type EnginePart, type FeedState, type FlowFigures, type LabelFigures,
   type PlanHalt, type RedLineMove,
 } from './engineView';
-import { shownPriceOf } from '../../lib/shownPrice';
 import { lineRange } from '../../lib/priceMove';
 import type { BreakerNext, BreakerSeed } from '../Almanac/supportPolicyInputs';
 
@@ -59,6 +58,8 @@ export interface EngineFacts {
   feed: FeedState;
   livePrice: number | null;
   liveAt: number | null;
+  /** Batch 1b — the price the levels are judged at, as on the Dashboard (`levelAfter`). Absent or null: the price drawn. */
+  level?: number | null;
 }
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -395,15 +396,14 @@ export function engineScene(facts: EngineFacts, width: number, tried: number | n
   const L = engineLayout(width);
   const { top, bot, tagX, tagW } = L;
 
-  // ── the figures: the Dashboard's view at the price drawn. Live, that is the live price (BL64): the whole picture rides
-  //    it, as in the prototypes; the saved price behind the plan's figures keeps its own rule (a 0.1% move or a minute) —
-  //    the loans' figures on the other screens ride this same price since BL72 (`lib/shownPrice.ts`).
-  //    Manual, stale or off, the saved price. A tried price swaps it, as on the Dashboard. ──
+  // ── the figures: the Dashboard's view at the price drawn. That is the newest price known, live or not (BL64, Batch 1b): the whole
+  //    picture rides it, as in the prototypes, and so do the loans' figures on the other screens; the saved price behind the plan's
+  //    figures keeps its own rule (a 0.1% move or a minute). Typed, or none ever heard: the store's. A tried price swaps it. ──
   const saved = facts.safety.btcPrice;
-  const realPrice = shownPriceOf(facts.feed, facts.livePrice, saved);   // ONE rule (lib/shownPrice.ts, BL72)
+  const realPrice = (facts.feed === 'live' || facts.feed === 'stale') && facts.livePrice !== null ? facts.livePrice : saved;   // ONE state (lib/shownPrice.ts)
   const isTried = tried !== null && Number.isFinite(tried) && tried > 0;
   const price = isTried ? tried : realPrice;
-  const inputs: SafetyViewInputs = price !== saved ? { ...facts.safety, btcPrice: price } : facts.safety;
+  const inputs: SafetyViewInputs = { ...facts.safety, btcPrice: price, ...(!isTried && facts.level ? { levelPrice: facts.level } : {}) };
   const view = deriveSafetyView(inputs);
   const viewer = computeViewerSafety(null, price, inputs);
   const hasCbLoan = inputs.hasCbLoan;

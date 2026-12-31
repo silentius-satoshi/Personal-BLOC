@@ -1,9 +1,10 @@
 import { useMemo } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useStore } from '../../store/useStore';
+import { useCrashDay, useJustBack, useTabLevelPrice } from '../../hooks/useShownPrice';
 import { cbMetrics, accruedCbBalance, cbMonthlyInterest, type SafetyLevel } from '../../simulation/cbMetrics';
 import { deriveSafetyView, selectSafetyViewInputs, LEVEL_COLOR } from '../../simulation/safetyView';
-import { isCrashDay, atTriggerLine, cbTabCrashDayLine, CONSOLE_LINK } from '../Tools/crashPlaybookView';
+import { atTriggerLine, cbTabCrashDayLine, CONSOLE_LINK, JUST_BACK_LINE } from '../Tools/crashPlaybookView';
 import { PLAN_PATHS_LINK } from '../Almanac/planMonthView';
 import { LiquidationModeler } from './LiquidationModeler';
 import { cbLiqCards } from './cbLoanCards';
@@ -63,7 +64,6 @@ export function CoinbaseLoanMain({ onOpenConsole, onOpenPlanPaths }: CoinbaseLoa
   const cbLoanBalance    = useStore((s) => s.cbLoanBalance);
   const cbCollateralBtc  = useStore((s) => s.cbCollateralBtc);
   const cbAprPct         = useStore((s) => s.cbAprPct);
-  const hasCbLoan          = useStore((s) => s.hasCbLoan);
   const cbLtvTriggerPct    = useStore((s) => s.cbLtvTriggerPct);
   const cbLoanBalanceAsOf  = useStore((s) => s.cbLoanBalanceAsOf);
 
@@ -76,10 +76,12 @@ export function CoinbaseLoanMain({ onOpenConsole, onOpenPlanPaths }: CoinbaseLoa
   const autoLiqPrice    = m.liqPrice;
   // Sweep 2b, W2 — the seizure price and the drop to it: "—" with nothing owed or no collateral (cbLoanCards).
   const liqCards        = cbLiqCards(accruedBalance, cbCollateralBtc, autoLiqPrice, btcPrice);
-  // Run 4 — today's level is Safety's (one classifier for today's Coinbase LTV: Safety, the Advisor tab and this tab).
-  const safety          = deriveSafetyView(useStore(useShallow(selectSafetyViewInputs)));
-  // The crash day is the console's (D13's one rule, the console's gate): at or past the trigger at today's price.
-  const crashDay        = isCrashDay({ hasCbLoan, cbDebt: accruedBalance, cbCollateralBtc, price: btcPrice, triggerPct: cbLtvTriggerPct });
+  // Run 4 — today's level is Safety's (one classifier for today's Coinbase LTV: Safety, the Advisor tab and this tab), and never safer than the banner below.
+  const levelPrice      = useTabLevelPrice();
+  const safety          = deriveSafetyView({ ...useStore(useShallow(selectSafetyViewInputs)), levelPrice });
+  // The crash day is the console's (D13's one rule, the console's gate): at or past the trigger at the levels' price.
+  const crashDay        = useCrashDay();
+  const justBack        = useJustBack();
 
   // Run 4 — the price alerts: the owner's trigger (where the console takes over) and Coinbase's 86% line. The typed
   // 70% "Emergency Protocol", 76% "Critical" and 84% "Danger" rows — a fourth crash-day answer — went with it.
@@ -103,7 +105,7 @@ export function CoinbaseLoanMain({ onOpenConsole, onOpenPlanPaths }: CoinbaseLoa
       {crashDay && (
         <div className={styles.emergencyBanner}>
           <span className={styles.emergencyIcon}>⚠</span>
-          <span>{atTriggerLine(cbLtvTriggerPct, true)}</span>
+          <span>{justBack ? JUST_BACK_LINE : atTriggerLine(cbLtvTriggerPct, true)}</span>
           {onOpenConsole && (
             <button className={styles.consoleLink} onClick={onOpenConsole}>{CONSOLE_LINK} →</button>
           )}

@@ -1071,7 +1071,9 @@ test.describe('the Engine · Macro (BL61 step 2)', () => {
     await play.click();
     await expect.poll(() => month(page), { message: 'STOP MOVES the plan plays' }).toBeGreaterThanOrEqual(6);
     // the price falls under the loan's liquidation price: the plan's run now sells next month, so its stop is month 1 —
-    // behind the playhead
+    // behind the playhead (twice, a second apart: a price more than a tenth from the last waits for one that agrees — Batch 1b, rule 5)
+    feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '55000.00' }));
+    await page.waitForTimeout(1_100);
     feed!.send(JSON.stringify({ type: 'ticker', product_id: 'BTC-USD', price: '55000.00' }));
     const saved = (): Promise<number | undefined> => page.evaluate(() =>
       (JSON.parse(localStorage.getItem('personal-bloc-store') ?? '{}') as { state?: { btcPrice?: number } }).state?.btcPrice);

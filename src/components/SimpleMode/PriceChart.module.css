@@ -15,7 +15,7 @@
 
 .readout {
   display: flex;
-  flex-wrap: wrap;   /* 5e: a long "as of Oct 18, 2:05 PM" goes under the price on a narrow phone, never past the edge */
+  flex-wrap: wrap;   /* on a phone the word under the price has a line of its own (`.word`, below) */
   align-items: baseline;
   column-gap: 8px;
   flex: 1 1 0;
@@ -51,24 +51,35 @@
   .price { transition: none; }
 }
 
-.change {
+/* The word under the price: the day's change, or "as of 2:05 PM" (Batch 1b). On a phone, under 600 px, it has a line of its own, there whatever it says and
+   never counted in the price's width; wider, it shares the price's line, where the longest has room before the pills. So nothing on the page moves as
+   "live" ends, and the pills stand where they stood. */
+.word {
   font-size: 12px;
   font-weight: 600;
   font-family: 'IBM Plex Mono', monospace;
+  line-height: 18px;
+  color: var(--text-muted);
   white-space: nowrap;
 }
+@media (max-width: 599px) {
+  .head { align-items: baseline; }
+  .word { flex-shrink: 0; width: 0; min-width: 100%; min-height: 18px; }
+}
 
-/* 5e (F12) — a history more than 5 minutes old: drawn muted, its time in place of the % change, until a fresh one lands. */
+/* 5e (F12) — a history more than 5 minutes old: drawn muted, with its own time on it, until a fresh one lands. */
 .old .price {
   color: var(--text-muted);
 }
-
-.asOf {
-  font-size: 12px;
-  font-weight: 600;
+.chartAsOf {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-size: 11px;
+  line-height: 16px;
   font-family: 'IBM Plex Mono', monospace;
   color: var(--text-muted);
-  white-space: nowrap;
+  pointer-events: none;
 }
 
 .pills {
@@ -100,15 +111,20 @@
 }
 
 .chartArea {
+  position: relative;
   min-height: 120px;
   overflow: hidden;
 }
+
+.motion { margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
 
 .placeholder {
   display: flex;
   align-items: center;
   justify-content: center;
   height: 120px;
+  padding: 0 24px;
+  text-align: center;
   font-size: 12px;
   color: var(--text-faint);
 }

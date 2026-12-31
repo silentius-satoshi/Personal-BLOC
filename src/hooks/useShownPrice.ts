@@ -1,30 +1,29 @@
 import { useSyncExternalStore } from 'react';
-import { liveBtc } from '../lib/liveBtc';
-import type { LiveTick } from '../lib/liveFeed';
-import { feedStateOf, shownPriceOf } from '../lib/shownPrice';
 import { useStore } from '../store/useStore';
-import { useNow } from './useClock';
+import { appPrice } from '../lib/appPrice';
+import { liveBtc } from '../lib/liveBtc';
+import type { PriceKind, PriceState } from '../lib/shownPrice';
+import { crashDayNow, justBackNow } from '../components/Tools/crashDayNow';
 
-const NONE = (): LiveTick | null => null;
-const NO_FEED = (): (() => void) => () => {};
-/** The longest a browser waits between two ticks of a clock (2^31 − 1 ms, about 25 days): in effect, none. */
-const NEVER_MS = 2_147_483_647;
-
-/**
- * The price the loans' figures are drawn at off the Engine — the Dashboard's, the Journal's Safety card, Daily's trio
- * figure and Settings' goal line (BL72): the Engine's rule
- * (`lib/shownPrice.ts`) — the live price while the feed is live, else the saved price.
- *
- * It asks for no channel of its own: each price the feed already brings — each second while a LIVE strip or the Engine is
- * on screen, every 5 s otherwise. It re-renders only the component that reads it, once a price; in manual mode it hears
- * no price at all (the owner's own price stands), so a tick re-renders nothing there. A clock once a minute — live mode
- * alone, as the Engine's — tells a live price gone stale (`STALE_MS`) without one coming; in manual mode no minute
- * clock runs, though the app's show still re-reads the time (`useNow`), one re-render that changes nothing.
- */
-export function useShownPrice(): number {
-  const saved = useStore((s) => s.btcPrice);
-  const manual = useStore((s) => s.btcPriceMode === 'manual');
-  const live = useSyncExternalStore(manual ? NO_FEED : liveBtc.subscribe, manual ? NONE : liveBtc.get, NONE);
-  const now = useNow(manual ? NEVER_MS : 60_000);   // manual: no minute clock (the saved price stands)
-  return shownPriceOf(feedStateOf(manual ? 'manual' : 'live', live, now), live?.price ?? null, saved);
+/** Read again at a price from the feed and at a change in the store; drawn again only where the answer differs. */
+function useAnswer<T>(read: () => T): T {
+  useStore(read);
+  return useSyncExternalStore(liveBtc.subscribe, read, read);
 }
+
+/** The price the loans are drawn at, and what is said of it (`lib/shownPrice.ts`; Batch 1b). It re-renders only the component that reads it, once a
+ *  price; in manual mode not at all. It asks for no channel of its own, and keeps no clock: the feed says when its last price is no longer live. */
+export const usePriceState = (): PriceState => useAnswer(appPrice.get);
+/** …as if none were typed: the big price above the figures. */
+export const useMarketPrice = (): PriceState => useAnswer(appPrice.market);
+/** The number alone. Null: none known, and nothing is drawn from it. */
+export const useShownPrice = (): number | null => usePriceState().price;
+/** What kind it is, alone: a word that says whether it is live is drawn again when that changes, never on a price. */
+export const usePriceKind = (): PriceKind => useAnswer(() => appPrice.get().kind);
+/** The levels' price on a tab that stands on the saved price (CB Loan, the Advisor): the lower of the two, so neither is safer than the price it shows, nor than the
+ *  crash day over it. */
+export const useTabLevelPrice = (): number => useAnswer(() => Math.min(appPrice.get().level ?? Infinity, useStore.getState().btcPrice));
+/** A crash day (D13), by the price the levels are judged at: one answer for every screen. It re-renders its reader when the answer changes, never on a price. */
+export const useCrashDay = (): boolean => useAnswer(crashDayNow);
+/** …where BTC is just back above the trigger, and the day holds. */
+export const useJustBack = (): boolean => useAnswer(justBackNow);

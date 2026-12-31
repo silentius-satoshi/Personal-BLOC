@@ -107,17 +107,21 @@ describe('⭐ the price, as the Engine shows it (BL71)', () => {
 
   it('⭐ ONE PRICE — one count and one flash: both prices count through `useCountTo` and flash through `useTickFlash`, each saying when its price is the market\'s', () => {
     expect([COUNT_MS, FLASH_MS], 'ONE PRICE the count\'s and the flash\'s lengths').toEqual([400, 650]);
-    expect(CHART, 'ONE PRICE the chart counts').toContain('const shown    = useCountTo(hasData ? last : null);');
+    // Batch 1b — the chart's figure is the market's price in the app's one state (`lib/shownPrice.ts`), whatever the history behind it holds; the
+    // history's last close only where no price was ever heard. Mutation: the figure back on the line's last point → red (the big price over
+    // figures drawn at another one)
+    expect(CHART, 'ONE PRICE the app\'s one price').toContain('const market = useMarketPrice();');
+    expect(CHART, 'ONE PRICE the chart\'s figure').toContain('const last     = market.price ?? (hasData ? series[series.length - 1].price : null);');
+    expect(CHART, 'ONE PRICE the chart counts').toContain('const shown    = useCountTo(last);');
     expect(PLATE, 'ONE PRICE the Engine counts').toContain('const shown = useCountTo(price);');
-    // The chart's figure is the feed's price only while the line ends in it (`withLivePoint` adds it after a fresh
-    // history): any other figure — an old copy's close, a close newer than the last price, none — is "no figure" to the
-    // flash, so the chart flashes from one live price to the next and for nothing else (v1.1).
-    // Mutation: a flash whenever the figure changes while a live price is in hand (v1.0: the hand-over, a range tapped),
-    // or under reduced motion → red
-    expect(CHART, 'ONE PRICE the chart\'s figure is the feed\'s price when the line ends in it').toContain('const isTick   = series.length > candles.length;');
+    // It flashes from one live price to the next and for nothing else: any other figure — the last one heard, an old copy's close, none — is "no
+    // figure" to the flash (v1.1). A range tapped, or the history handing over, no longer changes it at all.
+    // Mutation: a flash whenever the figure changes (a price an hour old, the first of a session), or under reduced motion → red
+    expect(CHART, 'ONE PRICE the chart\'s figure is a live price').toContain("const isTick   = market.kind === 'live';");
     expect(CHART, 'ONE PRICE the chart flashes from one live price to the next, while motion is allowed')
       .toContain('const flash    = useTickFlash(isTick ? last : null, !reducedMotion);');
-    expect(CHART, 'ONE PRICE premise: the line, with the live price after a fresh history').toContain('const series = useMemo(() => withLivePoint(candles, live, asOf === null), [candles, live, asOf]);');
+    expect(CHART, 'ONE PRICE premise: the line, with that price after a fresh history')
+      .toContain('const series = useMemo(() => withLivePoint(candles, market.price !== null && market.at !== null ? { price: market.price, at: market.at } : null, asOf === null), [candles, market, asOf]);');
     expect(PLATE, 'ONE PRICE the Engine flashes while its feed is live, and motion is allowed').toContain("const flash = useTickFlash(price, feed === 'live' && !reducedMotion);");
     expect(CHART, 'ONE PRICE the chart\'s tone, on its price').toMatch(/const priceTone = flash === 'up' \? styles\.up : flash === 'down' \? styles\.down : '';[\s\S]*<span className=\{`\$\{styles\.price\} \$\{hero \? styles\.hero : ''\} \$\{priceTone\}`\} data-price="">\{money\(shown \?\? last\)\}<\/span>/);
     // the chart prints through the caller's `money` — whole dollars wherever it stands since BL72 — the Engine whole
@@ -126,6 +130,15 @@ describe('⭐ the price, as the Engine shows it (BL71)', () => {
     expect(CHART, 'ONE PRICE never a live region').not.toMatch(/aria-live|role="status"|role="alert"/);
     // a flash is made in one place. Mutation: a second flash written by hand in a component → red
     expect(sources('src').filter((p) => strip(read(p)).includes('setFlash(')), 'ONE PRICE the flash, made in the hook alone').toEqual(['src/hooks/useTickFlash.ts']);
+  });
+
+  it('⭐ NOTHING MOVES — the word under the price changes in its place: on a phone a line of its own, there whatever it says and never counted in the price\'s width; on a computer after the price, on its line (Batch 1b)', () => {
+    // mutations: the word on the price's line on a phone → red ("as of Dec 29, 2:05 PM" wraps at 320 px, and the chart drops a line as "live" ends); no height kept for it → red
+    expect(inMedia(CHART_CSS, '(max-width: 599px)', '.word'), 'NOTHING MOVES a phone').toEqual({ 'flex-shrink': '0', width: '0', 'min-width': '100%', 'min-height': '18px' });
+    expect(inMedia(CHART_CSS, '(max-width: 720px)', '.word'), 'NOTHING MOVES where there is room, the price\'s own line (from 600 px: liveChart.spec NARROW)').toEqual({});
+    expect([rule(CHART_CSS, '.word')['white-space'], rule(CHART_CSS, '.word')['line-height']], 'NOTHING MOVES one line, as tall as its place').toEqual(['nowrap', '18px']);
+    expect(CHART, 'NOTHING MOVES always there').toMatch(/<span className=\{styles\.word\} style=\{\{ color: time === null \? color : undefined \}\} data-price-word="">\s*\{time \?\? /);
+    expect(CHART.match(/data-price-word/g)?.length, 'NOTHING MOVES one word').toBe(1);
   });
 
   it('⭐ TICK FLASH — the rule: a new price that differs flashes the way it moved while on; none for the same price, none from or to no figure; one under way ends on any run that starts none', () => {

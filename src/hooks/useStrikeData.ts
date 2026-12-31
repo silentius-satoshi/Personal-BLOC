@@ -10,6 +10,10 @@ const POLL_INTERVAL_MS = 60_000;
 // + fetch round-trip; skip them. A reload re-probes once (the deployment could change).
 let strikeProxyUnconfigured = false;
 
+/** …in our own proxy's words (`api/strike-*.js`). A 503 without them is the host's own outage, asked again the next minute (Batch 1b, §4.10). */
+const noKey = async (res: Response): Promise<boolean> =>
+  res.status === 503 && ((await res.json().catch(() => null)) as { error?: unknown } | null)?.error === 'Strike API not configured';
+
 /** `enabled` gates the fetch on the authenticated OWNER (AppShell passes `isAuthenticated && isOwner`) —
  *  an un-authenticated visitor or a non-owner key never triggers the Strike proxy. */
 export function useStrikeData(enabled: boolean): void {
@@ -41,9 +45,8 @@ export function useStrikeData(enabled: boolean): void {
           fetch(ratesUrl,    { headers: { Authorization: rateAuth } }),
         ]);
 
-        // 503 = key not configured: our proxies say it for nothing else (BL96 — Strike's own failure is a 502; a 503 of the host's own reads the same).
-        // Silent, no error state; and not connected
-        if (balanceRes.status === 503 || rateRes.status === 503) {
+        // No key on this deployment (Strike's own failure is a 502 — BL96). Silent, no error state; and not connected
+        if (await noKey(balanceRes) || await noKey(rateRes)) {
           if (!isActive()) return;
           strikeProxyUnconfigured = true;
           setStrikeApiConnected(false);

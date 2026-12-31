@@ -14,6 +14,7 @@ import {
   planSavingsLine, planPriceLine, planMeterAria, planSignoffLine, planSignoffSub, PLAN_CRASH_TITLE, planGoalLine, type PlanRow,
   type PlanAfterRow, type PlanStatus, type PlanMeter,
 } from '../Almanac/planMonthView';
+import { SavedPriceAge } from '../ui/SavedPriceAge';
 import styles from './SimpleModeView.module.css';
 
 const OUTCOME_COLOR = { held: 'var(--green)', short: 'var(--amber)', doom: 'var(--red)' } as const;
@@ -204,6 +205,7 @@ export function PlanMonthCard({
           {!isPast && (
             <div className={styles.scrubMeta}>
               <span className={styles.scrubLtv}>{planPriceLine(btcPrice, supportAt(runMonth))}</span>
+              <SavedPriceAge className={styles.scrubLtv} />
             </div>
           )}
           <input

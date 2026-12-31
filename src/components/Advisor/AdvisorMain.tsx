@@ -5,6 +5,7 @@ import {
   getCurrentStrategyMonth,
   isStrategyComplete,
 } from '../../simulation/runAdvisor';
+import { useTabLevelPrice } from '../../hooks/useShownPrice';
 import { deriveSafetyView, selectSafetyViewInputs, LEVEL_COLOR } from '../../simulation/safetyView';
 import { deriveCurrentPosition } from '../../simulation/logUtils';
 import { strikeAvailableCredit } from '../../simulation/strikeCredit';
@@ -49,7 +50,8 @@ export function AdvisorMain({ onOpenLedger, onOpenPlanPaths }: AdvisorMainProps)
   const strategyDone  = isStrategyComplete(advisorStartDate);
   // Run 4 — today's Coinbase LTV and its colour are Safety's (one classifier, the trigger's), no longer the Advisor's
   // tiers (55 / 65 / 70).
-  const safety = deriveSafetyView(useStore(useShallow(selectSafetyViewInputs)));
+  const levelPrice = useTabLevelPrice();
+  const safety = deriveSafetyView({ ...useStore(useShallow(selectSafetyViewInputs)), levelPrice });
 
   // Run 3 — this tab's ONE run of the plan of record: the card, the monthly log's planned figures and the overlay's.
   const { pm, crashLine, ndp, ndpActionActive } = usePlanCardInputs();

@@ -11,7 +11,6 @@ import { VenueText } from '../SimpleMode/PlanMonthCard';
 import { bucketEventToMonth } from '../../simulation/logUtils';
 import { strikeAvailableCredit } from '../../simulation/strikeCredit';
 import { minPaymentStatus } from '../../simulation/simpleModePlan';
-import { accruedCbBalance } from '../../simulation/cbMetrics';
 import { SafetyDashboard } from '../SimpleMode/SafetyDashboard';
 import { datedAhead, describeDayEvent } from './dailyView';
 import { Calendar } from './Calendar';
@@ -26,9 +25,8 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { COMPUTER_MQ } from '../Layout/ownerPages';
 import { BackupNagCard } from '../Entry/BackupNagCard';
 import { usePlanMissing } from '../../hooks/usePlanLoad';
-import { useShownPrice } from '../../hooks/useShownPrice';
+import { useCrashDay, useShownPrice } from '../../hooks/useShownPrice';
 import { fmtUSDCents, todayLocalISO, toLocalISO, fmtLtvPct, shownUsd } from '../../utils/format';
-import { isCrashDay } from '../Tools/crashPlaybookView';
 import type { DayEvent } from '../../simulation/types';
 import styles from './DailyModeView.module.css';
 
@@ -103,7 +101,7 @@ function LogRow({ ev, when, onEdit, onDelete }: { ev: DayEvent; when: string; on
  *  price re-renders this figure alone, never Daily (FIGURES FRAME). */
 function TrioAvailCredit({ creditLine, collateralBtc, drawn }: { creditLine: number; collateralBtc: number; drawn: number }) {
   const price = useShownPrice();
-  return <span className={styles.trioNum}>{fmtUSDCents(strikeAvailableCredit(creditLine, collateralBtc, price, drawn).available)}</span>;
+  return <span className={styles.trioNum}>{price === null ? '—' : fmtUSDCents(strikeAvailableCredit(creditLine, collateralBtc, price, drawn).available)}</span>;
 }
 
 /**
@@ -120,14 +118,7 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
   const blocApr    = useStore((s) => s.blocApr);
   const creditLine = useStore((s) => s.creditLine);
 
-  const hasCbLoan         = useStore((s) => s.hasCbLoan);
-  const cbLoanBalance     = useStore((s) => s.cbLoanBalance);
-  const cbLoanBalanceAsOf = useStore((s) => s.cbLoanBalanceAsOf);
-  const cbCollateralBtc   = useStore((s) => s.cbCollateralBtc);
-  const cbAprPct          = useStore((s) => s.cbAprPct);
-  const cbLtvTriggerPct   = useStore((s) => s.cbLtvTriggerPct);
   const blocMinPaymentSource = useStore((s) => s.blocMinPaymentSource);
-  const effectiveCbBalance = hasCbLoan ? accruedCbBalance(cbLoanBalance, cbAprPct, cbLoanBalanceAsOf) : 0;
 
   const advisorActualBlocBalance    = useStore((s) => s.advisorActualBlocBalance);
   const setAdvisorMonthStartBalance = useStore((s) => s.setAdvisorMonthStartBalance);
@@ -177,10 +168,7 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
   const pmRows = planMonthActions(pm.run.sim, pm.run.placement, 1);
   const pmGoalLine = planGoalLine(pr1, pm.run.engineInputs.goalNetBtc ?? null);   // BL14 — null with no goal
   // D13 — a crash day outranks the month's status, as on THIS MONTH (the console's gate and inputs).
-  const crashDay = isCrashDay({
-    hasCbLoan, cbDebt: effectiveCbBalance, cbCollateralBtc,
-    price: btcPrice, triggerPct: cbLtvTriggerPct,
-  });
+  const crashDay = useCrashDay();
   const pmStatus = crashDay
     ? { tone: 'bad' as const, title: PLAN_CRASH_TITLE }
     : planStatus(pm.run.sim, pm.run.placement, 1, {

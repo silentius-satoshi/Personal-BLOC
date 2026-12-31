@@ -1,21 +1,14 @@
 import { useStore } from '../../store/useStore';
-import { useBtcPrice } from '../../hooks/useBtcPrice';
+import { PriceBadge } from '../ui/PriceBadge';
 import { fmtUSD } from '../../utils/format';
 import { SATS_PER_BTC, fmtUsdLocal } from './converterView';
 import styles from './ConverterSidebar.module.css';
 
 // The rates table moved under the converter, into ConverterMain (spec pbloc-spec-sats-rates-v1).
 export function ConverterSidebar() {
-  const { livePrice } = useBtcPrice();
   const btcPrice             = useStore((s) => s.btcPrice);
-  const setBtcPrice          = useStore((s) => s.setBtcPrice);
 
   const satsPerDollar = btcPrice > 0 ? SATS_PER_BTC / btcPrice : null;
-
-  const isSynced   = livePrice != null && Math.abs(btcPrice - livePrice) < 1;
-  const badgeColor = livePrice == null ? 'var(--text-ghost)'
-    : isSynced ? 'var(--green)'
-    : 'var(--orange)';
 
   return (
     <div className={styles.panel}>
@@ -37,13 +30,7 @@ export function ConverterSidebar() {
         <div className={styles.statValue}>
           {fmtUSD(btcPrice)}
           {' '}
-          <span
-            className={styles.badge}
-            style={{ color: badgeColor, opacity: livePrice == null ? 0.3 : 1 }}
-            onClick={() => { if (livePrice != null) setBtcPrice(livePrice); }}
-          >
-            LIVE
-          </span>
+          <PriceBadge />
         </div>
       </div>
 

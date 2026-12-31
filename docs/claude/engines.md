@@ -169,6 +169,13 @@ duplication) and takes `cbMetrics.liqPrice` as its `liquidationPrice` prop, on t
 stored `cbLiquidationPrice` is read by none (`workedOut.test.tsx`'s wall), `accruedCbLiquidationPrice` is gone, and
 `deriveSafetyView`'s `cbLiqFrac` is `CB_LLTV`, always.
 
+**Batch 1b: the levels are judged at a price of their own** — `SafetyViewInputs.levelPrice` (`lib/liveFeed.ts`'s `levelAfter`: never
+above `btcPrice`; `ui.md`, "One price on a screen, and its age"). `deriveSafetyView` works the three levels' LTVs out again at it, and
+returns every figure at `btcPrice`. Absent, the levels are at `btcPrice`: the plan's and the faces' readers pass none. ⚠ Work them out
+by the division itself (`cbMetrics(…, at, …).ltv`, `computeStrikeLtv(…, at)`), never by scaling the LTV drawn: at an exact line the
+crash day divides, and a scaled ratio lands a hair the other way (1,775 of 35,920 round-number ties: "Safe" on a crash day —
+`shownPrice.test.ts`, NEVER SAFER THAN ITS PRICE). `scaleSafetyView` has only the sealed ratios, so there it is a factor.
+
 ---
 
 ## Advisor (`runAdvisor.ts`)

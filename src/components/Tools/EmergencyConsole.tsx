@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useStore } from '../../store/useStore';
 import { useNow } from '../../hooks/useClock';
+import { useCrashDay, useJustBack } from '../../hooks/useShownPrice';
+import { OLD_PRICE_MS } from '../../lib/shownPrice';
 import { accruedCbBalance } from '../../simulation/cbMetrics';
 import { plBandsAt } from '../../simulation/powerLaw';
 import { crashPlaybook } from '../../simulation/crashPlaybook';
@@ -16,6 +18,7 @@ import {
   playbookCard,
   strikeHoldAt, strikeDepositOf,
   waitingCard,
+  JUST_BACK_LINE,
   type PlaybookCard,
 } from './crashPlaybookView';
 import { fmtUSD, todayLocalISO, fmtLtvPct } from '../../utils/format';
@@ -90,6 +93,8 @@ export function EmergencyConsole() {
   // Its own clock (BL64 v1.1): the staleness banner ages the saved price as it draws, and the frame no longer re-draws
   // the console every 10 s — so every 30 s and on each show, as before. Above the early return: a hook, unconditional.
   const now = useNow(30_000);
+  const crashDay = useCrashDay();
+  const justBack = useJustBack();
 
   if (cbLoanBalance === 0 || cbCollateralBtc === 0) {
     return <div className={styles.emptyPrompt}>Enter your CB loan details in the CB Loan tab to use the Emergency Console.</div>;
@@ -116,12 +121,12 @@ export function EmergencyConsole() {
     strikeBalance: advisorActualBlocBalance, strikeCollateralBtc: currentBtcHeld, creditLine, coldBtc,
     cbLtvTargetPct, planCbStopAtSupportPct, strikeDepositISO: strikeDeposit, todayISO: today,
   });
-  const card = waitingCard(input, cbLtvTriggerPct) ?? playbookCard(crashPlaybook(input), input, hold);
+  const card = (crashDay && simPrice === null ? null : waitingCard(input, cbLtvTriggerPct)) ?? playbookCard(crashPlaybook(input), input, hold);   // Batch 1b (F10) — a crash day on the Dashboard is one here
 
   // ── Staleness ──────────────────────────────────────────────────────────────────
   const priceAgeMs  = btcPriceUpdatedAt ? now - btcPriceUpdatedAt : null;
   const loanAgeDays = cbLoanBalanceAsOf ? (now - Date.parse(cbLoanBalanceAsOf)) / DAY_MS : null;
-  const priceStale  = btcPriceMode === 'manual' || (priceAgeMs !== null && priceAgeMs > 15 * 60_000);
+  const priceStale  = btcPriceMode === 'manual' || priceAgeMs === null || priceAgeMs > OLD_PRICE_MS;   // (never heard: a new plan's sample)
   const loanStale   = loanAgeDays !== null && loanAgeDays > 35;
   const showBanner  = priceStale || loanStale;
 
@@ -139,7 +144,7 @@ export function EmergencyConsole() {
         <div className={styles.staleBanner}>
           <strong>⚠ Figures may be stale — verify before acting.</strong>
           <div className={styles.staleRow}>
-            <span>Price: {btcPriceMode === 'manual' ? 'manual entry' : priceAgeMs !== null ? `${fmtAge(priceAgeMs)} old` : 'unknown'}</span>
+            <span>Price: {btcPriceMode === 'manual' ? 'typed by you' : priceAgeMs !== null ? `${fmtAge(priceAgeMs)} old` : 'none yet, this is an example'}</span>
             <span>CB balance: {loanAgeDays !== null ? `${Math.floor(loanAgeDays)}d since re-anchor` : 'never re-anchored'}</span>
             <span>BTC price: {fmtUSD(livePrice)}</span>
           </div>
@@ -149,7 +154,7 @@ export function EmergencyConsole() {
       {/* 1b — Simulate-price banner (session-only what-if; distinct amber from the red staleness banner) */}
       {simPrice !== null && (
         <div className={styles.simBanner}>
-          <span><strong>SIMULATING {fmtUSD(simPrice)}</strong> — live {fmtUSD(livePrice)}</span>
+          <span><strong>SIMULATING {fmtUSD(simPrice)}</strong> — saved price {fmtUSD(livePrice)}</span>
           <button className={styles.simExitBtn} onClick={() => setSimPrice(null)}>Exit</button>
         </div>
       )}
@@ -215,6 +220,7 @@ export function EmergencyConsole() {
           <span className={styles.cardTitle}>Crash playbook</span>
           <span className={styles.orderBadge}>{card.badge}</span>
         </div>
+        {justBack && simPrice === null && card.steps.length > 0 && <p className={styles.playbookText}>{JUST_BACK_LINE}</p>}
         {card.pastLiquidation && <p className={styles.pastLiq}>{card.pastLiquidation}</p>}
         <p className={styles.playbookText}>{card.depth}</p>
         {card.steps.length > 0 && (

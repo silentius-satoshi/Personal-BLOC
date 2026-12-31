@@ -1,10 +1,11 @@
+import { useCrashDay } from '../../hooks/useShownPrice';
 import { useStore } from '../../store/useStore';
 import { getNdpStatus, type NdpInfo } from '../../simulation/runAdvisor';
 import { accruedCbBalance } from '../../simulation/cbMetrics';
 import { plBandsAt } from '../../simulation/powerLaw';
 import { crashPlaybook } from '../../simulation/crashPlaybook';
 import {
-  playbookInputFromLive, monthPlaybookLine, isCrashDay, strikeDepositOf, type MonthPlaybookLine,
+  playbookInputFromLive, monthPlaybookLine, strikeDepositOf, type MonthPlaybookLine,
 } from '../Tools/crashPlaybookView';
 import { planNdpBalance, planNdpEstimateUsd } from '../Almanac/planMonthView';
 import { usePlanMonth, type PlanMonth } from '../Almanac/usePlanMonth';
@@ -40,7 +41,6 @@ export function usePlanCardInputs(): PlanCardInputs {
   const cbLoanBalanceAsOf  = useStore((s) => s.cbLoanBalanceAsOf);
   const cbAprPct           = useStore((s) => s.cbAprPct);
   const cbCollateralBtc    = useStore((s) => s.cbCollateralBtc);
-  const cbLtvTriggerPct    = useStore((s) => s.cbLtvTriggerPct);
   const cbLtvTargetPct     = useStore((s) => s.cbLtvTargetPct);
   const planCbStopAtSupportPct = useStore((s) => s.policyCbStopAtSupportPct);   // the plan of record's Coinbase limit (Run 1)
 
@@ -59,10 +59,7 @@ export function usePlanCardInputs(): PlanCardInputs {
 
   // D13 — a crash day (Coinbase at or past the trigger at today's price): the card's status carries the Emergency
   // Console's own line, built through crashPlaybookView's one builder (the console's inputs).
-  const cbTriggered = isCrashDay({
-    hasCbLoan, cbDebt: effectiveCbBalance, cbCollateralBtc,
-    price: btcPrice, triggerPct: cbLtvTriggerPct,
-  });
+  const cbTriggered = useCrashDay();
   const today = todayLocalISO();
   const playbookInput = playbookInputFromLive({
     price: btcPrice, support: plBandsAt(new Date(today)).floor, cbDebt: effectiveCbBalance, cbCollateralBtc,

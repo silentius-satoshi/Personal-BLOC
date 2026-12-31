@@ -193,7 +193,7 @@ export interface StoreState {
   // Setters — shared
   setIncome: (v: number) => void;
   setExpenses: (v: number) => void;
-  setBtcPrice: (v: number) => void;
+  setBtcPrice: (v: number, at?: number) => void;
   setBtcPriceMode: (v: 'live' | 'manual') => void;
   setBlocApr: (v: number) => void;
 
@@ -237,7 +237,7 @@ export interface StoreState {
   setAdvisorActualBlocBalance: (v: number)    => void;
   setAdvisorMonthStartBalance: (v: number)    => void;
   setAdvisorActualBtcHeld:     (v: number)    => void;
-  emitBalanceReading: (overrides: { strikeBal?: number; strikeCollateral?: number; cbBal?: number }) => void;   // §5b — the Safety card's two boxes and Quick Setup log a reading of what was read there; the rest is carried, and named so (Batch 3). Nothing given: nothing logged. v20: strikeCollateral → the collateral anchor (the LTV from the NEW collateral)
+  emitBalanceReading: (overrides: { strikeBal?: number; strikeCollateral?: number; cbBal?: number }, shownAt?: number | null) => void;   // §5b — the Safety card's two boxes and Quick Setup log a reading of what was read there; the rest is carried, and named so (Batch 3). Nothing given: nothing logged. v20: strikeCollateral → the collateral anchor (the LTV from the NEW collateral)
 
   advisorSkipBlocDraw:  boolean;
   advisorSkipCbPayment: boolean;

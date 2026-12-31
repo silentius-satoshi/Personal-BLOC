@@ -37,7 +37,13 @@ describe('⭐ one source for each figure', () => {
     expect(read('src/components/Daily/DailyModeView.tsx'), 'ONE SOURCE premise: Daily\'s own').toContain(
       'const pr1 = pm.run.sim.rows[1] ?? pm.run.sim.last;');
     expect(FACTS, 'ONE SOURCE the Cycle Clock\'s leg').toMatch(/cycleLegAt\(now\)[\s\S]*cycleLegView\(now\)/);
-    expect(FACTS, 'ONE SOURCE the live price, each second while open (BL64)').toContain('const live = useLivePrice({ perSecond: true });');
+    expect(FACTS, 'ONE SOURCE a price each second while open (BL64)').toContain('  useLivePrice({ perSecond: true });');
+    // Batch 1b — the price, what is said of it and the levels' price are the app's one state, as the Dashboard's; the bar's is the market's. Mutation: a rule of the Engine's own → red
+    expect(FACTS, 'ONE SOURCE the app\'s one price state').toMatch(/const market = useMarketPrice\(\);\s*const priced = usePriceState\(\);/);
+    expect(FACTS, 'ONE SOURCE its price, its time').toMatch(/const livePrice = market\.price;\s*const liveAt = market\.at;/);
+    expect(FACTS, 'ONE SOURCE its word').toContain("const feed: FeedState = priced.kind === 'typed' ? 'manual' : priced.kind === 'none' ? 'off' : priced.kind === 'heard' ? 'stale' : 'live';");
+    expect(FACTS, 'ONE SOURCE the levels\' price').toContain('const level = priced.level;');
+    expect(FACTS, 'ONE SOURCE no second answer to whether it is live').not.toMatch(/btcPriceMode|btcPriceUpdatedAt/);
     expect(FACTS, 'ONE SOURCE this month\'s move, as the Dashboard is told it (v1.4)').toContain('const moveBringsCbWithin = planMoveBringsCbWithin(pm.run.placement);');
     for (const f of ['src/components/SimpleMode/SimpleModeView.tsx', 'src/components/Daily/DailyModeView.tsx']) {
       expect(read(f), `ONE SOURCE premise: ${f} tells the Dashboard so`).toContain('moveBringsCbWithin={planMoveBringsCbWithin(pm.run.placement)}');
@@ -48,7 +54,7 @@ describe('⭐ one source for each figure', () => {
     expect(read('src/components/CoinbaseLoan/CoinbaseLoanMain.tsx'), 'ONE SOURCE the CB Loan tab reads the one expression')
       .toContain('const monthlyInterest = cbMonthlyInterest(accruedBalance, cbAprPct);');
     expect(SCENE, 'ONE SOURCE the scene: the Dashboard\'s view at the price drawn').toContain('const view = deriveSafetyView(inputs);');
-    expect(SCENE, 'ONE SOURCE a tried price swaps the price alone').toContain('{ ...facts.safety, btcPrice: price }');
+    expect(SCENE, 'ONE SOURCE a tried price swaps the price alone, and is judged at itself').toContain('{ ...facts.safety, btcPrice: price, ...(!isTried && facts.level ? { levelPrice: facts.level } : {}) }');
     expect(SCENE, 'ONE SOURCE no engine run of its own').not.toMatch(/runCyclingSim|planMonthRun|placementPlan/);
     // BL68 call 3 — the month panel's logged figure is THIS MONTH's "paid": its rollup, its month, its sum. Mutation: the
     // minimum or a draw counted in, or the viewed month for today's → red

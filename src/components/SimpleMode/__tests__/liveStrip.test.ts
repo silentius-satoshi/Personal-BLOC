@@ -5,12 +5,11 @@ import { MAT, al, wh } from '../../Engine/enginePalette';
 import type { TapePoint } from '../../Engine/engineScene';
 import { readoutTime, tapeClock } from '../../Engine/engineView';
 import { TAPE_FILL_TOP, TAPE_GAP_MS, readPoint } from '../../Engine/tapeDraw';
-import { STALE_MS } from '../../../lib/liveFeed';
 import { fmtUSD, fmtUSDCents } from '../../../utils/format';
 import { drawStrip, hearStrip, newStripMotion, type StripFrame, type StripMotion, type StripTones } from '../liveStripDraw';
 import {
   LIVE_OPENS_ON, LIVE_PILL, PEN_GUTTER, STRIP_H, STRIP_NO_PRICES, STRIP_PAD_BOTTOM, STRIP_PAD_TOP, STRIP_WAITING,
-  otherWindow, stripAria, stripEmpty, stripFeed, stripReadPrice, stripTitle, stripTone,
+  otherWindow, stripAria, stripEmpty, stripFeed, stripGrey, stripReadPrice, stripTitle, stripTone,
 } from '../liveStripView';
 
 /**
@@ -86,7 +85,7 @@ function shoot(m: StripMotion, at: number, o: Partial<StripFrame> = {}): { log: 
   const log: Call[] = [];
   const faults: string[] = [];
   const out = drawStrip(recorder(faults, log), m, TONES, {
-    ts: 1_000 + (at - NOW), now: at, dpr: 2, reduce: false, W, H: STRIP_H, closes: CLOSES, live: LIVE, failed: false, windowMin: 5,
+    ts: 1_000 + (at - NOW), now: at, dpr: 2, reduce: false, W, H: STRIP_H, closes: CLOSES, live: LIVE, isLive: true, failed: false, windowMin: 5,
     money: fmtUSDCents, tone: 'up', ...o,
   });
   return { log, faults, out };
@@ -113,10 +112,10 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     expect([LIVE_OPENS_ON, otherWindow(5), otherWindow(30)], 'STRIP WORDS it opens on 30; a tap goes to the other').toEqual([30, 30, 5]);
     expect([stripTitle('live', 5, 0), stripTitle('live', 30, 0), stripTitle('off', 5, 0), stripTitle('off', 30, 3)], 'STRIP WORDS the window, named')
       .toEqual(['Live · last 5 min', 'Live · last 30 min', 'Last 5 min', 'Last 30 min']);
-    expect([stripTitle('stale', 5, 7), stripTitle('stale', 30, 0)], 'STRIP WORDS a last price that is old says so, whatever the window')
-      .toEqual(['Last price 7 min ago', 'Last price 1 min ago']);
-    // the feed, as everywhere: a last price more than 5 minutes old is stale. Mutation: the strip's own limit → red
-    expect([stripFeed(null, NOW), stripFeed(NOW - STALE_MS, NOW), stripFeed(NOW - STALE_MS - 1, NOW)], 'STRIP WORDS the feed').toEqual(['off', 'live', 'stale']);
+    expect([stripTitle('stale', 5, 7), stripTitle('stale', 30, 0), stripTitle('stale', 30, 540)], 'STRIP WORDS a last price that is old says so, whatever the window')
+      .toEqual(['Last price 7 min ago', 'Last price 1 min ago', 'Last price 9 hours ago']);
+    // the feed, as everywhere: "live" is its own to say (Batch 1b, `LiveTick.live`), never an age read here. Mutation: the strip's own limit → red
+    expect([stripFeed(null, false), stripFeed(null, true), stripFeed(NOW - 1_000, true), stripFeed(NOW - 1_000, false)], 'STRIP WORDS the feed').toEqual(['off', 'off', 'live', 'stale']);
     expect([stripAria(5), stripAria(30)], 'STRIP WORDS to a screen reader').toEqual([
       "Bitcoin's live price, the last 5 minutes. Press to show the last 30 minutes.",
       "Bitcoin's live price, the last 30 minutes. Press to show the last 5 minutes.",
@@ -150,7 +149,7 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
       ['history only', { live: null }],
       ['nothing', { closes: [], live: null }],
       ['nothing, the history failed', { closes: [], live: null, failed: true }],
-      ['a stale last price', { live: { t: NOW - 12 * 60_000, p: 100_500 } }],
+      ['a stale last price', { live: { t: NOW - 12 * 60_000, p: 100_500 }, isLive: false }],
       ['an old history only', { live: null, closes: CLOSES.map((q) => ({ t: q.t - 3 * 3_600_000, p: q.p })) }],
       ['one flat price', { closes: CLOSES.map((q) => ({ t: q.t, p: 100_000 })), live: { t: NOW - 1_000, p: 100_000 } }],
     ];
@@ -212,25 +211,25 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     // no history to fall back on. The corner says how old the last price is; the strip says it waits — or, its history
     // failed, that there are none. Mutation: the pen at any live price, whatever its age (v1.0) → red
     const tenAgo: TapePoint = { t: NOW - 10 * 60_000, p: 100_500 };
-    const gone = shoot(newStripMotion(), NOW, { closes: [], live: tenAgo });
+    const gone = shoot(newStripMotion(), NOW, { closes: [], live: tenAgo, isLive: false });
     expect(texts(gone.log), 'WAITING a live price 10 minutes old, 5 minutes shown').toEqual(['Last price 10 min ago', STRIP_WAITING]);
     expect(arcs(gone.log), 'WAITING no pen at it').toEqual([]);
     expect(gone.out, 'WAITING what the canvas says of it').toEqual({ feed: 'stale', read: '', empty: STRIP_WAITING });
-    const goneFailed = shoot(newStripMotion(), NOW, { closes: [], live: tenAgo, failed: true });
+    const goneFailed = shoot(newStripMotion(), NOW, { closes: [], live: tenAgo, isLive: false, failed: true });
     expect([texts(goneFailed.log), goneFailed.out.empty], 'WAITING …its history failed too: there are none')
       .toEqual([['Last price 10 min ago', STRIP_NO_PRICES], STRIP_NO_PRICES]);
     // the line is the closes' own: the window and 90 s more
-    const emptyAt = (ago: number): string => shoot(newStripMotion(), NOW, { closes: [], live: { t: NOW - ago, p: 100_500 } }).out.empty;
+    const emptyAt = (ago: number): string => shoot(newStripMotion(), NOW, { closes: [], live: { t: NOW - ago, p: 100_500 }, isLive: false }).out.empty;
     expect([emptyAt(5 * 60_000 + 90_000), emptyAt(5 * 60_000 + 90_001)], 'WAITING the edge: the window and 90 s').toEqual(['', STRIP_WAITING]);
     // an old history under it changes nothing; a close the window still holds is where the pen rests instead
-    expect(shoot(newStripMotion(), NOW, { closes: old, live: tenAgo }).out.empty, 'WAITING an old history too: waiting').toBe(STRIP_WAITING);
+    expect(shoot(newStripMotion(), NOW, { closes: old, live: tenAgo, isLive: false }).out.empty, 'WAITING an old history too: waiting').toBe(STRIP_WAITING);
     const mc = newStripMotion();
-    const onClose = shoot(mc, NOW, { live: tenAgo });
+    const onClose = shoot(mc, NOW, { live: tenAgo, isLive: false });
     const penC = onClose.log.filter((c) => c.k === 'arc' && c.args[2] === 3.4);
     expect([onClose.out.empty, penC.length], 'WAITING premise: fresh closes draw').toEqual(['', 1]);
     expect(penC[0].args[1] as number, 'WAITING the pen at the newest close, not the old live price').toBeCloseTo(yOf(mc, 100_390), 9);
     // …and inside the last 30 minutes that price is drawn, its pen faint (the feed is stale)
-    const held = shoot(newStripMotion(), NOW, { closes: [], live: tenAgo, windowMin: 30 });
+    const held = shoot(newStripMotion(), NOW, { closes: [], live: tenAgo, isLive: false, windowMin: 30 });
     const penH = held.log.filter((c) => c.k === 'arc' && c.args[2] === 3.4);
     expect([held.out.empty, penH.map((c) => c.fill)], 'WAITING inside 30 minutes: drawn, faint').toEqual(['', [MAT.faint]]);
   });
@@ -282,17 +281,32 @@ describe('⭐ the price chart\'s LIVE strip (BL65) — its words and its frame',
     const stops = log.filter((c) => c.k === 'addColorStop').map((c) => c.args);
     expect(stops, 'PLAIN the fill, as the chart\'s other ranges').toEqual([[0, al(TONES.green, 0.22)], [1, al(TONES.green, 0)]]);
     expect(TAPE_FILL_TOP, 'PLAIN the two looks\' fills: the Engine\'s unchanged').toEqual({ engine: 0.16, plain: 0.22 });
-    // its colour: the headline change's — green up, red down, the muted grey of an old history; the faint grey of a held
-    // price (the feed stale), as before
+    // its colour: the headline change's — green up, red down, the muted grey of an old history; the faint grey once no price
+    // has come for five minutes, as before
     const colour = (o: Partial<StripFrame>): unknown => shoot(newStripMotion(), NOW, o).log.find((c) => c.k === 'stroke' && c.width === 2)?.stroke;
     expect([colour({ tone: 'up' }), colour({ tone: 'down' }), colour({ tone: 'old' })], 'PLAIN up, down, old').toEqual([TONES.green, TONES.red, TONES.muted]);
-    expect(colour({ live: { t: NOW - 6 * 60_000, p: 100_500 } }), 'PLAIN a stale price: the faint grey').toBe(MAT.faint);
+    expect(colour({ live: { t: NOW - 6 * 60_000, p: 100_500 }, isLive: false }), 'PLAIN no price for six minutes: the faint grey').toBe(MAT.faint);
     expect([stripTone(false, true), stripTone(false, false), stripTone(true, true), stripTone(true, false)], 'PLAIN the tone, from the headline\'s change').toEqual(['up', 'down', 'old', 'old']);
     // the pen keeps its glow, its dot and its breath; a price that moved still floats its move and throws sparks (TICK)
     expect(arcs(log).sort((a, b) => a - b).slice(0, 2), 'PLAIN the pen: its dot and its glow').toEqual([3.4, 7.5]);
     // the empty strip: its words alone, no box. Mutation: the box kept there → red
     const none = shoot(newStripMotion(), NOW, { closes: [], live: null });
     expect(none.log.filter((c) => c.k === 'fill' || c.k === 'stroke').length, 'PLAIN waiting: no box').toBe(0);
+  });
+
+  it('⭐ NEVER GREY — while prices come the strip keeps the headline\'s colour, live or not: Coinbase blocked (a phone behind a VPN), the app\'s own site brings one a minute, a minute or two old. It says "Last price …", and its pen doesn\'t breathe: only a live one does (Batch 1b)', () => {
+    // mutations: grey wherever the price isn't live → red; "Live" in the corner, or the pen's breath, at the site's price → red
+    const grey = (ago: number): boolean => stripGrey(NOW - ago, NOW);
+    expect([stripGrey(null, NOW), grey(1_000), grey(150_000), grey(5 * 60_000), grey(5 * 60_000 + 1)], 'NEVER GREY the line: five minutes, the history\'s own').toEqual([true, false, false, false, true]);
+    for (const [tone, colour] of [['up', TONES.green], ['down', TONES.red]] as const) {
+      const site = shoot(newStripMotion(), NOW, { live: { t: NOW - 100_000, p: 100_500 }, isLive: false, tone });
+      expect(site.out.feed, 'NEVER GREY premise: not live').toBe('stale');
+      expect(site.log.find((c) => c.k === 'stroke' && c.width === 2)?.stroke, `NEVER GREY the line, ${tone}`).toBe(colour);
+      expect(site.log.filter((c) => c.k === 'arc' && c.args[2] === 3.4).map((c) => c.fill), `NEVER GREY the pen, ${tone}`).toEqual([colour]);
+      expect(texts(site.log), 'NEVER GREY its word: the time, never "Live"').toEqual(['Last price 2 min ago']);
+      expect(arcs(site.log).sort((a, b) => a - b), 'NEVER GREY the pen, still').toEqual([3.4, 7.5]);
+    }
+    expect(arcs(shoot(newStripMotion(), NOW).log).length, 'NEVER GREY premise: a live pen breathes').toBe(3);
   });
 
   it('⭐ WINDOW — the tape spans the window it is given: a first frame at once — the last 30 minutes it opens on (BL71), or the last 5 — another window eased to, and back; at once under reduced motion', () => {
@@ -474,7 +488,10 @@ describe('⭐ the LIVE strip\'s wiring (BL65), read off the source', () => {
     // Mutation: the headline's change on the strip's minutes → red
     expect(CHART, 'LIVE FIRST the headline on LIVE: the day\'s').toContain("const LIVE_HEADLINE_RANGE: ChartRange = '1D';");
     expect(CHART, 'LIVE FIRST the history behind the headline').toContain('const range: ChartRange = view === LIVE_PILL ? LIVE_HEADLINE_RANGE : view;');
-    expect(CHART, 'LIVE FIRST the change, named by its range').toContain('{changePct.toFixed(2)}% ({range})');
+    expect(CHART, 'LIVE FIRST the change, named by its range').toContain("`${up ? '+' : ''}${changePct.toFixed(2)}% (${range})`");
+    // Batch 1b — an old history behind it never turns LIVE grey while prices come, live or a minute old from the app's site. Mutations: live ones alone → red; the history's age alone → red
+    expect(CHART, 'LIVE FIRST prices come').toContain("const coming   = market.kind === 'live' || (market.kind === 'heard' && market.at !== null && Date.now() - market.at <= HISTORY_FRESH_MS);");
+    expect(CHART, 'LIVE FIRST grey').toContain('const old      = asOf !== null && (view !== LIVE_PILL || !coming);');
     // BL72 — in the headline change's colour, as the chart's other ranges colour their line (green up, red down, an old
     // history muted). Mutation: the strip told no colour (the orange tape) → red
     expect(CHART, 'LIVE FIRST the strip where the chart was, in the chart\'s dollars and the headline\'s colour').toMatch(/\{view === LIVE_PILL \? \(\s*<LiveStrip money=\{money\} tone=\{stripTone\(old, up\)\} \/>\s*\) : hasData \? \(/);
@@ -493,7 +510,9 @@ describe('⭐ the LIVE strip\'s wiring (BL65), read off the source', () => {
     // Mutation: the window kept (a store field, a storage key) → red
     expect(STRIP, 'LIVE FIRST the window: the strip\'s own state, opened on LIVE_OPENS_ON (30, BL71: STRIP WORDS)').toContain('const [windowMin, setWindowMin] = useState<LiveWindow>(LIVE_OPENS_ON);');
     // …and the frame is drawn on that same state. Mutation: the frame on a window of its own (the words say 30, the tape draws 5) → red
-    expect(STRIP, 'LIVE FIRST the frame drawn on the strip\'s window, in its colour').toMatch(/const \{ points: p, windowMin: w, money: usd, width: W, failed: none, tone: tn \} = facts\.current;[\s\S]*failed: none, windowMin: w,\s*money: usd, tone: tn,/);
+    expect(STRIP, 'LIVE FIRST the frame drawn on the strip\'s window, in its colour, with the feed\'s word').toMatch(/const \{ points: p, isLive: on, windowMin: w, money: usd, width: W, failed: none, tone: tn \} = facts\.current;[\s\S]*live: p\.live, isLive: on, failed: none, windowMin: w,\s*money: usd, tone: tn,/);
+    // Batch 1b — "live" is the feed's word. Mutation: any price heard called live → red
+    expect(STRIP, 'LIVE FIRST the feed\'s own word').toContain('const isLive = tick !== null && tick.live;');
     expect(STRIP.match(/windowMin: /g)?.length, 'LIVE FIRST premise: the window handed on twice — the facts\' own, and the frame\'s').toBe(2);
     expect(CHART, 'LIVE FIRST the chart keeps nothing either').not.toMatch(/localStorage|sessionStorage|useStore/);
   });

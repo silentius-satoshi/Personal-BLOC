@@ -660,7 +660,7 @@ export default function CyclingFace() {
             // ⚠ An oscillating path tracks no line: no "sits on" / "tracks the line" phrasing here, and no
             // PL_BAND_LABEL[pathKind] — that is a Record<PlBand>, which 'fourYear' is not.
             <>
-              Starts at {priceHeld ? 'the held' : "today's live"} {fmtUSD(anchorPrice)} and {onTheLine ? 'rides' : 'reverts toward'}{' '}
+              Starts at {priceHeld ? 'the held' : "today's"} {fmtUSD(anchorPrice)} and {onTheLine ? 'rides' : 'reverts toward'}{' '}
               the <span style={{ color: pathColor }}>4-yr cycle</span> — tops on the fair line, troughs on the
               support line. {nextTurns.length > 0 && `${nextTurnsText(nextTurns)}. `}Today at {PL_BAND_LABEL.floor}{' '}
               {fmtK(bands.floor)} · {PL_BAND_LABEL.fair} {fmtK(bands.fair)}.
@@ -668,7 +668,7 @@ export default function CyclingFace() {
             </>
           ) : (
             <>
-              Starts at {priceHeld ? 'the held' : "today's live"} {fmtUSD(anchorPrice)} and {onTheLine ? 'sits on' : 'reverts toward'}{' '}
+              Starts at {priceHeld ? 'the held' : "today's"} {fmtUSD(anchorPrice)} and {onTheLine ? 'sits on' : 'reverts toward'}{' '}
               the power-law{' '}
               <span style={{ color: pathColor }}>
                 {PL_BAND_LABEL[pathKind].toLowerCase()}
