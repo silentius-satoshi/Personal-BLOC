@@ -7,7 +7,8 @@
 // commit marker (it is published after the pages). The suite's own pattern: BitBooks' paged journal (master spec D6).
 // Pure, apart from SHA-256 (WebCrypto, async). The merge is mergeRecords, unchanged — pages carry no new semantics.
 import type { MonthlyLogEntry, DayEvent } from '../../simulation/types';
-import { entryTs, type RecordsState } from '../../simulation/mergeRecords';
+import { entryTs, isOldNote, standsOver, type RecordsState } from '../../simulation/mergeRecords';
+import { canonicalJson } from '../../utils/canonicalJson';
 
 export const JOURNAL_V2_PREFIX     = 'personal-bloc:records:v2:';
 export const JOURNAL_MANIFEST_DTAG = `${JOURNAL_V2_PREFIX}manifest`;
@@ -93,18 +94,6 @@ export function layoutPages(r: Pick<RecordsState, 'entries' | 'dayLog'>): Journa
     pages.push(page);
   }
   return pages;
-}
-
-/** JSON with object keys sorted at every level — the same text for the same content, whatever order an item's keys
- *  were built or parsed in. Undefined fields are dropped, as JSON.stringify drops them. */
-export function canonicalJson(v: unknown): string {
-  if (Array.isArray(v)) return `[${v.map((x) => (x === undefined ? 'null' : canonicalJson(x))).join(',')}]`;
-  if (v !== null && typeof v === 'object') {
-    const o = v as Record<string, unknown>;
-    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined)
-      .map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(v) ?? 'null';
 }
 
 /** A fingerprint: the first 16 hex digits (64 bits) of SHA-256 over the canonical JSON. It answers "is this the same
@@ -202,13 +191,13 @@ export const manifestAsRecords = (m: JournalManifest): RecordsState =>
 /**
  * Everything the relays hold, as ONE records state for pullJournal's single mergeRecords into this device's journal —
  * as records:v1 was before 5b. Each id's and each month's winning copy is picked by the fold's own rules (the newer copy;
- * on a tie the earlier part's day event and the later part's entry; within a part, the first copy), so an item on two
+ * of two under one stamp, by what they say — `standsOver`; within a part, the first copy), so an item on two
  * pages (a torn read, mid-publish) resolves by its own clock, never by which page came first; each tombstone is kept at
- * its newest. The tombstones are NOT applied here: that one merge applies them and the TTL — so a tombstone past the TTL
- * that the relays still carry deletes this device's older copy, as before 5b (applying them here would GC it first).
+ * its newest. The tombstones are NOT applied here: that one merge applies them and says which are kept — so one it lets go
+ * of (an old one past the newest 400) that the relays still carry deletes this device's older copy first.
  * mergeRecords(EMPTY, unionParts(parts)) is what folding the parts through mergeRecords one at a time gives, in one merge
  * (the fold costs parts × n² through mergeRecords' lookups: 285 ms for three years of daily logs) — except where the
- * fold's step-by-step GC lets an older copy back. Pinned by UNION ≡ FOLD · AGED.
+ * fold lets go of a tombstone on the way, and an older copy back in. Pinned by UNION ≡ FOLD · AGED.
  */
 export function unionParts(parts: RecordsState[]): RecordsState {
   const dayLog = new Map<string, DayEvent>();
@@ -223,13 +212,13 @@ export function unionParts(parts: RecordsState[]): RecordsState {
       if (ids.has(e.id)) continue;
       ids.add(e.id);
       const cur = dayLog.get(e.id);
-      if (!cur || e.ts > cur.ts) dayLog.set(e.id, e);
+      if (!cur || e.ts > cur.ts || (e.ts === cur.ts && standsOver(e, cur))) dayLog.set(e.id, e);
     }
     for (const e of part.entries) {
       if (months.has(e.month)) continue;
       months.add(e.month);
       const cur = entries.get(e.month);
-      if (!cur || entryTs(e) >= entryTs(cur)) entries.set(e.month, e);
+      if (!cur || entryTs(e) > entryTs(cur) || (entryTs(e) === entryTs(cur) && standsOver(e, cur))) entries.set(e.month, e);
     }
     for (const [k, d] of Object.entries(part.deletions)) deletions[k] = Math.max(deletions[k] ?? 0, d);
     for (const [k, d] of Object.entries(part.dayLogDeletions)) dayLogDeletions[k] = Math.max(dayLogDeletions[k] ?? 0, d);
@@ -238,6 +227,15 @@ export function unionParts(parts: RecordsState[]): RecordsState {
     entries: [...entries.values()], deletions: deletions as unknown as Record<number, number>,
     dayLog: [...dayLog.values()], dayLogDeletions,
   };
+}
+
+/** This journal less the old deletion notes that `theirs` lacks (Batch 7): what it takes for the two to be the same journal. An app from before keeps a
+ *  note for 90 days and sends the journal without it; were that a reason to send it back, the two would do so for good. It goes with the next send. (Old a
+ *  day early: the clock of the one that let go of it may be ahead of this one, and until this one came to it too they would send it to and fro.) */
+export function withoutOldNotes(r: RecordsState, theirs: Pick<RecordsState, 'deletions' | 'dayLogDeletions'>, now: number): RecordsState {
+  const less = (mine: Record<string, number>, has: Record<string, number>): Record<string, number> =>
+    Object.fromEntries(Object.entries(mine).filter(([k, at]) => !isOldNote(at, now + 24 * 60 * 60_000) || (has[k] ?? 0) >= at));
+  return { ...r, deletions: less(r.deletions, theirs.deletions) as unknown as Record<number, number>, dayLogDeletions: less(r.dayLogDeletions, theirs.dayLogDeletions) };
 }
 
 /** The pages to fetch: every page the manifest lists whose fingerprint differs from this device's page of that key, or
@@ -268,7 +266,7 @@ export function normRecords(r: RecordsState): string {
 
 /** What records:v1 carries once the journal is past NIP-44's step: no journal — a pre-5b app merges nothing from it
  *  and keeps what it has — and where the journal went. Small, so no relay refuses it. A frozen full copy would be worse:
- *  read forever, it would bring back an entry deleted after it froze, once that deletion's tombstone aged out (90 days). */
+ *  read forever, it would bring back an entry deleted after it froze, once that deletion's tombstone was let go of. */
 export const V1_STUB = { entries: [], deletions: {}, dayLog: [], dayLogDeletions: {}, movedTo: JOURNAL_MANIFEST_DTAG } as const;
 export const isV1Stub = (data: unknown): boolean => isObj(data) && data.movedTo === JOURNAL_MANIFEST_DTAG;
 

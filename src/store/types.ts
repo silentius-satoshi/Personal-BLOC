@@ -457,7 +457,7 @@ export interface StoreState {
   setRecordsDirty:       (v: boolean) => void;
   deletedMonths:         Record<number, number>;   // month → deletedAt (Unix ms); tombstones for synced deletes
   setDeletedMonths:      (v: Record<number, number>) => void;
-  deletedDayEvents:      Record<string, number>;   // P3 — event id → deletedAt (Unix ms); tombstones for synced dayLog deletes (persisted-not-synced, like deletedMonths; 90-day GC in merge)
+  deletedDayEvents:      Record<string, number>;   // P3 — event id → deletedAt (Unix ms); tombstones for synced dayLog deletes (persisted-not-synced, like deletedMonths; the merge keeps the newest 400, however old: NOTES_KEPT)
   setDeletedDayEvents:   (v: Record<string, number>) => void;
   // Phase 4e — the two whitelist appliers that replace the retired hydrateSettings. RAW sets — no event, no dirty.
   hydratePrefs:         (data: Record<string, unknown>) => void;   // prefs:v1 — PREFS_FIELDS only

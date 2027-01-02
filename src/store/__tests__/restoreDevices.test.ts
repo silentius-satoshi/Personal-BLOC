@@ -18,7 +18,7 @@ vi.hoisted(() => {
 });
 vi.mock('../../lib/nostr/syncEngine', () => ({ publishPlanEventsNow: () => {}, schedulePlanPublish: () => {}, schedulePrefsPublish: () => {}, publishRecordsNow: () => {}, scheduleRecordsPublish: () => {} }));
 import { useStore } from '../useStore';
-import { FIGURES, SEC, MIN, HOUR, DAY, T0, both, shown, world, mulberry, type File, type Reading } from './balanceWorld';
+import { FIGURES, SEC, MIN, HOUR, DAY, both, shown, world, mulberry, type File, type Reading } from './balanceWorld';
 
 const st = () => useStore.getState();
 type W = ReturnType<typeof world>;
@@ -43,7 +43,7 @@ const undo = (w: W, d: string, knew: ReadonlySet<number>) => { const u = w.undo(
 
 describe('⭐ Restore v1.9 — once every device has synced', () => {
   it('⭐ A PHONE LOST — offline, it deletes, corrects, types, logs late, restores and undoes; it is backed up and lost, and its backup goes on a new phone, before the first sync or after it. Right after, the new phone shows what the lost one did; once all have synced each balance is the last one read or typed — and in either order the end is the same', () => {
-    const reached = { figures: 0, readWon: 0, typedWon: 0, onlyInTheFile: 0, unheard: 0, none: 0, undone: 0, itselfRestored: 0, longAgo: 0, eitherOrder: 0, entryStays: 0, notMet: 0 };
+    const reached = { figures: 0, readWon: 0, typedWon: 0, onlyInTheFile: 0, unheard: 0, none: 0, undone: 0, itselfRestored: 0, longAgo: 0, eitherOrder: 0, entryStays: 0 };
     for (let seed = 1; seed <= 500; seed++) {
       marks(seed); const r = mulberry(seed * 104_729 + 7), w = world(['home', 'phone']), files: File[] = [], tag = `A PHONE LOST seed ${seed}`;
       const wait = (quick: number) => w.wait(r() < quick ? Math.floor(1500 + r() * 8000) : r() < 0.7 ? Math.floor(1 + r() * 60) * MIN : Math.floor(1 + r() * 60) * HOUR);
@@ -87,9 +87,9 @@ describe('⭐ Restore v1.9 — once every device has synced', () => {
       expect(both(w.of('next')), `${tag}: right after, the lost phone's own`).toBe(lost);
       const restoredFirst = end(), apart = journalOf(w, 'next') !== journalOf(w, 'home');
       if (!apart) expect(both(w.of('next')), `${tag}, restored first: the devices agree`).toBe(both(w.of('home')));
-      // (An entry deleted over 90 days ago, its note gone from one device and not yet from the other, is back on one of the two for now: BL74's call 2.)
-      if (first || apart) { expect(w.now() - T0, `${tag}: the journals have met`).toBeGreaterThan(90 * DAY); reached.notMet++; }
-      else if (stays > 0) reached.entryStays++;
+      // (Until Batch 7a an entry deleted over 90 days ago, its note gone from one device and not yet from the other, could be back on one of the two.)
+      expect([first, apart], `${tag}: the journals have met`).toEqual([false, false]);
+      if (stays > 0) reached.entryStays++;
       else { expect([theJournal, signedIn], `${tag}: in either order`).toEqual([journalOf(w, 'home'), restoredFirst]); reached.eitherOrder++; }
       restoredFirst.forEach((right, i) => {
         reached.figures++; if (right === null) { reached.none++; return; }

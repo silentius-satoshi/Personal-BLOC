@@ -26,6 +26,7 @@ class Relay {
   after: ((ev: Ev) => void) | null = null;   // what happens there right after it has taken something
   meets: ((ev: Ev) => void) | null = null;   // …or as something reaches it, taken or not
   live = false;     // does it bring what it takes to those who asked for it, as relays do? Off, a device hears at its own next sync
+  mute = false;     // a line that listens hears nothing from it, not even what it holds as the line is opened; a question it answers as ever
   asked: { ws: WebSocketRoute; id: unknown; filters: Filters }[] = [];
   refused = 0;      // how often it refused to say what it holds of the plan
   lastAt = 0;       // when it last heard a word, or said one
@@ -47,7 +48,7 @@ class Relay {
           ws.send(JSON.stringify(['CLOSED', a, 'rate-limited: slow down']));
         } else if (what === 'REQ') {
           if (this.live) this.asked.push({ ws, id: a, filters });
-          const say = () => { for (const e of this.events.values()) if (fits(e, filters)) ws.send(JSON.stringify(['EVENT', a, e])); ws.send(JSON.stringify(['EOSE', a])); this.lastAt = Date.now(); };
+          const say = () => { for (const e of this.events.values()) if (fits(e, filters) && !(this.mute && filters.some((f) => 'since' in f))) ws.send(JSON.stringify(['EVENT', a, e])); ws.send(JSON.stringify(['EOSE', a])); this.lastAt = Date.now(); };
           if (reach.hold && filters.some((f) => (f['#d'] as string[] | undefined)?.includes(PLAN))) { this.held++; void reach.hold.then(say); } else say();
         }
       });
@@ -501,7 +502,7 @@ test.describe('Settings › Sharing — a change reads the relays first', () => 
 
   test('⭐ LEFT OPEN — a phone in front, its live connection gone, while people are removed on the other device: a setting changed on it goes out on top of that, and an entry feeds only who is left', async ({ browser }) => {
     // Mutations: the plan sent without a look first → red: the removal is undone on the relay, and Ann is sent the plan again; the copies without one → red, the entry: Ben is
-    const relay = new Relay(), mac = await device(browser, relay, { on: true });   // it brings no one anything live: a phone in front hears nothing until it asks
+    const relay = new Relay(); relay.mute = true; const mac = await device(browser, relay, { on: true });   // it brings no one anything live, a line opened afresh included: a phone in front hears nothing until it asks
     for (const name of ['Ann', 'Ben', 'Cy']) await added(mac, name);
     const [ann, ben, cy] = [await keyOf(mac, 'Ann'), await keyOf(mac, 'Ben'), await keyOf(mac, 'Cy')], names = () => relay.list().map((v) => v.label);
     const phone = await device(browser, relay, { on: true }, 'pin', true), an_hour = () => phone.clock.fastForward(3600_000);

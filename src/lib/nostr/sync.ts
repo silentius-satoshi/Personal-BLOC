@@ -1,7 +1,6 @@
-import { SimplePool } from 'nostr-tools/pool';
 import type { NostrSigner } from '@nostrify/nostrify';
 import { useStore } from '../../store/useStore';
-import { publishRecordsNowImmediate, publishPlanEventsNow } from './syncEngine';
+import { publishRecordsNowImmediate, publishPlanEventsNow, sendAloneAgain } from './syncEngine';
 import { FALLBACK_RELAYS, RECORDS_DTAG, PLAN_EVENTS_DTAG, PREFS_DTAG, ownLatestEventId, ownLatestAt } from './publish';
 import { withTimeout, signerOpTimeout } from './timeout';
 import { nostrLog } from './log';
@@ -14,9 +13,9 @@ import { PLAIN_STEP_BYTES } from './payloadSize';
 import {
   JOURNAL_MANIFEST_DTAG, JOURNAL_V2_PREFIX, pageDTag, buildJournal, pagesToFetch, pagesToPublish, relayListing,
   manifestOf, fingerprint, normRecords, parseV1Records, parseManifest, parsePage, isV1Stub, pageAsRecords,
-  manifestAsRecords, unionParts, v1BridgeTarget, pageItemCount, utf8Bytes, type JournalManifest, type JournalPage, type BuiltJournal,
+  manifestAsRecords, unionParts, withoutOldNotes, pageItemCount, utf8Bytes, type JournalManifest, type JournalPage, type BuiltJournal,
 } from './journalPages';
-import { journalKnown, inJournalLane, setJournalRead, monthOfPage, waits, answeredLook, type JournalKnown } from './journalState';
+import { journalKnown, peekJournalKnown, inJournalLane, setJournalRead, monthOfPage, waits, answeredLook, setMonthsNotIn, seenOn, JOURNAL_LIST, type JournalKnown } from './journalState';
 import { askRelays, type Asked } from './askRelays';
 import { pullLanding, pullStarts, setLook, relaysHold, toldThis, tellAgain, answeredLast, type PlanLook, type PlanSeen } from './pullGate';
 import { recordPlanPull, getPlanPull, errorName } from './planLoad';
@@ -122,7 +121,7 @@ export async function applyRemoteEvent(
       if (idKey(merged) !== idKey(s.planEvents) || listAside) takeLog(merged, folded);
       if (remoteTs > Math.max(s.lastPlanEventsSyncAt ?? 0, ownLatestAt(PLAN_EVENTS_DTAG))) tellAgain();   // another device's, later than all seen or sent: it took the place of what was sent there
       // The NEWEST copy seen — Settings' row, and the next plan publish's floor (A3-6). A max, as the journal's seenAt is
-      // (5d, m2): an older copy is applied too (the live sub takes any event of the last minute in arrival order, and a
+      // (5d, m2): an older copy is applied too (the live sub takes any event of the last minutes in arrival order, and a
       // pull takes what the relays that answered hold), and must not pull the floor back under a copy already seen.
       useStore.getState().setLastPlanEventsSyncAt(Math.max(remoteTs, useStore.getState().lastPlanEventsSyncAt ?? 0));
       useStore.getState().setPlanLoaded(true);                        // 5c — this device now holds the plan
@@ -193,6 +192,8 @@ async function askForPlan(pubkey: string, relays: string[], dTags: string[], soo
 }
 
 const isTaken = (copy: RemoteEvent): boolean => copy.id !== undefined && (taken.has(copy.id) || copy.id === ownLatestEventId(PLAN_EVENTS_DTAG));
+/** For the live line (Batch 7), which is sent the last copies again whenever it is opened afresh: an older one, on a relay that lags, had the plan sent once more. */
+export const planTaken = (id: string | undefined): boolean => taken.has(id);
 
 /**
  * Sharing (BL74, call 3) — the relays' plan, every copy of it: the newest by the single apply path, then the others. A relay that did not
@@ -307,7 +308,7 @@ export async function fetchAndSync(
     recordPlanPull({ status: 'unreadable', at: Date.now(), reason: 'not-reached' });   // a decrypt failure stopped the loop first
   }
   if (!decryptFailed) {
-    const journal = await pullJournal(signer, pubkey, relays, { v1: latest.get(RECORDS_DTAG), manifest: latest.get(JOURNAL_MANIFEST_DTAG), some: asked.silent.length > 0, none: !asked.silent.length }, opTimeoutMs);
+    const journal = await pullJournal(signer, pubkey, relays, { v1: latest.get(RECORDS_DTAG), manifest: latest.get(JOURNAL_MANIFEST_DTAG), alone: onOneAlone(asked, relays, latest.get(JOURNAL_MANIFEST_DTAG)), some: asked.silent.length > 0, none: !asked.silent.length }, opTimeoutMs);
     if (!journal.ok) decryptFailed = true;
   }
   // reconnect-flag management lives in syncNow (sole caller).
@@ -326,12 +327,19 @@ export async function fetchAndSync(
 // ── 5b — the journal pull ──
 
 const DECRYPT_FAILED = Symbol('decrypt failed');
+const heldHere = new Set<string>();   // the pages that this device's own have been the same as, since the app was opened: by fingerprint (for the month's line alone: `waits` doesn't ask)
 const SENT_STANDS_MS = 10 * 60_000;
 
 /** A question about no one event: a relay has answered it only when it says that it is done. (No event's text can hold this.) */
 const NO_ONE_EVENT = '\n';
 /** Have enough relays answered to know what the journal's last send put there? "Sent" is two relays' yes (publish.ts), so of three any two hold it between them. */
 const saidEnough = (asked: Asked, relays: string[]): boolean => relays.length - asked.silent.length >= Math.max(1, Math.min(2, relays.length - 1));
+
+/** Batch 7 — is this on one relay alone, where two said what they have? It is out, but not as "sent" means it (two relays' yes), and the one that has it may lose it. Undefined: fewer than two said. */
+const onOneAlone = (asked: Asked, relays: string[], event?: RemoteEvent): boolean | undefined => {
+  const two = Math.min(2, relays.length);
+  return !event || relays.length - asked.silent.length < two ? undefined : asked.heldBy(event.id) < two;
+};
 
 /** Decrypt + parse one event: its JSON, undefined when it doesn't parse (a data-level skip), or DECRYPT_FAILED. */
 async function decryptJson(signer: NostrSigner, pubkey: string, event: RemoteEvent, opTimeoutMs: number): Promise<unknown> {
@@ -345,14 +353,16 @@ async function decryptJson(signer: NostrSigner, pubkey: string, event: RemoteEve
 
 /** Fetch pages by key — one query, and ONE retry for any the relays didn't return, given longer. Null on a decrypt failure. A page
  *  that doesn't parse, or whose key doesn't match its d-tag, counts as not returned. `all`: enough relays said they were done — what is
- *  missing then is not there. Without it (a weak line: the hunt's G2) it may be there, unread. */
+ *  missing then is not there. Without it (a weak line: the hunt's G2) it may be there, unread; and so may the page that the list names where an older
+ *  one came in, from a relay that missed the last (Batch 7: `list`, and when it was sent; a page goes out before its list): merged like any, and missing still. */
 async function fetchPages(
-  signer: NostrSigner, pubkey: string, relays: string[], keys: string[], opTimeoutMs: number,
-): Promise<{ pages: Map<string, { page: JournalPage; at: number }>; all: boolean } | null> {
-  const pages = new Map<string, { page: JournalPage; at: number }>();
+  signer: NostrSigner, pubkey: string, relays: string[], keys: string[], opTimeoutMs: number, list: { at: number; pages: JournalManifest['pages'] },
+): Promise<{ pages: Map<string, { page: JournalPage; at: number; alone: boolean | undefined; older: boolean }>; missing: string[]; all: boolean } | null> {
+  const pages = new Map<string, { page: JournalPage; at: number; alone: boolean | undefined; older: boolean }>();
   let all = true;
+  const notIn = () => keys.filter((k) => !pages.has(k) || (!all && pages.get(k)!.older));
   for (let attempt = 0; attempt < 2; attempt++) {
-    const want = keys.filter((k) => !pages.has(k));
+    const want = notIn();
     if (!want.length) break;
     const asked = await askRelays(relays, { kinds: [30078], authors: [pubkey], '#d': want.map(pageDTag) }, NO_ONE_EVENT, attempt ? LONGER_MS : undefined);
     all = saidEnough(asked, relays);
@@ -361,11 +371,11 @@ async function fetchPages(
       if (!dTag.startsWith(JOURNAL_V2_PREFIX) || !want.includes(key)) continue;
       const data = await decryptJson(signer, pubkey, event, opTimeoutMs);
       if (data === DECRYPT_FAILED) return null;
-      const page = parsePage(data, key);
-      if (page) pages.set(key, { page, at: event.created_at });
+      const page = parsePage(data, key), at = event.created_at;
+      if (page) pages.set(key, { page, at, alone: onOneAlone(asked, relays, event), older: at < list.at && await fingerprint(page) !== list.pages[key].h });
     }
   }
-  return { pages, all };
+  return { pages, missing: notIn(), all };
 }
 
 /**
@@ -374,15 +384,17 @@ async function fetchPages(
  * relays (records:v1 only — a journal from before 5b), v2 is first written when records:v1 no longer carries the
  * whole journal: a lazy migration, so a pull alone never writes a dozen pages.
  */
-async function journalBehind(merged: RecordsState, mergedBuilt: BuiltJournal, known: JournalKnown, hasManifest: boolean, v1: RecordsState | null): Promise<boolean> {
-  if (!hasManifest) return !v1 || normRecords(v1) !== normRecords(merged);
+async function journalBehind(merged: RecordsState, mergedBuilt: BuiltJournal, known: JournalKnown, manifest: JournalManifest | null, v1: RecordsState | null): Promise<boolean> {
+  const at = Date.now(), less = (one: RecordsState, other: RecordsState) => withoutOldNotes(one, other, at);   // (an old deletion's note that one of the two lacks is no reason to send)
+  if (!manifest) return !v1 || normRecords(less(v1, merged)) !== normRecords(less(merged, v1));
   if (pagesToPublish(mergedBuilt, known.pages).some((p) => !waits(known, p.page.key))) return true;
-  if (await fingerprint(manifestOf(relayListing(mergedBuilt, known.pages, known.unreadable), merged)) !== known.manifestH) return true;
-  return !known.unread.size && (await v1BridgeTarget(merged, PLAIN_STEP_BYTES)) !== known.v1;
+  // …and the records:v1 bridge isn't one either (Batch 7): it goes with the next send. Where one device's journal fits in it and another's doesn't, each put it right after the other for good.
+  const theirs = manifestAsRecords(manifest);
+  return await fingerprint(manifestOf(relayListing(mergedBuilt, known.pages, known.unreadable), less(merged, theirs))) !== await fingerprint(manifestOf(manifest.pages, less(theirs, merged)));
 }
 
-/** `some` — of the relays alone: another did not answer · `none` — nothing found, and that is the relays' word: there is none · `look` — a send follows it (journalReadFirst). */
-type Found = { v1?: RemoteEvent; manifest?: RemoteEvent; some?: boolean; none?: boolean; look?: true };
+/** `some` — of the relays alone: another did not answer · `none` — nothing found, and that is the relays' word: there is none · `look` — a send follows it (journalReadFirst) · `alone` — the list is on one relay alone (Batch 7). */
+type Found = { v1?: RemoteEvent; manifest?: RemoteEvent; alone?: boolean; some?: boolean; none?: boolean; look?: true };
 
 /**
  * 5b — read the journal from the relays and merge it in: records:v1 (a pre-5b app writes only that) and the v2
@@ -419,7 +431,7 @@ export function pullJournal(
     const v1Kind = v1Data === undefined ? 'none' : isV1Stub(v1Data) ? 'stub' : 'full';
     if (!v1 && !manifest) {
       if (!found.none && !found.v1 && !found.manifest) return { ok: true };   // the hunt's B1 — no relay answered, or not all: that is no word that there is none
-      known.pages.clear(); known.unreadable.clear(); known.unread.clear(); known.manifestH = null; known.v1 = null;
+      known.pages.clear(); known.unreadable.clear(); known.unread.clear(); setMonthsNotIn([]); known.manifestH = null; known.v1 = null;
       known.seenAt = Math.max(known.seenAt, found.v1?.created_at ?? 0, found.manifest?.created_at ?? 0);   // an unreadable copy is still one to replace
       known.pulled = true; known.fullCheckDone = true;
       known.check = { at: Date.now(), full, listed: 0, fetched: 0, missing: [], manifest: false, v1: 'none' };
@@ -430,15 +442,15 @@ export function pullJournal(
     const local: RecordsState = { entries: s.monthlyLog, deletions: s.deletedMonths, dayLog: s.dayLog, dayLogDeletions: s.deletedDayEvents };
     const localBuilt = await buildJournal(local);   // decides what to fetch: a page whose fingerprint matches is the relays' copy
     const keys = pagesToFetch(localBuilt, manifest, full);
-    const fetched = new Map<string, JournalPage>();
-    let seenAt = Math.max(found.v1?.created_at ?? 0, found.manifest?.created_at ?? 0), all = true;
+    const fetched = new Map<string, JournalPage>(), alone = new Map<string, boolean | undefined>();
+    let seenAt = Math.max(found.v1?.created_at ?? 0, found.manifest?.created_at ?? 0), all = true, missing: string[] = [];
     if (keys.length) {
-      const got = await fetchPages(signer, pubkey, relays, keys, opTimeoutMs);
+      const got = await fetchPages(signer, pubkey, relays, keys, opTimeoutMs, { at: found.manifest!.created_at, pages: manifest!.pages });
       if (!got) return { ok: false };
-      for (const [key, { page, at }] of got.pages) { fetched.set(key, page); seenAt = Math.max(seenAt, at); }
-      all = got.all;
+      for (const [key, { page, at, alone: one }] of got.pages) { fetched.set(key, page); seenAt = Math.max(seenAt, at); alone.set(key, one); }
+      ({ all, missing } = got);
     }
-    const missing = keys.filter((k) => !fetched.has(k)), unread = new Set(all ? [] : missing.map(monthOfPage));
+    const unread = new Set(all ? [] : missing.map(monthOfPage));
 
     // The relays' journal: records:v1, the manifest's tombstones, and every listed page — fetched, or this device's own
     // where the fingerprints match (the same content, so not fetched).
@@ -455,7 +467,7 @@ export function pullJournal(
     // waited on the relays, and a merge of the earlier copy would overwrite that write. No await from here to the apply.
     const cur = useStore.getState();
     const now: RecordsState = { entries: cur.monthlyLog, deletions: cur.deletedMonths, dayLog: cur.dayLog, dayLogDeletions: cur.deletedDayEvents };
-    const merged = mergeRecords(now, unionParts(parts), { preferLocalOnTie: cur.recordsDirty }), news = normRecords(merged) !== normRecords(now);
+    const merged = mergeRecords(now, unionParts(parts), { preferLocalOnTie: cur.recordsDirty, byContent: true }), news = normRecords(merged) !== normRecords(now);
     if (news) {
       useStore.getState().setMonthlyLog(merged.entries);   // verbatim — btcHeld is RECORDED per entry, never recomputed
       useStore.getState().setDeletedMonths(merged.deletions);
@@ -468,7 +480,7 @@ export function pullJournal(
     // What the relays hold now: a fetched page at its own fingerprint, an unfetched one at its listing; a listed page
     // the relays didn't return is either republished from this device's copy or, if this device has none, carried. Of a
     // month that waits (`waits`) every page is carried, those that came in too: as the list has them.
-    const mergedBuilt = await buildJournal(merged);
+    const mergedBuilt = await buildJournal(merged), sentHere = known.sent !== null && known.sent.h === await fingerprint(normRecords(merged));   // (sent from here, this very journal, and two took it: their word stands over what one shows)
     const mergedKeys = new Set(mergedBuilt.pages.map((p) => p.page.key));
     // An entry given a day in a month that waits: the page it was on came in, and waits with it. Sent without it, it left the entry on no relay; and
     // a device that still had it there put it back, this one took it off, and so on until that month was in.
@@ -486,11 +498,12 @@ export function pullJournal(
     for (const [key, listing] of Object.entries(manifest?.pages ?? {})) {
       const page = fetched.get(key);
       if (waits(known, key)) known.unreadable.set(key, listing);
-      else if (page) known.pages.set(key, { n: pageItemCount(page), h: await fingerprint(page) });
+      else if (page) { const h = await fingerprint(page); known.pages.set(key, { n: pageItemCount(page), h }); seenOn(known, key, h, sentHere ? false : alone.get(key)); }
       else if (!missing.includes(key)) known.pages.set(key, listing);
       else if (!mergedKeys.has(key)) known.unreadable.set(key, listing);
     }
     known.manifestH = manifest ? await fingerprint(manifest) : null;
+    if (known.manifestH) seenOn(known, JOURNAL_LIST, known.manifestH, sentHere ? false : found.alone);
     known.v1 = v1Kind === 'none' ? null : v1Kind === 'stub' ? 'stub' : await fingerprint(normRecords(v1!));
     known.seenAt = Math.max(known.seenAt, seenAt);   // the floor for this device's next journal publish
     known.pulled = true;
@@ -500,14 +513,19 @@ export function pullJournal(
       manifest: !!manifest, v1: v1Kind,
     };
     if (missing.length) nostrLog('warn', `journal: ${missing.length} listed page(s) ${unread.size ? 'not in yet' : 'not on the relays'}: ${missing.join(', ')}`);
-    if (unread.size && news) scheduleJournalPull(0);   // the hunt's G1 — a weak line brought some: the rest are asked for at once. (Nothing new in it: at the next pull, or it would never end.)
+    // Said on the screen (Batch 7) once it is not asked for again at once, below; and only of a page that this device hasn't held as the list has it since it was opened, nor read, nor sent: one
+    // that it has lacks nothing (what differs by now is its own entry, unsent).
+    for (const p of localBuilt.pages) if (p.h === manifest?.pages[p.page.key]?.h) heldHere.add(p.h);
+    if (!unread.size || !news) setMonthsNotIn(all ? [] : missing.filter((k) => !known.had.has(manifest!.pages[k].h) && !heldHere.has(manifest!.pages[k].h)).map(monthOfPage));
+    if (unread.size) scheduleJournalPull(news ? 0 : NOT_IN_AGAIN_MS);   // the hunt's G1 — a weak line brought some: the rest are asked for at once. (Nothing new in it: in a while — the screen says they are awaited.)
 
     // …but not the very journal that was sent minutes ago and taken, where a relay did not answer: the one that does may keep an old one for good.
-    const justSent = found.some && known.sent !== null && Math.abs(Date.now() - known.sent.at) < SENT_STANDS_MS && known.sent.h === await fingerprint(normRecords(merged));
-    if (!found.look && !justSent && await journalBehind(merged, mergedBuilt, known, !!manifest, v1)) {
+    const justSent = found.some && sentHere && Math.abs(Date.now() - known.sent!.at) < SENT_STANDS_MS;
+    if (!found.look && !justSent && await journalBehind(merged, mergedBuilt, known, manifest, v1)) {
       useStore.getState().setRecordsDirty(true);   // the relays lack something this device holds → publish needed
       void publishRecordsNowImmediate();           // repair NOW, queued behind this pull (a success clears recordsDirty; the next pull finds nothing behind, so no loop)
     }
+    if (!found.look && known.alone.size) void sendAloneAgain();   // (behind that, in the lane)
     useStore.getState().setLastRecordsSyncAt(Math.max(found.v1?.created_at ?? 0, found.manifest?.created_at ?? 0));   // when, for Settings and DevPanel; and the balances are looked at once more, for what was dated ahead (Batch 3)
     return { ok: true };
   };
@@ -527,7 +545,7 @@ setJournalRead(async () => {
   const latest = latestByDTag(asked.events), v1 = latest.get(RECORDS_DTAG), manifest = latest.get(JOURNAL_MANIFEST_DTAG);
   const had = (e?: RemoteEvent) => !e || (e.id !== undefined && (known.taken.has(e.id) || e.id === ownLatestEventId(dTagOf(e)!)));
   if (known.pulled && !known.unread.size && had(v1) && had(manifest)) return true;
-  return (await pullJournal(signer, pubkey, relays, { v1, manifest, none: true, look: true }, signerOpTimeout(nostrSigningMethod))).ok;
+  return (await pullJournal(signer, pubkey, relays, { v1, manifest, alone: onOneAlone(asked, relays, manifest), none: true, look: true }, signerOpTimeout(nostrSigningMethod))).ok;
 });
 
 /** 5b — the live sub's journal pull: what the relays hold now, read as one unit. False on a decrypt failure (the caller's
@@ -536,19 +554,25 @@ export async function pullJournalNow(): Promise<boolean> {
   const s = useStore.getState();
   if (!s.nostrSigner?.nip44 || !s.nostrPubkey || s.nostrReconnectNeeded || s.viewerMode || !isBackupGateSatisfied(s)) return false;
   const relays = s.nostrRelays.length ? s.nostrRelays : FALLBACK_RELAYS;
-  const pool = new SimplePool();
-  const events = await pool.querySync(relays, { kinds: [30078], authors: [s.nostrPubkey], '#d': [RECORDS_DTAG, JOURNAL_MANIFEST_DTAG] });
-  pool.close(relays);
-  const latest = latestByDTag(events);
-  const r = await pullJournal(s.nostrSigner, s.nostrPubkey, relays, { v1: latest.get(RECORDS_DTAG), manifest: latest.get(JOURNAL_MANIFEST_DTAG) }, signerOpTimeout(s.nostrSigningMethod));
+  const asked = await askRelays(relays, { kinds: [30078], authors: [s.nostrPubkey], '#d': [RECORDS_DTAG, JOURNAL_MANIFEST_DTAG] }, JOURNAL_MANIFEST_DTAG);
+  const latest = latestByDTag(asked.events), manifest = latest.get(JOURNAL_MANIFEST_DTAG);
+  const r = await pullJournal(s.nostrSigner, s.nostrPubkey, relays, { v1: latest.get(RECORDS_DTAG), manifest, alone: onOneAlone(asked, relays, manifest), some: asked.silent.length > 0 }, signerOpTimeout(s.nostrSigningMethod));
   if (!r.ok) useStore.getState().setNostrReconnectNeeded(true);
   return r.ok;
 }
 
+/** Batch 7 — a month that is not in yet is asked for again this often, while the app is in front (its return there syncs anyway). */
+const NOT_IN_AGAIN_MS = 2 * 60_000;
+const away = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
 let journalPullTimer: ReturnType<typeof setTimeout> | null = null;
 /** 5b — debounce the live sub's journal pulls: one device's publish arrives as a manifest and a records:v1 event, and
  *  a burst of edits as several — one pull reads them all. */
 export function scheduleJournalPull(delayMs = 1500): void {
   if (journalPullTimer) clearTimeout(journalPullTimer);
-  journalPullTimer = setTimeout(() => { journalPullTimer = null; void pullJournalNow(); }, delayMs);
+  journalPullTimer = setTimeout(() => {
+    journalPullTimer = null;
+    const awaited = peekJournalKnown().unread.size > 0;
+    if (awaited) scheduleJournalPull(NOT_IN_AGAIN_MS);   // the next question is set before this one is asked: one that no relay answers isn't the last
+    if (delayMs < NOT_IN_AGAIN_MS || (awaited && !away())) void pullJournalNow();
+  }, delayMs);
 }

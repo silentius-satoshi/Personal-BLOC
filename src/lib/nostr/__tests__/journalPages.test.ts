@@ -2,10 +2,11 @@
 // fingerprints, the manifest, the readers, and the records:v1 bridge's target. ⚠ SYNTHETIC figures throughout.
 import { describe, it, expect } from 'vitest';
 import {
-  layoutPages, buildJournal, canonicalJson, fingerprint, monthKeyOf, parseV1Records, parseManifest, parsePage,
+  layoutPages, buildJournal, fingerprint, monthKeyOf, parseV1Records, parseManifest, parsePage,
   unionParts, pagesToFetch, pagesToPublish, relayListing, manifestOf, normRecords, v1BridgeTarget, isV1Stub, V1_STUB,
   journalSizes, utf8Bytes, pageItemCount, JOURNAL_PAGE_BUDGET_BYTES, UNDATED_KEY, type JournalPage, type ManifestPage,
 } from '../journalPages';
+import { canonicalJson } from '../../../utils/canonicalJson';
 import { mergeRecords, type RecordsState } from '../../../simulation/mergeRecords';
 import type { DayEvent, MonthlyLogEntry } from '../../../simulation/types';
 
@@ -177,15 +178,17 @@ describe('5b — reading what the relays hold', () => {
 });
 
 describe('5b — the union is the fold', () => {
-  it('UNION ≡ FOLD — 2,000 random sets of parts: one merge gives what folding them through mergeRecords gives; AGED — where the two part, deleted stays deleted, as before 5b', () => {
+  it('⭐ UNION ≡ FOLD — 2,000 random sets of parts, in any order: one merge gives what folding them through mergeRecords gives, a tie settled by what the two say (ONE ANSWER, Batch 7a: until then the last part\'s stood); AGED — deleted stays deleted, and where the two part, in the union', () => {
     // Ties on ts and on updatedAt, the same id on several parts, tombstones older and newer than the copies, tombstones
-    // past the 90-day TTL (present, but these sets never reach the case where one decides — AGED below pins it), monthly
-    // entries with and without updatedAt.
+    // past 90 days, monthly entries with and without updatedAt.
+    // Mutations: the union's tie to the part read last, or first → red
     let seed = 7;
     const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
     const pick = (n: number) => Math.floor(rnd() * n);
     const now = Date.now();
     const clock = () => now - pick(6) * 1_000 - (rnd() < 0.1 ? 100 * 86_400_000 : 0);   // a few clocks, so ties are common
+    const SYNC = { preferLocalOnTie: false, byContent: true } as const;   // as pullJournal merges
+    const foldOf = (ps: RecordsState[]) => ps.reduce((acc, part) => mergeRecords(acc, part, SYNC), EMPTY);
     let ties = 0, suppressed = 0, aged = 0;
     for (let n = 0; n < 2_000; n++) {
       const parts: RecordsState[] = Array.from({ length: 1 + pick(4) }, () => ({
@@ -197,8 +200,9 @@ describe('5b — the union is the fold', () => {
         dayLog: Array.from({ length: pick(4) }, () => ev(`e${pick(4)}`, '2026-01-02', clock(), { amount: pick(9) })),
         dayLogDeletions: rnd() < 0.3 ? { [`e${pick(4)}`]: clock() } : {},
       }));
-      const fold = parts.reduce((acc, part) => mergeRecords(acc, part, { preferLocalOnTie: false }), EMPTY);
-      expect(mergeRecords(EMPTY, unionParts(parts), { preferLocalOnTie: false }), `parts #${n}`).toEqual(fold);
+      const fold = foldOf(parts);
+      expect(mergeRecords(EMPTY, unionParts(parts), SYNC), `parts #${n}`).toEqual(fold);
+      expect(mergeRecords(EMPTY, unionParts([...parts].reverse()), SYNC), `parts #${n}, read the other way round`).toEqual(fold);
       const all = parts.flatMap((p) => p.dayLog);
       if (all.some((a, i) => all.some((b, j) => i !== j && a.id === b.id && a.ts === b.ts && (a as any).amount !== (b as any).amount))) ties++;
       if (Object.keys(fold.dayLogDeletions).length) suppressed++;
@@ -206,24 +210,26 @@ describe('5b — the union is the fold', () => {
     }
     expect(ties, 'non-vacuous: same-ts copies that differ').toBeGreaterThan(50);
     expect(suppressed, 'non-vacuous: tombstones that win').toBeGreaterThan(100);
-    expect(aged, 'non-vacuous: tombstones past the TTL').toBeGreaterThan(20);
+    expect(aged, 'non-vacuous: tombstones past 90 days').toBeGreaterThan(20);
 
-    // AGED — where the two part: a tombstone past the 90-day TTL, then an older copy on a later part (an old page the
-    // deletion never reached). The fold GCs the tombstone at its own step and lets the copy back. The union leaves the
-    // tombstones to the ONE merge into the device's journal, which applies them and the TTL once — as the single merge of
-    // records:v1 did before 5b. So deleted stays deleted: in the relays' journal, and on a device still holding an older copy.
+    // AGED — a tombstone a hundred days old, then an older copy on a later part (an old page the deletion never reached). Until Batch 7a the
+    // fold let go of the tombstone at its own step, and the copy back in; now neither way brings it back.
     const old = now - 100 * 86_400_000;
     const tombs: RecordsState = { ...EMPTY, deletions: { 2: old } as Record<number, number>, dayLogDeletions: { e0: old } };
     const copies: RecordsState = { ...EMPTY, entries: [{ ...entry(2, '2026-02-01'), loggedAt: old - 4_000, updatedAt: old - 4_000 }], dayLog: [ev('e0', '2026-02-02', old - 4_000)] };
-    const foldOf = (ps: RecordsState[]) => ps.reduce((acc, part) => mergeRecords(acc, part, { preferLocalOnTie: false }), EMPTY);
-    const before5b = (local: RecordsState) => mergeRecords(local, { ...tombs, entries: copies.entries, dayLog: copies.dayLog }, { preferLocalOnTie: false });
-    expect([foldOf([tombs, copies]).entries.length, foldOf([tombs, copies]).dayLog.length], 'AGED: the fold brings both back').toEqual([1, 1]);
-    expect([before5b(EMPTY), before5b(copies)], 'AGED: before 5b, one merge deletes both').toEqual([EMPTY, EMPTY]);
     for (const parts of [[tombs, copies], [copies, tombs]]) {
-      expect(mergeRecords(EMPTY, unionParts(parts), { preferLocalOnTie: false }), 'AGED: the relays\' journal keeps both deleted').toEqual(EMPTY);
-      expect(mergeRecords(copies, unionParts(parts), { preferLocalOnTie: false }), 'AGED: a device holding the older copies loses them, as before 5b').toEqual(EMPTY);
+      expect(foldOf(parts), 'AGED: the fold keeps both deleted').toEqual(tombs);
+      expect(mergeRecords(EMPTY, unionParts(parts), SYNC), 'AGED: the relays\' journal keeps both deleted').toEqual(tombs);
+      expect(mergeRecords(copies, unionParts(parts), SYNC), 'AGED: a device holding the older copies loses them').toEqual(tombs);
     }
-    expect(foldOf([copies, tombs]), 'AGED, the other order: the fold deletes them too').toEqual(EMPTY);
+    // …and where the two still part: that tombstone is the 401st, so it is let go of. The fold does so at its own step, and the copy is back in; the
+    // union leaves the tombstones to the ONE merge into the device's journal, which applies them all before it counts them.
+    const newer: RecordsState = { ...EMPTY, dayLogDeletions: Object.fromEntries(Array.from({ length: 400 }, (_, i) => [`x${i}`, old + 1 + i])) };
+    expect(foldOf([newer, tombs, copies]).dayLog.length, 'AGED, the 401st: the fold brings it back').toBe(1);
+    for (const parts of [[newer, tombs, copies], [copies, tombs, newer]]) {
+      const is = mergeRecords(copies, unionParts(parts), SYNC);
+      expect([is.dayLog, Object.keys(is.dayLogDeletions).length, 'e0' in is.dayLogDeletions], 'AGED, the 401st: deleted by the one merge, and then let go of').toEqual([[], 400, false]);
+    }
   });
 });
 

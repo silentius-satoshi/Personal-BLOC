@@ -6,7 +6,7 @@ import type { PlanEvent } from './types';
 import { joinKeys } from './fold';
 import { neverDropped } from '../../simulation/balances';
 
-const SUPERSEDED_TTL_MS = 90 * 24 * 60 * 60 * 1000;   // 90 days — mirror of mergeRecords TOMBSTONE_TTL_MS
+const SUPERSEDED_TTL_MS = 90 * 24 * 60 * 60 * 1000;   // 90 days — the plan's own history (the journal's deletions are kept by count: mergeRecords' NOTES_KEPT)
 
 /** 5a — a superseded event whose field is set again within this window is a burst's middle, not a decision: a slider
  *  drag emits one event per notch it crosses (Living's income slider: 59 in a 1-second drag, 173 in 3 seconds), and a

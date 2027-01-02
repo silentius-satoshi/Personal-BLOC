@@ -19,7 +19,7 @@ The unit of the journal is the `DayEvent` — one dated, timestamped record of o
 | `balanceReading` | Balances and LTVs read off the lender's screen | mixed |
 | `cbCollateralReading` | Coinbase collateral alone, read off the screen | BTC |
 
-The first six are flows. The last two are readings. Every event carries an `id`, an ISO date, and a millisecond timestamp — the timestamp doubles as the merge version clock when the journal syncs between devices (union by id, higher `ts` wins, deletions are tombstones that expire after 90 days).
+The first six are flows. The last two are readings. Every event carries an `id`, an ISO date, and a millisecond timestamp — the timestamp doubles as the merge version clock when the journal syncs between devices (union by id, higher `ts` wins, deletions are tombstones, and the newest 400 are kept however old).
 
 The `balanceReading` is the load-bearing one. It nests a snapshot: Strike balance and Strike LTV are always required — you read them off Strike; Coinbase balance, LTV, and collateral join when a Coinbase loan exists; Strike collateral and the spot price at reading time are optional passengers. And where a reading was saved for one figure alone, it notes which of the others it only carried along: those count as nobody having read them.
 
@@ -70,7 +70,7 @@ That precision matters downstream. The Playbook's status chips (PAID / DUE / MIS
 ## From the code
 
 - **Files:** `src/simulation/types.ts` (the `DayEvent` union, `DayEventKind`), `src/simulation/logUtils.ts` (`deriveStrikeCollateral`, `deriveCbCollateral`, `strikeCollateralDelta`), `src/simulation/balances.ts` (what sets each loan's balance), `src/simulation/mergeRecords.ts` (journal merge: union by id, higher `ts` wins, tombstones), `src/components/Daily/eventSheetModel.ts` (`buildEventsFromSheet` — the atomic flow+reading pair)
-- **Numbers:** 8 `DayEvent` kinds · LTVs stored as decimals (0.1483 = 14.83%), converted at the display edge · tombstone TTL 90 days · records channel debounce 400 ms
+- **Numbers:** 8 `DayEvent` kinds · LTVs stored as decimals (0.1483 = 14.83%), converted at the display edge · tombstones: the newest 400 of a kind, however old · records channel debounce 400 ms
 - **Tests:** `src/simulation/__tests__/strikeCollateral.test.ts` (anchor by date/ts, atomic same-ts pair not double-counted, backfill excluded, buys ignored), `dailyMode.test.ts` (rollup per kind, `minPayment` → `strikeMinPaid` only), `src/store/__tests__/collateral.test.ts` (reading-anchored `getCurrentBtcHeld` on the real store), `src/components/Daily/__tests__/eventSheet.test.ts` (shared ts, distinct ids, pledge ON/OFF), `src/simulation/__tests__/balances.test.ts` (the newest reading, unless one was typed later)
 
 *Related chapters: 07 (the rollup these events feed), 08 (the playbook that consumes the actuals), 09 (the anchors the dashboard reads), 19 (the full event and channel reference).*

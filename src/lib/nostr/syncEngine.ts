@@ -24,7 +24,7 @@ import {
   buildJournal, pagesToPublish, relayListing, manifestOf, fingerprint, normRecords, pageDTag, pageItemCount, utf8Bytes,
   v1Payload, v1BridgeTarget, V1_STUB, JOURNAL_MANIFEST_DTAG,
 } from './journalPages';
-import { journalKnown, inJournalLane, journalReadFirst, waits, type JournalKnown } from './journalState';
+import { journalKnown, inJournalLane, journalReadFirst, waits, JOURNAL_LIST, type JournalKnown } from './journalState';
 import { planMissing } from './planLoad';
 import type { NostrSigner } from '@nostrify/nostrify';
 import type { RecordsState } from '../../simulation/mergeRecords';
@@ -169,6 +169,52 @@ async function publishRecordsOnce(looked = false): Promise<boolean> {
   }
 }
 
+/** Batch 7 — a page, or the list, that one relay alone holds is sent again: at once, then after 1, 2, 5, 15 and 30 minutes, and every 30 while the app is in front. Quietly: it is out,
+ *  and the other devices read it there; nothing is called unsent, and where the others refuse it for good nobody is told to reconnect. One a turn in the lane; and an entry not yet sent
+ *  goes first: it waits for the one answer the signer is giving, if any, and for no relay's. */
+const AGAIN_MIN = [0, 1, 2, 5, 15, 30], ASIDE_MS = 10_000;
+let aloneTimer: ReturnType<typeof setTimeout> | null = null;
+const dueAt = (a: { tries: number; at: number }): number => a.at + AGAIN_MIN[Math.min(a.tries, AGAIN_MIN.length - 1)] * 60_000;
+const sendAloneIn = (ms: number): void => { if (aloneTimer) clearTimeout(aloneTimer); aloneTimer = setTimeout(() => { void sendAloneAgain(); }, ms); };
+/** An entry goes first, and the session's first pull. */
+const notYet = (): boolean => { const s = useStore.getState(); return s.recordsDirty || !mayPublish(s); };
+export function sendAloneAgain(): Promise<void> {
+  if (aloneTimer) { clearTimeout(aloneTimer); aloneTimer = null; }
+  return inJournalLane(async () => {
+    const { nostrPubkey: pubkey } = useStore.getState();
+    if (!pubkey || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;   // (in front again, a sync comes this way)
+    const known = journalKnown(pubkey), due = () => [...known.alone].filter(([, a]) => dueAt(a) <= Date.now()), tried = (a: { tries: number; at: number }) => { a.tries++; a.at = Date.now(); };
+    const next = () => { const at = Math.min(...[...known.alone.values()].map(dueAt)); if (Number.isFinite(at)) sendAloneIn(Math.max(0, at - Date.now())); };
+    if (!due().length) return next();
+    const seen = !notYet() && await journalReadFirst().catch(() => false);
+    if (notYet()) return sendAloneIn(ASIDE_MS);
+    if (!seen) { for (const [, a] of due()) tried(a); return next(); }   // (the relays can't be seen: the next wait)
+    const s = useStore.getState(), journal: RecordsState = { entries: s.monthlyLog, deletions: s.deletedMonths, dayLog: s.dayLog, dayLogDeletions: s.deletedDayEvents };
+    const built = await buildJournal(journal), list = manifestOf(relayListing(built, known.pages, known.unreadable), journal), mine = new Map(built.pages.map((p) => [p.page.key, p]));
+    for (const [key, a] of due().sort(([x], [y]) => Number(x === JOURNAL_LIST) - Number(y === JOURNAL_LIST))) {   // (the list last, as ever: an old deletion's note that the relays' lacks goes along)
+      const page = mine.get(key), what = key === JOURNAL_LIST ? list : page?.page;
+      if (!what || (page && page.h !== a.h)) { known.alone.delete(key); continue; }   // (it says something else here by now: the journal's own send carries that)
+      if (page && waits(known, key, a.h)) { tried(a); continue; }   // (held back beside a month that isn't in: a try like any other)
+      const was = { ...a }, signer = s.nostrSigner!; tried(a);
+      return new Promise<void>((over) => {
+        const quiet: NostrSigner = { getPublicKey: () => signer.getPublicKey(), nip44: signer.nip44, signEvent: async (e) => {
+          if (notYet()) { Object.assign(a, was); throw new Error('an entry goes first'); }   // (logged while this one was being sealed)
+          const signed = await signer.signEvent(e);
+          known.seenAt = Math.max(known.seenAt, e.created_at); over();
+          return signed;
+        } };
+        void publishEncrypted(quiet, pubkey, key === JOURNAL_LIST ? JOURNAL_MANIFEST_DTAG : pageDTag(key), what, s.nostrRelays.length ? s.nostrRelays : undefined, signerOpTimeout(s.nostrSigningMethod), known.seenAt + 1)
+          .then(() => { a.at = Infinity; }, (e) => {   // (two took it: their word stands, whatever they show)
+            if (relaysSaid(e) === 'newer') { known.alone.delete(key); known.fullCheckDone = false; }   // (another device has sent it again since, by a clock ahead of this one's: no more from here, and the next pull looks at every page afresh)
+            else if (a.tries !== was.tries) nostrLog('info', `journal: ${key} is on one relay alone still`);
+          })
+          .finally(() => { over(); next(); });
+      });
+    }
+    next();
+  });
+}
+
 interface JournalPublishResult { held: boolean; pages: number; manifest: boolean; v1: 'full' | 'stub' | null; refused: string[]; lastAt: number }
 
 /**
@@ -218,12 +264,13 @@ async function publishJournal(
     }
   }
   // The records:v1 bridge — a pre-5b app reads only records:v1. The whole journal while it fits under the step; past
-  // it, the stub. Best-effort: its failure never fails the journal's publish — the next pull finds it behind and repairs.
+  // it, the stub. Best-effort: its failure never fails the journal's publish — the next one sends it. It goes only with
+  // a page or the list (Batch 7): beside an app from before that puts its own copy back, one that went out alone, for a page too large to send, was answered for good.
   // While any month waits, so does it, whether this device holds something of that month or not: it would go without it.
   let v1: JournalPublishResult['v1'] = null;
   try {
     const target = known.unread.size ? known.v1 : await v1BridgeTarget(journal, PLAIN_STEP_BYTES);
-    if (target !== known.v1) {
+    if (target !== known.v1 && (pages > 0 || manifestOut)) {
       const at = target === 'stub'
         ? await publishEncrypted(signer, pubkey, RECORDS_DTAG, V1_STUB, relays, timeout, known.seenAt + 1)
         : await publishRecords(signer, pubkey, v1Payload(journal), relays, timeout, known.seenAt + 1);

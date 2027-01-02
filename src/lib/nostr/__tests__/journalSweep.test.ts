@@ -8,13 +8,18 @@
 // every device: nothing held is lost without a newer tombstone, nothing deleted comes back, no id or month twice. At the
 // end every device updates, relaunches and syncs until quiet, and must hold exactly the oracle's journal — the join of
 // every version and tombstone ever written.
+// Batch 7a — and THE JUDGE, at the foot of the file: three relays, clocks minutes apart, months away; its four questions.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mergeRecords, type RecordsState } from '../../../simulation/mergeRecords';
-import { normRecords, v1Payload, JOURNAL_V2_PREFIX, JOURNAL_MANIFEST_DTAG } from '../journalPages';
+import { createHash } from 'node:crypto';
+import { mergeRecords, nextJournalStamp, type RecordsState } from '../../../simulation/mergeRecords';
+import { normRecords, pageDTag, v1Payload, JOURNAL_V2_PREFIX, JOURNAL_MANIFEST_DTAG, type JournalManifest, type JournalPage } from '../journalPages';
+import { canonicalJson } from '../../../utils/canonicalJson';
+import { toLocalISO } from '../../../utils/format';
 
 // onPageFetch: a write the user makes while a journal pull is waiting on the relays for pages (fires once).
-const ctx = vi.hoisted(() => ({ state: null as any, pool: null as any, now: 0, skew: 0, onPageFetch: null as null | (() => void) }));
+const ctx = vi.hoisted(() => ({ state: null as any, pool: null as any, now: 0, skew: 0, onPageFetch: null as null | (() => void), ask: null as any }));
 vi.mock('nostr-tools/pool', () => ({ SimplePool: vi.fn(function () { return ctx.pool; }) }));
+vi.mock('../askRelays', async (real) => { const { askRelays } = await real<typeof import('../askRelays')>(); return { askRelays: (...as: Parameters<typeof askRelays>) => (ctx.ask ?? askRelays)(...as) }; });   // (the judge's relays say which of them holds what)
 vi.mock('../../../store/useStore', () => ({ useStore: { getState: () => ctx.state } }));
 
 const RECORDS = 'personal-bloc:records:v1';
@@ -434,5 +439,162 @@ describe('5b — journal pages: seeded mixed-version multi-device sweep', () => 
       'lastMinutePrunes'];
     expect(covered.filter((k) => !(total[k] > 0)), `the sweep never reached these (totals: ${JSON.stringify(total)})`).toEqual([]);
     if (process.env.SWEEP_TOTALS) (await import('node:fs')).writeFileSync(process.env.SWEEP_TOTALS, JSON.stringify({ seeds: SEEDS, ...total }));
+  }, 600_000);
+});
+
+// ── Batch 7a (BL105; spec `pbloc-spec-batch-7a-v1` §5) — THE JUDGE: the reviewer's bench of that name, on the modules above and a clock of the test's own ──
+// Two or three devices, new app, and three relays that each say what they hold. The devices log, correct and delete, entries and months; undo a deletion; correct one entry at once. Their clocks
+// are up to 20 minutes out; they are put away for up to 100 days, opened where there is no network, left with a dead line, or on one that brings no page of a month. One relay refuses for a while,
+// or two do; now and then one refuses for good. Every wait of theirs (a retry's, a re-send's, a month's) comes round by that clock, on the device that set it. Then all is well, each device is
+// opened twice, and its four questions: SAME — every device shows the same journal, and it is what was written · STAYS — nothing deleted is back, nothing at any step goes back to an older copy ·
+// TWO — every entry, as it stands, is on two relays at least, by each relay's own list · CALM — ten quiet minutes, and nothing sent (one last quiet re-send is no fault; one that doesn't end is).
+const THREE = ['wss://one.example', 'wss://two.example', 'wss://three.example'];
+const SEC = 1000, MIN = 60 * SEC, DAY = 24 * 60 * MIN, LADDER_S = [5, 10, 20, 40, 60];   // (the hook's retry: RETRY_DELAYS_MS)
+interface Judged extends Device { open: boolean; net: boolean; cut: string | null; deafTill: number; missed: boolean; rung: number; retry: boolean }
+type Verdict = Record<'SAME' | 'STAYS' | 'TWO' | 'CALM', string[]>;
+const breath = () => new Promise<void>((done) => { setImmediate(done); });
+/** What a device has of each thing: its entry's stamp, or its deletion's. */
+const stands = (st: any) => new Map<string, number>([...st.dayLog.map((e: any) => [e.id, e.ts]), ...Object.entries(st.deletedDayEvents), ...st.monthlyLog.map((e: any) => [`m${e.month}`, e.updatedAt]), ...Object.entries(st.deletedMonths).map(([m, d]) => [`m${m}`, d])]);
+const itemsOf = (j: { dayLog: any[]; entries: any[] }): [string, number, string][] => [...j.dayLog.map((e): [string, number, string] => [e.id, e.ts, canonicalJson(e)]), ...j.entries.map((e): [string, number, string] => [`m${e.month}`, e.updatedAt, canonicalJson(e)])];
+
+async function judge(seed: number, seen: Stats, broken: Verdict): Promise<void> {
+  const rng = mulberry32(seed * 7919), chance = (p: number) => rng() < p, story: string[] = [];
+  ctx.now = 1_780_000_000_000 + seed * 1_000_000;
+  const w: World = { rng, relays: new Map(THREE.map((u) => [u, { events: new Map(), failNext: 0, stock: false }])), oracle: EMPTY, base: 0, clock: 0, seq: 0, bloat: 0, hot: 0, stats: seen, op: { pageWrites: 0, manifestWrites: 0, writes: 0 } };
+  const refuses = new Set<string>(); let here: Judged, later: { id: number; at: number; dev: Judged; fn: () => unknown }[] = [], ids = 0, sent = 0;
+  const saw = (what: string) => bump(w, what), one = <T,>(...xs: T[]): T => pick(w, xs);
+  const devices = ['phone', 'mac', 'tablet'].slice(0, chance(0.6) ? 2 : 3).map((name): Judged => ({ name, old: false, skew: chance(0.4) ? Math.round((rng() * 40 - 20) * MIN) : 0, st: { ...makeState(w), nostrRelays: [...THREE] }, m: null, lastV1At: 0,
+    open: false, net: true, cut: null, deafTill: 0, missed: false, rung: 0, retry: false }));
+  for (const d of devices) for (const k of Object.keys(d.st)) if (/^set/.test(k)) { const field = k[3].toLowerCase() + k.slice(4); d.st[k] = (v: unknown) => { d.st[field] = v; }; }
+
+  // The clock's waits, each on the device that set it.
+  const wait = (dev: Judged, ms: number, fn: () => unknown): number => { later.push({ id: ++ids, at: ctx.now + ms, dev, fn }); return ids; };
+  vi.stubGlobal('setTimeout', (fn: () => void, ms = 0) => wait(here, ms, fn)); vi.stubGlobal('clearTimeout', (id: number) => { later = later.filter((t) => t.id !== id); });
+  // The live line: the list, or records:v1, from another device. One that is dead, or without a network, hears it once it is back (liveLine.test.ts).
+  const hears = (d: Judged) => { d.missed = false; wait(d, 100, () => { if (!d.st.nostrReconnectNeeded) d.m.sync.scheduleJournalPull(); }); };
+  // The relays.
+  const cutOff = (d: string) => here.cut !== null && d.startsWith(pageDTag(here.cut));
+  ctx.ask = async (urls: string[], filter: { '#d': string[] }, about: string) => {
+    const want = filter['#d'], weak = want.some(cutOff), shows = (u: string) => (here.net ? want.filter((d) => !cutOff(d)).flatMap((d) => w.relays.get(u)!.events.get(d) ?? []) : []), of = (e: Ev) => dTagOf(e) === about;
+    const events = [...new Map(urls.flatMap(shows).map((e) => [e.id, e])).values()], silent = here.net && !weak ? [] : urls.filter((u) => !shows(u).some(of));
+    return { events, copies: events.filter(of).sort((a, b) => b.created_at - a.created_at || (a.id < b.id ? -1 : 1)), heldBy: (id: string) => urls.filter((u) => shows(u).some((e) => e.id === id)).length, silent, reached: here.net };
+  };
+  ctx.pool = { ...makePool(w), publish: (urls: string[], ev: Ev) => {
+    const d = dTagOf(ev), took = urls.filter((u) => { const cur = w.relays.get(u)!.events.get(d); return here.net && !refuses.has(u) && !(cur && (cur.created_at > ev.created_at || (cur.created_at === ev.created_at && cur.id < ev.id))); });
+    sent++; for (const u of took) w.relays.get(u)!.events.set(d, ev);
+    if (took.length && (d === RECORDS || d === JOURNAL_MANIFEST_DTAG)) for (const o of devices) if (o !== here && o.open) { if (o.net && ctx.now >= o.deafTill) hears(o); else o.missed = true; }
+    return urls.map((u) => (!here.net ? Promise.resolve('connection failure: no network') : took.includes(u) ? Promise.resolve('') : Promise.reject(new Error(refuses.has(u) ? 'blocked: not now' : 'replaced: have newer event'))));
+  } };
+
+  /** Something happens on one device, and runs to its end there; what waits for the clock is kept. Nothing it holds may go back. */
+  const as = async (dev: Judged, act: () => unknown): Promise<void> => {
+    here = dev; const had = stands(dev.st);
+    await on(w, dev, async () => { await act(); await breath(); }); for (let i = 0; i < 2; i++) { await breath(); await dev.m.journalState.journalIdle(); } await breath();
+    const has = stands(dev.st), back = [...had].filter(([k, t]) => !((has.get(k) ?? 0) >= t)); if (back.length) broken.STAYS.push(`#${seed} on ${dev.name}, after ${story.at(-1)}: ${back.map(([k]) => k)} went back`);
+    const { alone, unread } = dev.m.journalState.peekJournalKnown();
+    if (alone.size) saw([...alone.keys()].some((k: string) => k !== 'list') ? 'a page on one relay' : 'the list on one relay'); if ([...alone.values()].some((a: any) => a.at === Infinity)) saw('sent again, and taken');
+    if (unread.size) saw('a month not in'); if (dev.st.recordsDirty) saw('unsent');
+    if (!dev.st.recordsDirty) dev.rung = 0;
+    else if (!dev.retry && dev.open) { dev.retry = true; wait(dev, LADDER_S[Math.min(dev.rung++, 4)] * SEC, () => { dev.retry = false; return dev.st.recordsDirty && dev.m.syncNow.syncNow({} as never); }); }
+  };
+  const pass = async (ms: number): Promise<void> => {
+    for (const end = ctx.now + ms; ;) {
+      const next = later.filter((t) => t.at <= end).sort((a, b) => a.at - b.at || a.id - b.id)[0]; if (!next) { ctx.now = end; return; }
+      later = later.filter((t) => t !== next); ctx.now = Math.max(ctx.now, next.at); await as(next.dev, next.fn);
+    }
+  };
+  const sync = (dev: Judged) => { dev.deafTill = 0; dev.missed = false; return as(dev, () => dev.m.syncNow.syncNow({} as never)); };
+  const open = async (dev: Judged): Promise<void> => {
+    if (!dev.open) {
+      await boot(dev); dev.open = true;
+      if ([...stands(dev.st)].some(([k, t]) => { const x = written.get(k); return x !== undefined && x.gone > x.ts && t < x.gone && x.gone < ctx.now - 90 * DAY; })) saw('holds what was deleted elsewhere over 90 days ago');
+    }
+    await sync(dev);
+  };
+  const shut = (dev: Judged): void => { dev.open = dev.retry = false; dev.rung = 0; later = later.filter((t) => t.dev !== dev); };
+
+  // What was written, by entry: the newest copy's stamp, what it said (two devices can write one stamp), and the newest deletion's.
+  const written = new Map<string, { ts: number; says: Set<string>; gone: number }>(); let n = 0;
+  const of = (k: string) => { if (!written.has(k)) written.set(k, { ts: 0, says: new Set(), gone: 0 }); return written.get(k)!; };
+  const wrote = (k: string, ts: number, item: object) => { const x = of(k); if (ts > x.ts) { x.ts = ts; x.says = new Set(); } if (ts === x.ts) x.says.add(canonicalJson(item)); if (x.says.size > 1) saw('one stamp, two copies'); };
+  // The journal's writes, as the store's slices make them (dayLogSlice, advisorJournalSlice), by the device's own clock.
+  const writes = (dev: Judged, act: (st: any) => void) => as(dev, () => { act(dev.st); dev.st.recordsDirty = true; dev.m.engine.publishRecordsNow(); });
+  const without = (o: Record<string, number>, k: string | number) => Object.fromEntries(Object.entries(o).filter(([x]) => x !== String(k)));
+  const puts = (st: any, e: any) => { st.dayLog = [...st.dayLog.filter((x: any) => x.id !== e.id), e]; st.deletedDayEvents = without(st.deletedDayEvents, e.id); wrote(e.id, e.ts, e); };
+  const logs = (dev: Judged) => writes(dev, (st) => puts(st, { id: `e${++n}`, date: toLocalISO(new Date(Date.now())), ts: Date.now(), kind: 'draw', amount: 100 + n }));
+  const corrects = (dev: Judged, id: string) => writes(dev, (st) => { const e = st.dayLog.find((x: any) => x.id === id); puts(st, { ...e, ts: nextJournalStamp(e.ts), amount: 1000 + ++n }); });
+  const deletes = (dev: Judged, e: any) => writes(dev, (st) => { const d = nextJournalStamp(e.ts); st.dayLog = st.dayLog.filter((x: any) => x.id !== e.id); st.deletedDayEvents = { ...st.deletedDayEvents, [e.id]: d }; of(e.id).gone = Math.max(of(e.id).gone, d); });
+  const undoes = (dev: Judged, e: any) => writes(dev, (st) => puts(st, { ...e, ts: nextJournalStamp(e.ts, st.deletedDayEvents[e.id], st.dayLog.find((x: any) => x.id === e.id)?.ts) }));   // (a correction from elsewhere may be there by then)
+  const month = (dev: Judged, m: number, gone: boolean) => writes(dev, (st) => {
+    const was = st.monthlyLog.find((x: any) => x.month === m), t = nextJournalStamp(was?.updatedAt, gone ? undefined : st.deletedMonths[m]); st.monthlyLog = st.monthlyLog.filter((x: any) => x.month !== m);
+    if (gone) { st.deletedMonths = { ...st.deletedMonths, [m]: t }; of(`m${m}`).gone = Math.max(of(`m${m}`).gone, t); return; }
+    const e = { month: m, date: `2026-${String(m).padStart(2, '0')}-01`, btcBought: 0.01, income: 4000, paydown: 0, strikeBal: 1000 + ++n, strikeLtv: 0.1, loggedAt: t, updatedAt: t };
+    st.monthlyLog = [...st.monthlyLog, e]; st.deletedMonths = without(st.deletedMonths, m); wrote(`m${m}`, t, e);
+  });
+
+  await open(devices[0]); for (let i = 0; i < 4; i++) { await logs(devices[0]); await pass(20 * SEC); }
+  for (const d of devices) if (Math.abs(d.skew) >= MIN) saw('a clock minutes out');
+  for (let i = 0, steps = 10 + Math.floor(rng() * 10); i < steps; i++) {
+    const x = rng(), d = one(...devices), any = () => (d.st.dayLog.length ? one(...d.st.dayLog as any[]) : null), tell = (what: string) => { story.push(`${d.name} ${what}`); saw(what.split(':')[0]); };
+    if (x < 0.40 && !d.open) await open(d);
+    if (x < 0.14) { tell('logs'); await logs(d); }
+    else if (x < 0.26) { const e = any(); if (e) { tell(`corrects: ${e.id}`); await corrects(d, e.id); } }
+    else if (x < 0.36) { const e = any(); if (e) { tell(`deletes: ${e.id}`); await deletes(d, e); if (chance(0.25)) { await pass(one(200, 3 * SEC)); tell(`undoes: ${e.id}`); await undoes(d, e); } } }
+    else if (x < 0.40) { const has = d.st.monthlyLog as any[], gone = has.length > 0 && chance(0.5), m = gone ? one(...has).month : one(1, 2, 3); tell(gone ? `deletes a month: ${m}` : `writes a month: ${m}`); await month(d, m, gone); }
+    else if (x < 0.50) {   // two correct one entry before either hears of the other: behind the clock that wrote it, both write the stamp after it
+      const both = devices.filter((y) => y.open && y.st.dayLog.length), e = both.length > 1 && one(...both[0].st.dayLog as any[]);
+      if (e && both.every((y) => y.st.dayLog.some((z: any) => z.id === e.id))) { tell(`at once: ${e.id}`); for (const y of both) await corrects(y, e.id); }
+    }
+    else if (x < 0.57) { if (d.open) { tell('line dies'); d.deafTill = ctx.now + 5 * MIN; wait(d, 5 * MIN, () => { if (d.missed && ctx.now >= d.deafTill) { saw('heard by the next line'); hears(d); } }); } }
+    else if (x < 0.65) { tell('opened on a dead network'); shut(d); d.net = false; await open(d); if (chance(0.6)) await logs(d); await pass(4 * SEC); d.net = true; wait(d, 10 * SEC, () => { if (d.missed) hears(d); }); }
+    else if (x < 0.70) { tell('put away'); await pass(3 * SEC); shut(d); }
+    else if (x < 0.76) { const days = one(1, 10, 40, 100); tell(`days: ${days}`); await pass(3 * SEC); devices.forEach(shut); ctx.now += days * DAY; await open(d); }
+    else if (x < 0.81) {   // the hunt's tablet: put away, and what it holds is deleted elsewhere; a hundred days on it is opened again
+      const o = one(...devices.filter((y) => y !== d)); await open(o); await pass(3 * SEC); shut(d); const e = (o.st.dayLog as any[]).find((y) => d.st.dayLog.some((z: any) => z.id === y.id));
+      if (e) { tell(`away a hundred days: ${e.id}`); await deletes(o, e); await pass(30 * SEC); shut(o); ctx.now += 100 * DAY; await open(o); await pass(3 * SEC); await open(d); }
+    }
+    else if (x < 0.90) { if (refuses.size) { refuses.clear(); tell('they take again'); } else { const some = chance(0.4) ? THREE.slice(0, 1) : THREE.slice(0, 2); some.forEach((u) => refuses.add(u)); tell(`refused by: ${some.length}`); } }
+    else if (x < 0.95) { const pages = [...w.relays.get(THREE[2])!.events.keys()].filter((k) => k.startsWith(JOURNAL_V2_PREFIX) && k !== JOURNAL_MANIFEST_DTAG); if (pages.length) { d.cut = one(...pages).slice(JOURNAL_V2_PREFIX.length); tell(`weak line: ${d.cut}`); shut(d); await open(d); wait(d, one(MIN, 7 * MIN), () => { d.cut = null; }); } }
+    else { tell('in front again'); await open(d); }
+    await pass(one(200, 3 * SEC, 9 * SEC, 30 * SEC, 3 * MIN));
+  }
+
+  refuses.clear(); if (chance(0.3)) { refuses.add(THREE[0]); saw('one refuses for good'); }
+  for (let i = 0; i < 2; i++) for (const d of devices) { shut(d); d.net = true; d.cut = null; await open(d); await pass(3 * SEC); }
+  await pass(MIN); for (const d of devices) await open(d); await pass(MIN);
+  const goes = async (ms: number) => { const was = sent; await pass(ms); return sent - was; }, last = await goes(10 * MIN), still = last ? await goes(60 * MIN) : 0;
+
+  const note = `#${seed} [${devices.map((d) => `${d.name} ${Math.round(d.skew / MIN)}m`).join(', ')}] ${story.join(' · ')}`;
+  if (last) saw('one last re-send'); if (still) broken.CALM.push(`${last}, then ${still} in the hour: ${note}`);
+  if (new Set(devices.map((d) => normRecords(journalOf(d.st)))).size > 1) broken.SAME.push(`apart: ${note}`);
+  const held = devices.map((d) => new Map(itemsOf(journalOf(d.st) as any).map(([k, ts, says]) => [k, { ts, says }])));
+  for (const [k, x] of written) {
+    if (x.gone > x.ts ? held.some((h) => h.has(k)) : false) broken.STAYS.push(`${k} is back: ${note}`);
+    if (x.gone <= x.ts && held.some((h) => h.get(k)?.ts !== x.ts || !x.says.has(h.get(k)!.says))) broken.SAME.push(`${k} isn't as it was written: ${note}`);
+  }
+  const on2 = new Map<string, number>();   // by each relay's own list, and its own pages
+  for (const { events } of w.relays.values()) for (const key of Object.keys((JSON.parse(events.get(JOURNAL_MANIFEST_DTAG)?.content ?? '{"pages":{}}') as JournalManifest).pages)) for (const [k, ts] of itemsOf(JSON.parse(events.get(pageDTag(key))?.content ?? '{"dayLog":[],"entries":[]}') as JournalPage)) on2.set(`${k} ${ts}`, (on2.get(`${k} ${ts}`) ?? 0) + 1);
+  const thin = [...held[0]].filter(([k, { ts }]) => !(on2.get(`${k} ${ts}`)! >= 2)); if (thin.length) broken.TWO.push(`${thin.map(([k]) => k)}: ${note}`);
+}
+
+describe('Batch 7a — an entry reaches every device, and stays', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockImplementation(() => ctx.now + ctx.skew); for (const how of ['info', 'warn', 'error'] as const) vi.spyOn(console, how).mockImplementation(() => {});
+    vi.spyOn(crypto.subtle, 'digest').mockImplementation(async (_how, data) => new Uint8Array(createHash('sha256').update(data as Uint8Array).digest()).buffer);   // the same fingerprints, in no time
+  });
+  afterEach(() => { ctx.ask = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it('⭐ THE JUDGE — after any history of theirs: SAME, every device shows the one journal; STAYS, no deletion is undone; TWO, every entry is on two relays; CALM, nothing more is sent', async () => {
+    // Mutations: of two copies under one stamp each device keeps its own → red, SAME; a deletion's note forgotten at 90 days → red, STAYS; what is on one relay alone never sent again → red, TWO; sent again for as long as a
+    // relay says it has a later copy → red, CALM
+    const seen: Stats = {}, broken: Verdict = { SAME: [], STAYS: [], TWO: [], CALM: [] }, last = Number(process.env.JUDGE_SEEDS ?? 150);
+    const enough = () => !process.env.JUDGE_TOTALS && Object.values(broken).some((x) => x.length > 1);   // (two of a kind say it: two devices that send for good would take it minutes, and gigabytes)
+    for (let seed = Number(process.env.JUDGE_FROM ?? 1); seed <= last && !enough(); seed++) await judge(seed, seen, broken);
+    if (process.env.JUDGE_TOTALS) (await import('node:fs')).writeFileSync(process.env.JUDGE_TOTALS, JSON.stringify({ seen, broken }, null, 1));
+    expect(Object.fromEntries(Object.entries(broken).map(([q, x]) => [q, x.slice(0, 2)])), 'THE JUDGE').toEqual({ SAME: [], STAYS: [], TWO: [], CALM: [] });
+    // …and each state it speaks of was reached.
+    const reached = ['corrects', 'deletes', 'undoes', 'writes a month', 'deletes a month', 'a clock minutes out', 'at once', 'one stamp, two copies', 'days', 'away a hundred days', 'holds what was deleted elsewhere over 90 days ago',
+      'a page on one relay', 'the list on one relay', 'sent again, and taken', 'unsent', 'one refuses for good', 'opened on a dead network', 'heard by the next line', 'a month not in'];
+    expect(reached.filter((k) => !(seen[k] > 0)), `THE JUDGE never saw these (${JSON.stringify(seen)})`).toEqual([]);
   }, 600_000);
 });

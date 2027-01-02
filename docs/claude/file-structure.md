@@ -520,9 +520,13 @@ src/
                                 # src/store/__tests__/balancesStore.test.ts, balancesBench.test.ts and
                                 # balancesRestore.test.ts; docs/claude/journal.md, "What sets a balance".
     mergeRecords.ts             # PURE records merge (RecordsState = entries+deletions+dayLog+dayLogDeletions, mergeRecords).
-                                # Per-month entries: newest updatedAt/loggedAt wins, tombstones, 90-day GC. P3: dayLog
-                                # union-by-id (higher ts wins, exact tie→local) + dayLogDeletions tombstone suppression
-                                # (strict >, edit-after-delete drops the stale tombstone, 90-day GC); deterministic sort by ts,id
+                                # Per-month entries: newest updatedAt/loggedAt wins, tombstones. P3: dayLog
+                                # union-by-id (higher ts wins) + dayLogDeletions tombstone suppression
+                                # (strict >, edit-after-delete drops the stale tombstone); deterministic sort by ts,id.
+                                # Batch 7a: standsOver(a, b) — of two copies under one stamp, the one that stands on every device, by what
+                                # they say (the sync's `byContent`, and unionParts; a restore keeps the device's own). NOTES_KEPT (400): the
+                                # newest tombstones of a kind, kept however old, and beside them any under 90 days; isOldNote.
+                                # nostr.md § Sync Architecture, "reaches every device, and stays"
     fire.ts                     # Batch 1 build 3 — THE FIRE ENGINE, the sell lane (spec pbloc-spec-batch-1-v1 §2.3; engines.md
                                 # § The FIRE engine). fireTimeline(x, prices) → one row a month (the price, the inflation step,
                                 # ₿ and the other assets at the month's start, the market portfolio, afterTaxUsd — the run-out
@@ -821,7 +825,7 @@ src/
                                 # MAX_NOTE_NAMES (50): the most a note names, the app's own and a file's. wholeMs(v): a time a word or an
                                 # entry can have — a whole number of ms, less than fifty years from now (Batch 3)
       compact.ts                # compactPlanEvents(events, now): keep latest-per-field FOREVER; keep a superseded event
-                                # only while it is <90d old (90*24*60*60*1000, the mergeRecords TTL mirror) AND its field's
+                                # only while it is <90d old (90*24*60*60*1000, the plan's own history; the journal's tombstones go by count) AND its field's
                                 # NEXT event, in (ts,id) order, follows more than BURST_WINDOW_MS (10 s) later — 5a's burst
                                 # rule: a drag keeps its last notch, a same-ts tie keeps the (ts,id) winner, and it never
                                 # reads `device`. Then 5a's budget: the history is trimmed OLDEST FIRST until the payload
@@ -1129,9 +1133,9 @@ src/
                                 # those alone. ⚠ Which is
                                 # the latest is counted, never timed; how long it is good for is timed. Module state, no store.
                                 # Tested in src/lib/nostr/__tests__/pullGate.test.ts, removedViewer.test.ts, sharingList.test.ts
-      askRelays.ts              # Sharing (BL74, call 3) — askRelays(relays, filter, about, maxWait?, soon?, shown?) → { events, copies, silent,
+      askRelays.ts              # Sharing (BL74, call 3) — askRelays(relays, filter, about, maxWait?, soon?, shown?) → { events, copies, heldBy, silent,
                                 # reached, heard? }: a question that has the plan in it, or (BL96) a viewer's copy; the copy each relay holds of the event of the
-                                # d-tag `about`, as the asking ends; and which of them have not answered about it:
+                                # d-tag `about`, as the asking ends; heldBy(id), how many of them showed that event (Batch 7a: is a page on one relay alone?); and which of them have not answered about it:
                                 # neither SAID they were done (EOSE, heard on each one's
                                 # socket: a class handed to the pool, which 2.23.5 takes though its type leaves it out) nor shown their copy. A refusal
                                 # (CLOSED) and a time that ran out are silence, and silence is not "I hold none"; an asking that a sleep
@@ -1205,6 +1209,9 @@ src/
                                 # at its top — AppShell alone calls it, in a layout effect keyed on the page drawn (mode,
                                 # tab, journal view, preview); the two buttons no longer do. Tested in
                                 # src/utils/__tests__/pageTop.test.ts (PAGE TOP) and e2e/pageTop.spec.ts
+    canonicalJson.ts            # Batch 7a — canonicalJson(v): JSON with the keys sorted at every level, undefined dropped — one text for
+                                # one content. Moved here from lib/nostr/journalPages.ts (the pages' fingerprints, 5b), for mergeRecords'
+                                # standsOver reads it too. ZERO imports. Tested in journalPages.test.ts (CANONICAL)
 
   components/
     Layout/
@@ -2423,6 +2430,13 @@ src/
                                 # Its price's badge: ui/PriceBadge; "Live — just updated" only while live (Batch 1b)
       InputsPanel.module.css
 
+    Entry/                      # (NoPlanNotice: recovery.md; listed here: Batch 7a's file)
+      MonthsNotIn.tsx           # Batch 7a — the one quiet line that says a month of the journal is not all here yet (+ .module.css): "June 2026
+                                # isn't all here yet. Totals and balances may be off until it comes in." Two months named, more counted
+                                # (monthsNotInWords). Reads journalState's monthsNotIn; nothing while all are in, on a viewer's device, or in
+                                # "Preview as viewer" (useSeenAsViewer). Mounted on the Dashboard (AppShell's `notice`), both Journal pages
+                                # (SimpleModeView, DailyModeView) and the Ledger (LedgerFace, over its rows). No button: the app asks by itself.
+                                # Tested in __tests__/monthsNotIn.test.tsx, lib/nostr's journalReadFirst.test.ts (IS SAID), e2e/journalArrives.spec.ts
     Budget/                     # The household budget's page, read-only, behind Developer mode (budget.md)
       BudgetPage.tsx            # Month · Calendar · Spend · Debts · Year, from a planner backup opened here (+ .module.css).
                                 # ⚠ The budget is this component's state and nowhere else: leaving the page drops it

@@ -53,7 +53,7 @@ export function world(names: readonly string[]) {
   // As sync.ts and planEvents apply what a pull brings: the plan's log joined and folded, then the journal merged; and as a publish sends them.
   const hear = (d: string, planToo = true): void => {
     if (relay.plan && planToo) { const log = unionPlanEvents(st().planEvents, relay.plan); st().setPlanEvents(log); st().applyPlanFold(foldPlanEvents(log)); st().setLastPlanEventsSyncAt(relay.at); st().setPlanLoaded(true); }
-    if (relay.journal) { const m = mergeRecords(journal(), relay.journal, { preferLocalOnTie: st().recordsDirty }); st().setDayLog(m.dayLog); st().setDeletedDayEvents(m.dayLogDeletions); st().setLastRecordsSyncAt(relay.at); }
+    if (relay.journal) { const m = mergeRecords(journal(), relay.journal, { preferLocalOnTie: st().recordsDirty, byContent: true }); st().setDayLog(m.dayLog); st().setDeletedDayEvents(m.dayLogDeletions); st().setLastRecordsSyncAt(relay.at); }
     if (planToo) for (const k of relay.knows) knows[d].add(k);
   };
   const tell = (d: string, planToo: boolean): void => {

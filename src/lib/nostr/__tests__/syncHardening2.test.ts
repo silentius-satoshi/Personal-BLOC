@@ -50,16 +50,20 @@ beforeEach(() => {
 });
 
 describe('Hardening 2 — sync', () => {
-  it('HY-10 · sync.md "Records merge" — recordsDirty breaks a tie in favour of the unpublished local edit', async () => {
-    // The local month 1 and the relays' copy tie on their clock (updatedAt 1,000); only the figure differs.
-    const relays = { v1: makeEvent('personal-bloc:records:v1', 700, { entries: [makeLogEntry(1, { updatedAt: 1_000, expensesActual: 200 })], deletions: {} }) };
-    resetStore({ recordsDirty: true, monthlyLog: [makeLogEntry(1, { updatedAt: 1_000, expensesActual: 100 })] });
-    await pullJournal(makeSigner(), 'pk', ['wss://r'], relays, 5_000);
-    expect(written().find((e) => e.month === 1)?.expensesActual ?? 100, 'HY-10 the dirty local edit stands').toBe(100);
-    // Premise — the tie is real: with nothing unpublished, the relays' copy wins it.
-    resetStore({ recordsDirty: false, monthlyLog: [makeLogEntry(1, { updatedAt: 1_000, expensesActual: 100 })] });
-    await pullJournal(makeSigner(), 'pk', ['wss://r'], relays, 5_000);
-    expect(written().find((e) => e.month === 1)?.expensesActual, 'HY-10 premise: a clean device takes the relays\' copy').toBe(200);
+  it('⭐ HY-10 · sync.md "Records merge" — ONE ANSWER in the sync: recordsDirty settles no tie. Of two copies under one stamp the same one stands, with an edit unpublished here or none (until Batch 7a the unpublished one stood: two devices kept two versions, and each sent its own over the other\'s)', async () => {
+    // Mutation: `byContent` off the sync's merge → red: with an edit unpublished this device's own stands, with none the relays'
+    // This device's month 1 and the relays' copy tie on their clock (updatedAt 1,000); only the figure differs.
+    const answers: number[][] = [];
+    for (const [here, there] of [[100, 200], [200, 100]]) {
+      const relays = { v1: makeEvent('personal-bloc:records:v1', 700, { entries: [makeLogEntry(1, { updatedAt: 1_000, expensesActual: there })], deletions: {} }) };
+      answers.push([]);
+      for (const recordsDirty of [true, false]) {
+        vi.clearAllMocks(); resetStore({ recordsDirty, monthlyLog: [makeLogEntry(1, { updatedAt: 1_000, expensesActual: here })] });
+        await pullJournal(makeSigner(), 'pk', ['wss://r'], relays, 5_000);
+        answers.at(-1)!.push(written().find((e) => e.month === 1)?.expensesActual ?? here);
+      }
+    }
+    expect(answers, 'HY-10 the same one, whoever holds it and whatever is unpublished').toEqual([[200, 200], [200, 200]]);
   });
 
   it('HY-11 · sync.md "only the prefs are LWW" — a prefs copy no newer than the watermark (this device\'s own echo) is never re-applied', async () => {

@@ -12,6 +12,7 @@ type Events = Awaited<ReturnType<Pool['querySync']>>;
 export interface Asked {
   events: Events;
   copies: Events;     // of the event asked about: the one each relay holds, the newest first
+  heldBy: (id: string | undefined) => number;   // how many of them showed this event (Batch 7)
   silent: string[];   // about that event: they refused the question, ran out of time, hung up — or were not there
   reached: boolean;   // was any of them there at all?
   heard?: Events;     // the phone slept through the asking, and only then (BL96): what had been shown by then. No answer, as the three above say: it is as old as that. A viewer's removal in it still wipes (viewerSync)
@@ -25,7 +26,7 @@ const A_MOMENT_MS = 300, BEAT_MS = 1_000, LATE_MS = 3_000;
  *  relays: once these are done the rest have a moment more, and are hung up on. `shown` (BL96) — told each event the moment a relay has shown it,
  *  signed and asked for as it should be, while the others are still being asked: a viewer's removal doesn't wait for them (viewerSync). */
 export async function askRelays(relays: string[], filter: Parameters<Pool['querySync']>[1], about: string, maxWait?: number, soon?: string[], shown?: (event: Events[number]) => void): Promise<Asked> {
-  const done = new Set<string>(), showed = new Map<string, Set<string | undefined>>(), from = Date.now();   // …and which copies of it each showed
+  const done = new Set<string>(), showed = new Map<string, Set<string | undefined>>(), all = new Map<string, Set<string | undefined>>(), from = Date.now();   // …and which copies of it each showed, and which events at all
   const first = soon?.map(normalizeURL), sockets = new Map<string, WebSocket>();
   const hangUp = () => { for (const [url, socket] of sockets) if (!done.has(url)) { pool.close([url]); socket.close(); } };   // (the pool closes one that is open; one still being reached is the socket's own to give up)
   let made = false, reached = false;
@@ -38,7 +39,11 @@ export async function askRelays(relays: string[], filter: Parameters<Pool['query
       this.addEventListener('message', (m) => {
         const said = String(m.data);
         if (/^\s*\[\s*"EOSE"/.test(said)) { done.add(String(as[0])); if (first?.every((url) => done.has(url))) setTimeout(hangUp, A_MOMENT_MS); }
-        else if (said.includes(`"${about}"`)) showed.set(String(as[0]), new Set(showed.get(String(as[0]))).add(/"id"\s*:\s*"(\w+)"/.exec(said)?.[1]));
+        else if (/^\s*\[\s*"EVENT"/.test(said)) {
+          const id = /"id"\s*:\s*"(\w+)"/.exec(said)?.[1];
+          all.set(String(as[0]), new Set(all.get(String(as[0]))).add(id));
+          if (said.includes(`"${about}"`)) showed.set(String(as[0]), new Set(showed.get(String(as[0]))).add(id));
+        }
       });
     }
   }
@@ -52,9 +57,10 @@ export async function askRelays(relays: string[], filter: Parameters<Pool['query
   const up = [...pool.listConnectionStatus().values()].some(Boolean);
   pool.close(relays); hangUp();   // (BL96: and one the pool gave up on while it was being reached: it would open yet, and stay open for good)
   // A beat came late: the phone was put away in the middle of it, for hours or seconds, or the lid shut. What it had heard by then is as old as that.
-  if (slept) return { events: [], copies: [], silent: relays, reached: true, heard: events };
-  if (!made) return { events, copies: events.filter((e) => e.tags.some((t) => t[1] === about)).sort(byAge), silent: up ? [] : relays, reached: up };   // a pool of a test's own, which makes no socket: up, it has answered
+  const heldBy = (id: string | undefined) => (made ? [...all.values()].filter((ids) => ids.has(id)).length : relays.length);
+  if (slept) return { events: [], copies: [], heldBy, silent: relays, reached: true, heard: events };
+  if (!made) return { events, copies: events.filter((e) => e.tags.some((t) => t[1] === about)).sort(byAge), heldBy, silent: up ? [] : relays, reached: up };   // a pool of a test's own, which makes no socket: up, it has answered
   const holds = (url: string) => events.filter((e) => showed.get(url)?.has(e.id)).sort(byAge)[0];   // (one the pool took: signed as it should be)
   const at = relays.map(normalizeURL);   // (the pool opens a relay at that same spelling)
-  return { events, copies: [...new Set(at.map(holds).filter((e) => e !== undefined))].sort(byAge), silent: relays.filter((_, i) => !done.has(at[i]) && !holds(at[i])), reached };
+  return { events, copies: [...new Set(at.map(holds).filter((e) => e !== undefined))].sort(byAge), heldBy, silent: relays.filter((_, i) => !done.has(at[i]) && !holds(at[i])), reached };
 }

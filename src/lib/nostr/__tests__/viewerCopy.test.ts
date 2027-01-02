@@ -34,12 +34,12 @@ const A = sent(plan(5000), 0), B = sent(plan(6000), 60);   // the owner's copy, 
 type Say = (message: unknown[], after?: number) => void;
 /** What a relay does with a question (the live line's has a `since`), and how long it takes to be reached; one that isn't here can't be. */
 type Way = ((say: Say, id: string, filter: { since?: number }) => void) & { opens?: number };
-let relays: Record<string, Way> = {}, asked = 0;
+let relays: Record<string, Way> = {}, asked = 0, sockets: Socket[] = [];
 class Socket extends EventTarget {
   static OPEN = 1; readyState = 0; url: string;
   onopen: (() => void) | null = null; onmessage: ((m: { data: string }) => void) | null = null; onclose: ((e: object) => void) | null = null; onerror: (() => void) | null = null;
   constructor(url: string) {
-    super(); this.url = url; asked++;
+    super(); this.url = url; asked++; sockets.push(this);
     setTimeout(() => {
       if (this.readyState !== 0) return;
       if (!relays[this.name()]) { this.readyState = 3; this.onerror?.(); return; }
@@ -312,5 +312,16 @@ describe('⭐ the viewer\'s copy — after a silence', () => {
     const slow = everyone(thenSays(() => removal(600), 3500));
     expect([await ask(slow), await ask(slow)], 'GIVEN LONGER').toEqual([['unanswered', null, true], ['shown', 5000, false]]);
     openViewerSync(); await wait(20_000); expect(screen(), 'GIVEN LONGER the live line').toBeNull();
+  });
+
+  it('⭐ THE LINE COMES BACK, A VIEWER\'S (Batch 7) — left in front, nobody touching it and nothing asked: its line hung up on, the owner\'s removal sent meanwhile shows 5 s on; dead without a word, within five minutes. Closed, it opens no more', async () => {
+    // Mutations: a line opened once and no more → red, both: a removed viewer keeps the figures on a screen left on; kept up after it is closed → red
+    const keeps = (e: Sent): Way => (say, id, { since = 0 }) => { if (e.created_at >= since) say(['EVENT', id, e]); say(['EOSE', id], 11); };
+    for (const [how, soon, then] of [['hung up on', 4000, 2000], ['dead without a word', 200_000, 50_000]] as const) {
+      newPhone(); await ask(everyone(holds(A))); relays = everyone(NONE); sockets = []; openViewerSync(); await wait(60_000);
+      relays = everyone(keeps(removal(now()))); if (how === 'hung up on') for (const s of sockets) { s.readyState = 3; s.onclose?.({}); }
+      await wait(soon); const before = screen(); await wait(then); expect([before, screen()], `THE LINE COMES BACK, A VIEWER'S ${how}`).toEqual([5000, null]);
+      closeViewerSync(); asked = 0; await wait(3_600_000); expect(asked, `THE LINE COMES BACK, A VIEWER'S ${how}, closed`).toBe(0);
+    }
   });
 });

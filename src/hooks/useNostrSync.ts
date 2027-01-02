@@ -89,9 +89,10 @@ export function useNostrSync(opts?: { live?: boolean }) {
 
   useEffect(() => {
     if (viewerMode || !backupGateOk) return;   // no visibility/focus listeners → no openLiveSync, no auto syncNow
+    const openLine = () => { if (live && document.visibilityState === 'visible') openLiveSync(); };   // Batch 7 — in front only: the network can come back while the app is put away, and a line keeps itself up
     const handler = () => {
       if (document.visibilityState === 'visible') {
-        if (live) openLiveSync();
+        openLine();
         syncAtOnce();
       } else if (live) {
         closeLiveSync();
@@ -100,15 +101,15 @@ export function useNostrSync(opts?: { live?: boolean }) {
     // A visible desktop tab never fires visibilitychange — focus covers app/window switches.
     const onFocus = () => {
       syncAtOnce();
-      if (live) openLiveSync();   // idempotent — covers missed opens
+      openLine();   // idempotent — covers missed opens
     };
     // An OS-level network reconnect (e.g. iOS airplane-mode toggle while foregrounded) fires neither
     // visibilitychange nor focus — the tab never hides/shows and the window never loses/regains focus.
     const onOnline = () => {
       syncAtOnce();
-      if (live) openLiveSync();   // idempotent — mirrors onFocus's "covers missed opens"
+      openLine();   // idempotent — mirrors onFocus's "covers missed opens"
     };
-    if (live && document.visibilityState === 'visible') openLiveSync();
+    openLine();
     document.addEventListener('visibilitychange', handler);
     window.addEventListener('focus', onFocus);
     window.addEventListener('online', onOnline);

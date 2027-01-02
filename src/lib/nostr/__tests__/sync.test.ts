@@ -258,7 +258,7 @@ describe('fetchAndSync', () => {
 
   it('P3: records payload carrying dayLog → setDayLog + setDeletedDayEvents called with the merged values', async () => {
     resetStore();   // local dayLog [] / deletedDayEvents {}
-    const recent = Date.now() - 1000;   // within the 90-day TTL so it survives GC
+    const recent = Date.now() - 1000;
     const dl = [{ id: 'd1', date: '2026-01-05', ts: 111, kind: 'cbCollateralReading', cbCollateral: 1.7 }];
     mockPool.querySync.mockResolvedValue([
       makeEvent('personal-bloc:records:v1', 700, { entries: [], deletions: {}, dayLog: dl, dayLogDeletions: { gone: recent } }),

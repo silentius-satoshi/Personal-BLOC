@@ -8,6 +8,7 @@ import { CB_LLTV } from '../../simulation/runCoinbaseLoan';
 import { cbBarLevel } from '../../simulation/cbMetrics';
 import { deriveSafetyView, selectSafetyViewInputs, LEVEL_COLOR } from '../../simulation/safetyView';
 import { todayLocalISO, fmtLtvPct } from '../../utils/format';
+import { MonthsNotIn } from '../Entry/MonthsNotIn';
 import { useSeenAsViewer } from './seenAsViewer';
 import styles from './LedgerFace.module.css';
 
@@ -143,6 +144,7 @@ export default function LedgerFace() {
           <button type="button" className={styles.actionBtn} onClick={downloadCsv}>Download .csv</button>
         </div>
       )}
+      <MonthsNotIn />
 
       {rows.length === 0 ? (
         <div className={styles.empty}>No months logged yet.</div>

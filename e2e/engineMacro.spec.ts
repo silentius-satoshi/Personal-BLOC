@@ -1078,7 +1078,7 @@ test.describe('the Engine · Macro (BL61 step 2)', () => {
     const saved = (): Promise<number | undefined> => page.evaluate(() =>
       (JSON.parse(localStorage.getItem('personal-bloc-store') ?? '{}') as { state?: { btcPrice?: number } }).state?.btcPrice);
     await expect.poll(saved, { message: 'STOP MOVES premise: the new price is saved — so the run is new' }).toBe(55000);
-    await expect(lamp(page, 'plan'), 'STOP MOVES premise: the new run sells next month').toHaveAttribute('aria-label', 'Plan: on this path Coinbase sells coins in Dec 2026.');
+    await expect(lamp(page, 'plan'), 'STOP MOVES premise: the new run sells next month').toHaveAttribute('aria-label', `Plan: on this path Coinbase sells coins in ${new Date().toLocaleDateString('en-US', { month: 'short', year: 'numeric' })}.`);   // (the clock runs: this month, by it)
     await expect(play, 'STOP MOVES Play stops').toHaveAttribute('data-playing', 'false');
     await expect.poll(() => month(page), { message: 'STOP MOVES …at the stop, not where it stood' }).toBe(1);
     await expect(play, 'STOP MOVES …and offers to play again there').toHaveAttribute('aria-label', 'Play the plan again');

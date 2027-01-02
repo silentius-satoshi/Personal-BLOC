@@ -422,13 +422,15 @@ src/
                                     # session's journal pull, records:v1 only (recordsDirty stays); after it, publishJournal:
                                     # the changed pages one at a time, then the manifest (the relays' copies + carried
                                     # listings), then the records:v1 bridge (whole while ≤ 40,960 B plain, else the stub;
-                                    # best-effort) — every one newer than every journal event the device has seen
+                                    # best-effort, and since Batch 7a only with a page or the manifest) — every one newer than every journal event the device has seen
                                     # (known.seenAt + 1: a device whose clock runs behind still lands). recordsDirty clears
                                     # only if the journal is unchanged (reference test). Batch 3b: after that pull it looks first
                                     # (journalReadFirst; too few relays answered → nothing goes out, dirty kept, Reconnect), and a month
                                     # not in yet stays here (`waits`), records:v1 with it: the rest goes, dirty kept, lastRefusal 'unread'
                                     # (monthsUnread(), syncNow's UNREAD, no Reconnect). refusedForSize(channel): a
                                     # PayloadTooLargeError clears the channel's dirty flag and never raises Reconnect
+                                    # Batch 7a: sendAloneAgain — a page, or the manifest, that one relay alone holds is sent again,
+                                    # quietly, and an entry not yet sent goes first (§ Sync Architecture, "reaches every device, and stays")
                                     # 5c: while planLoad.planMissing — a signed-in owner device that hasn't loaded the
                                     # plan — publishPlanEventsNow and publishRecordsOnce return false with lastRefusal
                                     # 'held' (heldWithoutPlan(channel)) before setNostrSyncing, the dirty flags kept (the
@@ -476,10 +478,11 @@ src/
     journalPages.ts                 # 5b — PURE (+ WebCrypto SHA-256): the journal's v2 layout. One page per calendar month
                                     # (records:v2:<YYYY-MM>, '.2'… past JOURNAL_PAGE_BUDGET_BYTES 32,768; 'undated' for a
                                     # date that isn't YYYY-MM or YYYY-MM-…), items in a fixed order; the manifest (records:v2:manifest — every
-                                    # page's {n, h} + the tombstones); fingerprint = 16 hex of SHA-256 over canonicalJson;
+                                    # page's {n, h} + the tombstones); fingerprint = 16 hex of SHA-256 over canonicalJson (src/utils/);
                                     # the readers (parseV1Records — every v1 form, parseManifest, parsePage); unionParts
                                     # (the relays' parts as ONE state, tombstones not applied: the pull's single merge
-                                    # applies them and the TTL once, as before 5b);
+                                    # applies them once, and says which are kept); withoutOldNotes (Batch 7a: a journal less the
+                                    # old tombstones that the other one lacks — no reason to send);
                                     # pagesToFetch / pagesToPublish / relayListing; the records:v1 bridge (V1_STUB,
                                     # v1BridgeTarget); journalSizes (DevPanel). Pinned by __tests__/journalPages.test.ts
     journalState.ts                 # 5b — store-free session state: what this device knows the relays hold (page
@@ -492,7 +495,10 @@ src/
                                     # relays held it before (`had`), while any month waits?
                                     # taken — the manifests and records:v1 copies merged in here, by id; heard + answeredLook(known,
                                     # relays) — who answered the journal's last look, for a minute; setJournalRead / journalReadFirst —
-                                    # the look before a send, given by sync.ts as it loads (as pullGate's setLook)
+                                    # the look before a send, given by sync.ts as it loads (as pullGate's setLook). Batch 7a: alone — the
+                                    # pages, and the manifest (JOURNAL_LIST), that one relay alone was seen to hold, how often each was sent
+                                    # again and when (seenOn notes it); monthsNotIn / setMonthsNotIn / onMonthsNotIn — the months that the
+                                    # screens say are not all here yet (Entry/MonthsNotIn.tsx)
     syncGuard.ts                    # 5b — store-free: guardPayload (refuse past PLAIN_STEP_BYTES, record the d-tag; a
                                     # payload that fits clears it) · PayloadTooLargeError · channelOf · the blocked-channel
                                     # registry (getBlockedChannels — stable for useSyncExternalStore, subscribeBlocked,
@@ -702,8 +708,10 @@ src/
                                     # pullJournal (records:v1 + the v2 manifest → the changed pages, every page on the
                                     # session's first pull, one retry → mergeRecords into the journal as it is NOW → the known
                                     # state → behind? dirty + repair; lazy migration with no manifest); pullJournalNow +
-                                    # scheduleJournalPull (1.5 s) for the live sub. Batch 3b: the pages are asked for through
-                                    # askRelays (fetchPages → { pages, all }: `all`, enough relays said they were done — saidEnough);
+                                    # scheduleJournalPull (1.5 s) for the live sub, and every two minutes, in front, while a month is
+                                    # not in (Batch 7a). Batch 3b: the pages are asked for through askRelays (fetchPages →
+                                    # { pages, missing, all }: `all`, enough relays said they were done — saidEnough; `missing`, without it a page
+                                    # older than the one listed too, Batch 7a); onOneAlone (Batch 7a) — is this on one relay alone, where two said;
                                     # setJournalRead, the look before the journal goes out; a pull that brings entries owes the
                                     # viewers a copy; one in which no relay showed a journal and not all said "none" notes nothing
                                     # (Found.none). Does NOT manage the reconnect flag
@@ -721,9 +729,9 @@ src/
                                     # included); nothing of this key's → none, and the
                                     # device still waits — its owner decides ("Start a new plan"). A plan event the loop
                                     # never reached (a decrypt failure on prefs first) → unreadable · not-reached
-    askRelays.ts                    # Sharing (BL74, call 3) — one question to a key's relays → { events, copies, silent, reached }:
+    askRelays.ts                    # Sharing (BL74, call 3) — one question to a key's relays → { events, copies, heldBy, silent, reached }:
                                     # what they showed; of the event of one d-tag, the copy each holds as the asking ends (a question
-                                    # stays open till then: one replaced meanwhile isn't held); and which have not answered about it: neither SAID
+                                    # stays open till then: one replaced meanwhile isn't held); how many of them showed an event (`heldBy`, Batch 7a); and which have not answered about it: neither SAID
                                     # they were done (EOSE, heard on each one's own socket) nor shown their copy of it. ⚠ nostr-tools'
                                     # querySync gives one answer — nothing — for a relay that holds nothing, one that refuses the
                                     # question (CLOSED) and one whose time runs out. An asking that a sleep broke off is no answer
@@ -734,7 +742,11 @@ src/
     liveSync.ts                     # foreground-only live relay subscription — module singleton (openLiveSync/
                                     # closeLiveSync); transport only — plan and prefs events → applyRemoteEvent; a journal
                                     # event (records:v1 or the v2 manifest, 5b) → scheduleJournalPull, its own echo skipped by
-                                    # id; opened on visible, torn down on hidden, fresh since−60s each open; four d-tags
+                                    # id, and since Batch 7a what was taken in here before, the plan's and the prefs' too (a line opened
+                                    # afresh is sent the last ones again); opened on visible, torn down on hidden, kept up in between by liveLine.ts; four d-tags
+    liveLine.ts                     # Batch 7a — keepLine(relays, filter, onevent, name, waitMs?) → { close, again }: one line to the relays that is
+                                    # up for as long as the app is in front, the owner's (liveSync) and a viewer's (viewerSync) alike: opened
+                                    # again once every relay has hung up, and afresh every five minutes (§ Live Sync). Store-free
     viewerSync.ts                   # Viewer Access Phase 2 (READ-ONLY) — the mirror of liveSync, but reads the
                                     # OWNER's snapshot (authors:[viewerWriterPubkey], #d:[viewerDTag(myPubkey)] — M2
                                     # per-viewer addressing; getViewerPubkeyHex() computes the viewer's own pubkey from
@@ -743,7 +755,7 @@ src/
                                     # 'shown' | 'none' | 'unanswered' | null, no ask made: rules sync.md, "What wipes a viewer's
                                     # copy"; never rejects. A removal acts at the first relay's word, and is noted on the
                                     # device past a restart and a sign-out: 'bloc-viewer-removals', a hash and a date)
-                                    # + open/closeViewerSync (singleton live sub; the first answer after a silence opens it anew) →
+                                    # + open/closeViewerSync (singleton live sub, kept up by liveLine.ts since Batch 7a; the first answer after a silence opens it anew) →
                                     # applyViewerEvent → read-only hydrate (applyViewerSettings — VIEWER_SETTINGS_FIELDS,
                                     # 4e; was hydrateSettings/setMonthlyLog/
                                     # setDeletedMonths/setStrike*); NEVER publishes/dirties. P3/C-P4 (BUG3): raw-sets
@@ -1007,7 +1019,7 @@ vercel.json                         # Catch-all rewrite → index.html (required
   What holds now:
   - **The relays are looked at right before each send** (`pullGate`'s `lookFirst`, the first line of `publishPlanOnce` and of
     `publishViewerSnapshotNow`). ⚠ An edit goes out two seconds after it is made, an entry's copies right after the journal's pages,
-    and neither had a pull before it: a device left in front whose live subscription had dropped (nothing opens one again until the app is hidden
+    and neither had a pull before it: a device left in front whose live subscription had dropped (until Batch 7a nothing opened one again before the app was hidden
     and shown) sent its older plan over what another device had changed hours before. A viewer removed was back in the relays' list, and was
     sent the plan at every entry and edit after it: the next sync read this device's own copy back, and found nothing amiss, until the
     device that had removed them was opened again (found by reading, in Claude Code's plan of v1.3; seen on two devices open at once, and in a browser).
@@ -1136,11 +1148,13 @@ vercel.json                         # Catch-all rewrite → index.html (required
   fingerprint differs (every listed page on the session's first pull — the full check). The parts become ONE state
   (`unionParts`: each id's newest copy, each tombstone at its newest, none applied) and merge ONCE through
   `mergeRecords`, as `records:v1` did, into the journal as it is NOW (read again after the fetch; no await before the
-  apply): per month, the newest `updatedAt` (fallback `loggedAt`) wins, an exact tie → local iff
-  `recordsDirty`; per day event (by id), the higher `ts` wins, an exact tie → local; a tombstone strictly newer than the
+  apply): per month, the newest `updatedAt` (fallback `loggedAt`) wins; per day event (by id), the higher `ts` wins; of two
+  copies under ONE stamp, the one that `standsOver` the other by what the two say (Batch 7a); a tombstone strictly newer than the
   surviving copy deletes it, and a copy at or after its tombstone survives (re-log, edit-after-delete) and drops it;
-  90-day tombstone GC. Applied verbatim (`btcHeld` is recorded per entry, never re-chained). If the next publish would
-  write anything, `recordsDirty` + the repair — but not the very journal this device sent, and the relays took, in the last ten minutes (`JournalKnown.sent`), where one of them did not answer: the one that
+  of each kind the newest 400 tombstones are kept, however old, and any under 90 days (`NOTES_KEPT`, Batch 7a; until then all went
+  at 90 days). Applied verbatim (`btcHeld` is recorded per entry, never re-chained). If the next publish would
+  write a page or the manifest, `recordsDirty` + the repair — but never for the bridge alone, nor for an old tombstone that one side
+  lacks (Batch 7a); and not the very journal this device sent, and the relays took, in the last ten minutes (`JournalKnown.sent`), where one of them did not answer: the one that
   does may keep an old one for good, and take nothing. Where all answer it is put right at once. With no journal on the relays, nothing merges. NO receive gates.
 - **The journal looks before it goes out, and never writes over what it hasn't read** (Batch 3b; the full rule: `docs/claude/rules-in-full.md`, THE READ, THEN THE WRITE). A journal
   event is replaceable: sent by a device that had not heard the last entry, it stood in for the newer one, and since Batch 3 the balance went with it. Two roads led there, both played on
@@ -1149,21 +1163,37 @@ vercel.json                         # Catch-all rewrite → index.html (required
     one where there are fewer (`saidEnough`); else the question is put once more, with 12 s, and then the entry stays unsent and Reconnect says so. What it costs: one question to each relay an entry, and with nothing new no decrypt — a
     remote signer is asked for nothing more than before. A relay that hung is not waited for again for a minute (`answeredLook`), but in the longer question.
   - **A month not in yet** (`known.unread`, `waits`). The pages are asked for through `askRelays`, so a page that did not come in can be told from one that is gone. Where too few relays were done its whole month waits: its pages keep
-    their place in the manifest as they stood, none of this device's own goes out, nor does `records:v1`; the other months go. What came in is merged. The rest are asked for at once only after a pull that changed this device's journal, else at the next pull; the entry
-    stays unsent meanwhile (UNREAD, no Reconnect). No screen says so: the log names the months, and DevPanel shows `recordsDirty`. An entry given a day in that month takes the page it was on along: that page waits too, or the entry would be on
+    their place in the manifest as they stood, none of this device's own goes out, nor does `records:v1`; the other months go. What came in is merged. The rest are asked for at once only after a pull that changed this device's journal, else every two minutes in front (Batch 7a); the entry
+    stays unsent meanwhile (UNREAD, no Reconnect). The screens that add the journal up say so (Batch 7a, below); the log names the months, and DevPanel shows `recordsDirty`. An entry given a day in that month takes the page it was on along: that page waits too, or the entry would be on
     none. And where another device moved it, this one, which still has it on the old page, sends no page that the relays have held before (`known.had`): two devices sent one to and fro, some forty events a minute, until the month was in.
   - **A pull that brings entries owes the viewers a copy** (`viewerCopiesOwed`): the pull still sends no entry and no word of the plan.
   - ⚠ What it leaves: four relays or more (two answers can miss the two that took the last entry; asking for all but one would stop the journal whenever two are down); the one send before a session's first pull is done (`records:v1` alone, which every
     reader merges); two devices within the same few seconds, until the other, still open, hears it and sends again.
   Pinned by `journalReadFirst.test.ts`, and played over real sockets outside the repo: random histories on failing relays, 10 of 72 lost an entry called sent on `main`, none here.
+- **An entry reaches every device, and stays** (Batch 7a, BL105; spec `pbloc-spec-batch-7a-v1`; the full rules: `docs/claude/rules-in-full.md` § `sync.md`, the rows THE JOURNAL SYNCS AS PAGES, THE READ,
+  RECORDS MERGE and THE LIVE LINE). Five ways in which an entry was doubtful, missing without a word, or back, each measured on `main` first (the sixth, a line that dropped, is § Live Sync's):
+  - **One answer to every merge.** Two devices whose clocks ran behind an entry both stamp their correction one past it: the same stamp, two copies. Each kept its own and sent it, for good. Of two copies under one stamp the same one
+    stands on every device, decided by what they say (`standsOver`, in `mergeRecords` and `unionParts`). A restore still keeps the device's own.
+  - **A deletion stays.** Its tombstone went at 90 days, and a device put away for longer brought the entry back, its balance with it. Kept by count now, not by the clock: of the same tombstones every device keeps the same 400, so two
+    that agree on the journal agree on the manifest. An old one is never by itself a reason to send (`withoutOldNotes`): an app from before drops it from the manifest, and would be answered for good. ⚠ Left: what was forgotten before this build; more than 400 old deletions of a kind;
+    an app from before still forgets.
+  - **On one relay alone** (`known.alone`, `sendAloneAgain`). One relay's yes sends a page; "sent" is two. A pull that saw a page, or the manifest, on one alone, where two said what they have, has it sent again: at once, after 1, 2, 5, 15 and 30 minutes, then every 30 while the app is in
+    front. Quietly: it counts as sent, and where the others refuse it for good nobody is told to reconnect. One a turn in the journal's lane, after a look; an entry not yet sent goes first. Two relays' yes ends it, whatever they show.
+  - **The bridge goes along, never alone.** `records:v1` is sent only where a page or the manifest was: beside a page too big to send, or an app from before, two devices each put their own copy back, 351 events each in ten quiet minutes. (Before a session's first pull it still goes out alone.)
+  - **A month that is not in is said** (`monthsNotIn` → `Entry/MonthsNotIn.tsx`): one quiet line on the Dashboard, both Journal pages and the Ledger, the owner's only, naming one month or two, or counting them. Only where this device lacks something of it: a page that it has held as the list has
+    it since the app was opened, or read, or sent, lacks nothing. It is asked for every two minutes in front, whether the last question was answered or not, and the line goes once it is in. A page OLDER than the one listed (a relay that missed the last was the only one to answer) is merged, and the month is not in: taken for
+    the listed one, this device's next entry in that month went out over the newer page.
+  What it costs: an idle window opens its line afresh every five minutes (12 connections an hour to each relay) and asks for nothing of the journal; on one relay alone, a look and a send by the clock above; a month not in, 30 rounds an hour.
+  ⚠ What it leaves: two clocks a minute or more apart (a deletion against a correction it hasn't heard); a dead line, up to five minutes; a page every relay refuses holds up what was logged after it; a page no relay has isn't named.
+  Pinned by `liveLine.test.ts`, `useNostrSyncLine.test.ts`, `journalReadFirst.test.ts`, `journalSweep.test.ts` (THE JUDGE: invented histories of two and three devices), `mergeRecords.test.ts`, `journalPages.test.ts`, `monthsNotIn.test.tsx` and `e2e/journalArrives.spec.ts`.
 - **The sync's clocks** (A3-6): every stamp the journal writes over an entry — an edit (past the event's own stamp and
   its Strike move's own reading's), a delete, an Undo, a month's write, its delete — is `nextJournalStamp`: at least one
   past every stamp it supersedes (the plan's `nextPlanEventTs` guard), so a slow clock's delete, correction or sign-off
   holds at the merge. And the owner's three merged channels publish newer than the copy last seen — the journal's pages
   and manifest (`seenAt + 1`, 5b), the plan (`lastPlanEventsSyncAt + 1`), the prefs (`lastPrefsSyncAt + 1`) — so a slow
   clock's write lands on a relay that keeps the newer copy. Not floored: a viewer's snapshot or revocation across devices
-  (A3-3's re-tombstone covers the case that matters) and the NIP-65 relay list. The tombstones' 90-day GC is unchanged:
-  a deleted entry coming back after it (A3-5) is its own item. Pinned by `syncClocks.test.ts` (⭐ DELETE, ⭐ EDIT,
+  (A3-3's re-tombstone covers the case that matters) and the NIP-65 relay list. (A deleted entry coming back once its
+  tombstone was 90 days old, A3-5, was its own item: Batch 7a, above.) Pinned by `syncClocks.test.ts` (⭐ DELETE, ⭐ EDIT,
   ⭐ OWN READING, ⭐ UNDO, ⭐ SIGN-OFF, ⭐ RE-LOG, ⭐ MONTH DELETE, ⭐ PLAN, ⭐ PREFS) and `mergeRecords.test.ts` (⭐ STAMP).
 - **The sync fixes' leftovers** (5d; spec `pbloc-spec-sync-leftovers-v1`; pinned by `planPublishLane.test.ts`):
   - *One plan publish at a time, only while something is unsent* (`publishPlanEventsNow` → `publishPlanOnce`, in a
@@ -1200,7 +1230,7 @@ vercel.json                         # Catch-all rewrite → index.html (required
     unsent" is not a success: the publish ahead in the lane refused for its size clears `planDirty` too, so the one
     behind it returns false with the size refusal — `syncNow` then logs "too large to sync", never "sync ok".
   - *The plan's floor is the NEWEST copy seen* (`sync.ts`): `lastPlanEventsSyncAt` is a max, as the journal's `seenAt`
-    is. An older copy is applied too — the live sub takes any event of the last minute in arrival order, and a pull takes
+    is. An older copy is applied too — the live sub takes any event of the last minutes in arrival order, and a pull takes
     what the relays that answered hold — and no longer sets the floor back under a copy already seen. A publish's OWN
     stamp is a max too, the plan's and the prefs': a newer copy applied while the event was going out stays the floor
     (set back under it, the plan's next edit could be stamped below that copy, and an older `prefs:v1` arriving later
@@ -1262,12 +1292,18 @@ vercel.json                         # Catch-all rewrite → index.html (required
 
 Foreground-only relay subscription so the other device's publishes apply in ~seconds. Principles:
 - **Durable state, ephemeral connections** — the sub is disposable: created on foreground, torn down on
-  hidden, recreated with a fresh `since` every time. No keepalives, no reconnect state machines.
+  hidden, and never open while the app is put away. No keepalives.
+- **It is up for as long as the app is in front** (Batch 7a; `liveLine.ts`'s `keepLine`, the owner's line and a viewer's alike). Until then it was opened once, and a line that
+  dropped was never opened again: on a window left open another device's entry came only with the next sync. When every relay has hung up it is opened again after 5, 15, 30 and then every 60 seconds
+  (a line that stood a minute starts that count over); and however well it seems, afresh every five minutes, on `focus` and on `online` (unless it is under a minute old): a socket that died without a word says nothing, nor does one relay of three. The old line goes
+  once the new one has reached a relay and its question has ended: two for a few seconds, never three. So a line that dies in silence is made good within five minutes.
 - **One apply path, two feeds** — every event goes through `applyRemoteEvent` (sync.ts), same as the
   batch pull; batch and live are transports only, zero new semantics. 5b: a journal event (`records:v1` or the
   manifest) schedules the journal pull instead (debounced 1.5 s; the device's own echo skipped by id).
-- **Overlap is free, gaps are expensive** — `since = now − 60s` deliberately overlaps the batch path;
-  appliers are idempotent/monotonic, and self-echo of our own publishes no-ops naturally (plan-events echo
+- **Overlap is free, gaps are expensive** — the first line asks from `now − 60s`, deliberately overlapping the batch path; one opened in its place,
+  from TWENTY MINUTES before the opening of the last one that reached its relays (two of three). Not from its own opening: what a dead line missed, or one that reached nobody, would never be asked for. And not from a minute before: an event is dated by the clock of the device that
+  sent it, and one six minutes behind fell between two lines. With no line yet that reached them, it asks for all there is. At most four events a relay; what was taken in here before is skipped by its id (`applied`, `planTaken`, the journal's `taken`), so none of it costs a signer's answer.
+  Appliers are idempotent/monotonic, and self-echo of our own publishes no-ops naturally (plan-events echo
   unions to identity, prefs echo fails the watermark, the journal's echo is skipped by id).
 - **Don't ring a dead phone** — the live handler skips decrypt attempts while `nostrReconnectNeeded` is
   set; the post-re-auth batch sync catches up.
@@ -1290,11 +1326,13 @@ Seven entry points — all funnel into `syncNow()` — plus a receive-only live 
 | Cold launch | `useNostrAutoRestore` (optimistic auth, reverts only if restore failed with no signer) |
 | Tab visibility | `useNostrSync` visibilitychange → visible |
 | Window focus | `useNostrSync` window `'focus'` → `syncAtOnce`: a sync, and what the retry is letting rest goes at once (so for the tab, the network and the button too; not for the retry) — a visible desktop tab never fires visibilitychange; focus covers app/window switches |
-| Network reconnect | `useNostrSync` window `'online'` → `syncAtOnce` (+ openLiveSync when live) — catches an OS-level reconnect that fires neither visibilitychange nor focus. **DESKTOP-ONLY in practice: iOS standalone PWAs NEVER fire `online`** (`navigator.onLine` stays true through an airplane-mode cycle, device-verified Jul 2026) → the dirty-gated retry below is the iOS self-heal |
+| Network reconnect | `useNostrSync` window `'online'` → `syncAtOnce` (+ openLiveSync when live and in front: the line is opened afresh, Batch 7a) — catches an OS-level reconnect that fires neither visibilitychange nor focus. **DESKTOP-ONLY in practice: iOS standalone PWAs NEVER fire `online`** (`navigator.onLine` stays true through an airplane-mode cycle, device-verified Jul 2026) → the dirty-gated retry below is the iOS self-heal |
 | Dirty-gated retry | `useNostrSync` second effect (`scheduleDirtyRetry`; its chain is `retryLadder`, a viewer's hook's too since BL96) — while `syncDirty({ recordsDirty, planDirty, prefsDirty, pendingRevocations })` (any unpublished channel or a pending viewer revocation; 4e — until then it watched `settingsDirty`, which nothing had set since 4c, so an offline plan edit had no retry, F2), or the viewers' copies alone are owed (`viewerCopiesOwed`; the sharing piece, § Sync Architecture), a self-rescheduling backoff (5s→10s→20s→40s→60s, cap 60s) re-invokes `triggerSync` — for the copies alone `publishViewerSnapshotNow` (`owedNow`): a look at the list, and no sync. **live instance only** (AppShell's `{live:true}` mount — a bare SettingsMain mount must not double-publish) + viewerMode-off + backup gate satisfied + **authenticated** (4e, G1: `isAuthenticated` stays false behind the LocalUnlockGate until the tap, and a tick there would reach `restoreSigner` → Face ID with no gesture, which iOS 17.4+ allows; the unlock flips it, re-arms the chain and runs `syncNow` itself). `triggerSync` itself is not gated (the focus / visibility / online handlers on a locked device are a separate queued item). Visible ticks call triggerSync + advance backoff; hidden ticks skip the call and hold the current delay (iOS freezes hidden timers anyway). A flag transition restarts at 5s; a successful publish clears the flags → the chain tears down. The ONLY self-heal on iOS for a publish that failed offline (see Network reconnect) |
-| Live subscription | `liveSync.ts` while visible — receive-only transport (no syncNow); applies the other device's publishes in ≈1s desktop / 2–3s iOS (NIP-46 decrypt); 5b: a journal change lands after a 1.5 s debounce and a pull of the changed pages |
+| Live subscription | `liveSync.ts` while visible, kept up by `liveLine.ts` (Batch 7a) — receive-only transport (no syncNow); applies the other device's publishes in ≈1s desktop / 2–3s iOS (NIP-46 decrypt); 5b: a journal change lands after a 1.5 s debounce and a pull of the changed pages |
 | Manual button | "↻ Sync now" in Settings (via `useNostrSync().triggerSync`) |
 
+- Two clocks of the journal's own run beside them, in front only, and neither is a `syncNow` (Batch 7a): a month that is not in is asked for every two minutes (`scheduleJournalPull`), and what one relay alone
+  holds is sent again (`sendAloneAgain`)
 - Reconnect affordance is **two-stage**: first tap retries (`triggerSync`); only if the retry still
   fails does the button escalate to "⚠ Re-authorize" (`reconnectNostr`) — transient failures recover
   without burning a NIP-46 session
@@ -1309,7 +1347,7 @@ Seven entry points — all funnel into `syncNow()` — plus a receive-only live 
 | `personal-bloc:settings:v1` | (was: the settings fields) | **RETIRED at 4e** — nothing publishes or reads it; stale copies stay on the relays, inert (the pull and the live sub ask only for records / the journal manifest / plan-events / prefs). It was 4c's one-way write-through BRIDGE (published from current state in `publishPlanEventsNow`'s success; read as authority only on an empty-log device) |
 | `personal-bloc:plan-events:v1` | **4c** `{ events: PlanEvent[] }` — the append-only plan log, NIP-44 self-encrypted — **the only plan channel since 4e** | Any plan-field setter via `emitPlanSets` (marks `planDirty`, 2s debounce → `publishPlanEventsNow` → compact → publish → viewer fan-out + revocation flush → parity); retried by `syncNow` and the iOS retry while dirty. Pull = union-by-id + fold-to-state, order-independent (NO watermark) |
 | `personal-bloc:prefs:v1` | **4c** `{ tabOrder, hiddenTabs, simpleMode, btcBuyingUnit }` + **BL15** `venueColors` (absent until a device chooses colours — JSON drops the undefined) | The 5 prefs' setters (BL15's `setVenueColor` / `resetVenueColors` among them) via `emitPrefs` (marks `prefsDirty`, 2s debounce → `publishPrefsNow`); tiny whole-object LWW; pull applies via `hydratePrefs` (PREFS_FIELDS — only the 5 prefs can land; `venueColors` only as a plain object, and a key the object lacks is left as it is, so an older build's object never resets the colours) |
-| `personal-bloc:records:v1` | **5b: the bridge.** `{ entries, deletions, dayLog, dayLogDeletions }` — the whole journal while its JSON is ≤ 40,960 B; past it the stub `{ …empty, movedTo: 'personal-bloc:records:v2:manifest' }`, written once (a frozen copy would bring back a deleted entry once its tombstone aged out). Every pull still reads it (a pre-5b app writes only this); legacy forms readable | After the v2 publish, best-effort; before the session's journal pull, alone (recordsDirty stays) |
+| `personal-bloc:records:v1` | **5b: the bridge.** `{ entries, deletions, dayLog, dayLogDeletions }` — the whole journal while its JSON is ≤ 40,960 B; past it the stub `{ …empty, movedTo: 'personal-bloc:records:v2:manifest' }`, written once (a frozen copy would bring back a deleted entry once its tombstone was let go of). Every pull still reads it (a pre-5b app writes only this); legacy forms readable | After the v2 publish, best-effort, and only where that sent a page or the manifest (Batch 7a); before the session's journal pull, alone (recordsDirty stays) |
 | `personal-bloc:records:v2:<YYYY-MM>[.N]` | **5b — a page:** `{ v: 2, key, entries, dayLog }` — the month's items, ≤ 32,768 B plain (`.2`… past it; `undated` for a date that isn't `YYYY-MM` or `YYYY-MM-…`) | `publishJournal`: only the pages whose fingerprint differs from the relays' copy, one at a time |
 | `personal-bloc:records:v2:manifest` | **5b — the manifest:** `{ v: 2, pages: { key: { n, h } }, deletions, dayLogDeletions }` — every page the relays hold (+ carried listings) and the tombstones; the commit marker and the completeness oracle | After the pages, if it changed |
 | `personal-bloc:viewer:v2:<pubkeyHex>` | **Viewer Access — MODE-SHAPED (Viewer V2) + PER-VIEWER (M2).** `ViewerSnapshot` NIP-44-encrypted to EACH roster viewer's pubkey (`slot.pubkeyHex`), addressed to that viewer's own d-tag `viewerDTag(pubkeyHex)` = `personal-bloc:viewer:v2:<pubkeyHex>` — one live event per viewer (kind-30078 is per-author-per-d-tag, so a shared d-tag would overwrite). **CLEAN-CUT: the old `personal-bloc:viewer:v1` d-tag is deleted** (owner rotates + re-provisions after deploy). Default **C-safe**: `{ snapshotVersion:2, privacyMode:'safe', asOf, hasCbLoan, btcPriceAtSnapshot, thresholds, safety }` — health ratios/config/public price only, NO absolutes by construction. **C-trusted** (per-slot `tier:'trusted'`): the full `{ settings, records:{entries,deletions}, strike:{usd,btcAvail,rate}, cbCollateralBtc, strikeCollateralBtc, coldStorageBtc, strikeLastDepositISO }` + common (`strikeLastDepositISO` — the plan of record's Run 2, D9: the latest logged Strike deposit date, the viewer's 60-day hold) — the viewer applies `settings` through `applyViewerSettings` (`VIEWER_SETTINGS_FIELDS`, 4e). Pre-V2 (no `privacyMode`) reads as trusted | Fire-and-forget `void publishViewerSnapshotNow()` (M2 FAN-OUT: one publish per roster slot, `Promise.allSettled` isolation, payload built once per tier) in the success path of BOTH `publishRecordsNow` + `publishPlanEventsNow` (4e: until then, the settings bridge's success), AND on a tier toggle / adding a viewer; gated on the roster being non-empty; **log-only** on failure — NEVER touches the dirty flags/`nostrReconnectNeeded`/`nostrSyncing`. **Revoke** (`publishViewerRevocationNow(pubkeyHex)`, PER-SLOT) publishes THAT viewer's d-tag with an empty payload + `revoked: true` (tombstone) → the viewer wipes + exits (checked before the mode branch; replaceable, supersedes the old snapshot) |
@@ -1576,7 +1614,7 @@ a v17-migrant holder until the one-time wrap.
   wraps the key at rest (`viewerKeyWrapped`), sets `viewerMode=true` + `viewerWriterPubkey`, and lands in the
   simple-mode dashboard. (Historically Phase 2 had the viewer `generateSecretKey` its own key + show its npub
   for the owner to add — RETIRED at Handoff v4.)
-- **`viewerSync.ts`** (mirrors `liveSync.ts`): batch `fetchViewerSnapshot()` + a singleton live sub, both
+- **`viewerSync.ts`** (mirrors `liveSync.ts`): batch `fetchViewerSnapshot()` + a singleton live sub (kept up by `liveLine.ts` since Batch 7a), both
   filtered `{ kinds:[30078], authors:[viewerWriterPubkey], '#d':[viewerDTag(getViewerPubkeyHex())] }` (M2 —
   the viewer's OWN d-tag; SINGLE filter at 2.23.5).
   Builds one `NSecSigner(hexToBytes(viewerSecretKey).slice())` (**`.slice()` — the writer-signer ref bug**),
@@ -1740,11 +1778,11 @@ VIEWER_SETTINGS_FIELDS — an absent key is skipped, an unknown one ignored.)
 | `nostrBunkerUri` | string | ✅ | NIP-46 reconnect |
 | `nostrRelays` | string[] | ✅ | From NIP-65 discovery. **Option C: SYNCED** across the owner's devices as a plan event (also in `SETTINGS_FIELDS`/`buildSettingsPayload`); a folded list always applies (4e retired the receive guard); stripped from the viewer snapshot. **User edits go through `setNostrRelaysAndSync`** (set + a plan event → `planDirty` → publishes on its own); the plain `setNostrRelays` is retained RAW for the `syncNow` boot bootstrap (`fetchUserRelays` discovery) so fetched/default relays don't spuriously publish |
 | `lastRecordsSyncAt` | number | ✅ | Unix SECONDS (event.created_at) of the newest `records:v1` / v2 manifest seen (5b) — or of this device's last journal publish — observability ONLY, not a gate. Its setter is the journal pull's last step: since Batch 3 it works the two loans' balances out once more (a reading dated ahead may have come to its day), says nothing and sends nothing |
-| `recordsDirty` | boolean | ✅ | Publish-needed marker + merge tie-breaker ONLY (NOT a receive gate); set on local edit or when the relay is behind; cleared on successful publish |
+| `recordsDirty` | boolean | ✅ | Publish-needed marker ONLY (NOT a receive gate; until Batch 7a the months' tie-breaker in the merge too); set on local edit or when the relay is behind; cleared on successful publish |
 | `planDirty` / `prefsDirty` | boolean | ✅ (device-local) | Phase 4c — the plan / prefs publish-needed markers (set by `emitPlanSets` / `emitPrefs`; cleared on a successful publish — the plan's only if its log is still the one sent, 5d). With `recordsDirty` and a pending revocation they arm the iOS retry (`syncDirty`). `lastPlanEventsSyncAt` (unix seconds) never gates a pull — Settings → SYNC's "Plan synced" reads it, and it is the floor of this device's next plan publish (A3-6: one past the NEWEST copy seen — a max since 5d); `lastPrefsSyncAt` (unix seconds) is also the prefs pull's watermark — a `prefs:v1` applies only when newer. ⚠ `settingsDirty` / `lastSettingsSyncAt` (and 4d's `lastV1FallbackApplyAt`) were RETIRED at 4e — `partializeState` drops a pre-4e blob's copies |
 | `planLoaded` | boolean | ✅ (device-local) | 5c — does this device hold the owner's plan? Set when it applies the relays' plan (an empty log included), by `applyPlanBackup`, when it mints the key (`setKeyProvenance('generated')`), and by the owner's "Start a new plan" after a pull found nothing (`startNewPlanHere`) — **never inferred from an empty pull**. Cleared by a fresh store (Disconnect, the escape hatch), `clearViewerData` / `resetPlanToSeeds`, and the key stamp's `null` clear (a failed mint or import, Disconnect). A blob from before 5c derives it at hydration — a plan log and a plan sync time, or a minted key (`hydrateDeviceFlags`); with no blob nothing is derived. **NEVER synced.** While a signed-in owner device lacks it, `planMissing` (`lib/nostr/planLoad`) refuses every journal write and plan edit (but the `backupVerifiedAt` stamp), keeps relay edits local, and holds the plan, journal, viewer and relay-list publishes |
 | `restoreUndo` | RestoreUndo \| null | ✅ (device-local) | Restore (BL74) — the last restore's Undo record: the settings it changed, before and after. Never synced, in no backup or snapshot; cleared by `clearViewerData` and `resetPlanToSeeds`, void under another key. `docs/claude/backup.md` § Plan Import / Restore |
-| `deletedMonths` | Record<number, number> | ✅ | month → deletedAt (Unix ms) tombstones for synced deletes; cleared per-month on re-log; 90-day GC in merge |
+| `deletedMonths` | Record<number, number> | ✅ | month → deletedAt (Unix ms) tombstones for synced deletes; cleared per-month on re-log; the merge keeps the newest 400, however old, and any under 90 days (`NOTES_KEPT`) |
 | `nostrLogin` | string | ✅ | JSON NIP-46 login (bunkerPubkey/clientNsec/relays/pubkey) — reconnect-free restore |
 | `nostrSigner` | NostrSigner | ❌ | In-memory; recreated on restore |
 | `isAuthenticated` | boolean | ❌ | In-memory; reset on reload |

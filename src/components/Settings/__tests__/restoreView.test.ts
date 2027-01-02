@@ -88,7 +88,7 @@ describe('⭐ Restore\'s words', () => {
     expect(previewWarnings(counts(), 400), 'WARNINGS an old backup that brings nothing back says nothing').toEqual([]);
     expect(previewWarnings(counts({ days: tally({ broughtBack: 1 }) }), DELETED_NOTE_DAYS), 'WARNINGS at 90 days exactly: not yet').toEqual([]);
     expect(previewWarnings(counts({ days: tally({ updated: 1 }) }), 91)).toEqual([
-      'This backup is over 90 days old. It may bring back entries you deleted more than 90 days ago.',
+      'This backup is over 90 days old. It may bring back entries you deleted a long time ago.',
     ]);
     expect(previewWarnings(counts({ noOverlap: true, startDate: { from: '2026-01-01', to: '2025-06-01' } }), 1)).toEqual([
       'This backup doesn’t seem to be from this plan. Check you picked the right file.',

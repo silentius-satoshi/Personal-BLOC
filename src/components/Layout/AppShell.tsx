@@ -58,6 +58,7 @@ import { DailyModeView }     from '../Daily/DailyModeView';
 import { ViewerHomeView }    from '../Viewer/ViewerHomeView';
 import { NoPlanNotice }      from '../Entry/NoPlanNotice';
 import { BackupNagCard }     from '../Entry/BackupNagCard';
+import { MonthsNotIn }       from '../Entry/MonthsNotIn';
 import { ViewerPreview, PreviewLabel } from '../Viewer/ViewerPreview';
 import { OwnerHeader }       from './OwnerHeader';
 import { journalTab, type OwnerPage } from './ownerPages';
@@ -430,7 +431,7 @@ export function AppShell() {
         // backup nag gates keyProvenance === 'generated' && !gate — so at most one ever renders. (R2c-5b: the
         // nag no longer waits for logged data; an unverified generated key is the danger by itself.)
         // The nag's Dismiss is session-transient → it returns next launch while unsatisfied (the ladder).
-        notice={<><NoPlanNotice /><BackupNagCard /></>}
+        notice={<><NoPlanNotice /><BackupNagCard /><MonthsNotIn /></>}
         ownerNav={ownerHeader('dashboard')}
       />
     ) : simpleView === 'daily' ? (

@@ -17,6 +17,10 @@ export interface JournalCheck {
   v1:       'none' | 'full' | 'stub';  // what the relays hold on records:v1
 }
 
+/** Batch 7 — a page (or the list) that one relay alone holds: which one (its fingerprint), how often it was sent again from here, and when last. */
+export interface OnOne { h: string; tries: number; at: number }
+export const JOURNAL_LIST = 'list';
+
 export interface JournalKnown {
   pages:         Map<string, ManifestPage>;   // page key → the listing (count + fingerprint) of the copy the relays hold
   manifestH:     string | null;               // the relays' manifest's fingerprint; null when there is none
@@ -24,6 +28,7 @@ export interface JournalKnown {
   unread:        Set<string>;                 // the months of which a listed page did not come in, and too few relays said they were done (a weak line), or whose page an entry left for one of them: the whole month waits (`waits`)
   had:           Set<string>;                 // the pages the relays held before their last ones, read or sent here: their fingerprints
   taken:         Set<string>;                 // the manifests and records:v1 copies merged in here, by id: a look that finds no other opens none
+  alone:         Map<string, OnOne>;          // what one relay alone was seen to hold, by page key (JOURNAL_LIST: the list): sent again, quietly (`sendAloneAgain`)
   v1:            string | null;               // the records:v1 bridge on the relays: its content's fingerprint, 'stub', or null (none)
   seenAt:        number;                      // the newest created_at among the journal events seen or published (a floor:
                                               // every journal publish goes out newer — a device whose clock is behind
@@ -36,7 +41,7 @@ export interface JournalKnown {
 }
 
 const fresh = (): JournalKnown => ({
-  pages: new Map(), manifestH: null, unreadable: new Map(), unread: new Set(), had: new Set(), taken: new Set(), v1: null, seenAt: 0, sent: null, heard: null, pulled: false, fullCheckDone: false, check: null,
+  pages: new Map(), manifestH: null, unreadable: new Map(), unread: new Set(), had: new Set(), taken: new Set(), alone: new Map(), v1: null, seenAt: 0, sent: null, heard: null, pulled: false, fullCheckDone: false, check: null,
 });
 
 let owner = '';
@@ -52,9 +57,25 @@ export const monthOfPage = (key: string): string => key.split('.')[0];
 /** The hunt's G2 — does this page wait? One of its month did not come in: each of them keeps its place in the list as it stood, and none of that month goes out from here.
  *  Nor, while any month waits, does a page (`h`) that the relays have held before: what another device has taken off it since may stand in the month not in, and the two would send it back and forth. */
 export const waits = (known: JournalKnown, key: string, h?: string): boolean => known.unread.has(monthOfPage(key)) || (h !== undefined && known.unread.size > 0 && known.had.has(h));
+/** A pull saw this page (or the list): on one relay alone, or on two; undefined — too few said what they have: what was known of it stands. */
+export function seenOn(known: JournalKnown, key: string, h: string, one: boolean | undefined): void {
+  if (one === undefined && known.alone.get(key)?.h === h) return;
+  if (!one) known.alone.delete(key);
+  else if (known.alone.get(key)?.h !== h) known.alone.set(key, { h, tries: 0, at: 0 });
+}
 /** Those of these relays that answered the journal's last look, less than a minute ago, where not all did (pullGate's `answeredLast`, for this look): one that hung isn't waited for again at the next entry. */
 export const answeredLook = ({ heard }: JournalKnown, relays: string[]): string[] | undefined =>
   (heard && heard.by.length && heard.by.length < relays.length && Math.abs(Date.now() - heard.at) < 60_000 && heard.of === String(relays) ? heard.by : undefined);
+let notIn: readonly string[] = [];
+const told = new Set<() => void>();
+/** Batch 7 — the months ('2026-10') of which the relays' list names entries that have not come in here: what the screens say of them (MonthsNotIn). */
+export const monthsNotIn = (): readonly string[] => notIn;
+export const onMonthsNotIn = (f: () => void): (() => void) => { told.add(f); return () => { told.delete(f); }; };
+export function setMonthsNotIn(months: Iterable<string>): void {
+  const next = [...new Set(months)].sort();
+  if (String(next) === String(notIn)) return;
+  notIn = next; told.forEach((f) => f());
+}
 /** The current state, for DevPanel (whatever key it belongs to). */
 export function peekJournalKnown(): Readonly<JournalKnown> { return known; }
 
@@ -82,4 +103,4 @@ export async function journalIdle(): Promise<void> {
   do { seen = lane; await seen; } while (seen !== lane);
 }
 /** Tests only. */
-export function resetJournalState(): void { owner = ''; known = fresh(); }
+export function resetJournalState(): void { owner = ''; known = fresh(); setMonthsNotIn([]); }

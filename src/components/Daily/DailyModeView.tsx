@@ -24,6 +24,7 @@ import { ViewToggle } from '../Layout/ViewToggle';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { COMPUTER_MQ } from '../Layout/ownerPages';
 import { BackupNagCard } from '../Entry/BackupNagCard';
+import { MonthsNotIn } from '../Entry/MonthsNotIn';
 import { usePlanMissing } from '../../hooks/usePlanLoad';
 import { useCrashDay, useShownPrice } from '../../hooks/useShownPrice';
 import { fmtUSDCents, todayLocalISO, toLocalISO, fmtLtvPct, shownUsd } from '../../utils/format';
@@ -255,6 +256,7 @@ export function DailyModeView({ header, simpleView, setSimpleView }: DailyModeVi
             `backupNagDismissed` is session state, so a dismiss here also dismisses on the dashboard — one nag,
             one dismiss. Clears reactively when the ceremony stamps backupVerifiedAt. */}
         <BackupNagCard />
+        <MonthsNotIn />
 
         <ViewToggle simpleView={simpleView} setSimpleView={setSimpleView} />
 

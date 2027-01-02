@@ -21,10 +21,10 @@
 //     writers' early dates: there its newer month replaces this device's — as a sync's merge, which reads no date,
 //     always would. (The other way round — this device's plan the later — this device's month stays.)
 //  R2 A DELETION HERE HOLDS — an entry deleted in this device's journal after it was last written stays deleted: its
-//     "deleted" note is newer than the backup's copy. The note is KEPT whatever its age: the merge drops a note past
-//     its 90 days from its result, and the entry would then come back the next time the same file is restored
-//     (measured — "twice is once" failed). Where this device holds no note any more, the entry comes back (BL74,
-//     call 2: not fixed; the preview says so for a backup that old). `deletedHere` lists the backup's copies of what
+//     "deleted" note is newer than the backup's copy. The note is KEPT whatever its age: the merge drops one past the
+//     newest 400 once it is over 90 days old (`NOTES_KEPT`), and the entry would then come back the next time the same
+//     file is restored (measured — "twice is once" failed). Where this device holds no note any more, the entry comes
+//     back (BL74, call 2: not fixed; the preview says so for an old backup). `deletedHere` lists the backup's copies of what
 //     stays deleted: the screen says how many, and offers to bring them back (BL75 — the store then runs the
 //     journal's own undo of a delete on each, which stamps it past its note so every device keeps it).
 //  R3 SETTINGS ARE THE BACKUP'S — every APPLY_FIELDS key the file carries, as before. Two exceptions: R4, and on a
@@ -420,8 +420,8 @@ export function planRestore(device: RestoreDevice, backup: PlanBackup, now: numb
   }
   for (const e of dMonths) if ((!seenMonth.has(e.month) || otherMonth.has(e.month)) && mergedMonth.has(e.month)) months.kept++;
 
-  // R2, whatever a note's age: the notes that hold the backup's entries back stay in the journal (the merge dropped
-  // any past its 90 days), so the same file restored again finds them and answers the same.
+  // R2, whatever a note's age: the notes that hold the backup's entries back stay in the journal (the merge drops an
+  // old one past the newest 400), so the same file restored again finds them and answers the same.
   const records: RecordsState = {
     ...merged,
     deletions: { ...merged.deletions, ...keptMonthNotes },

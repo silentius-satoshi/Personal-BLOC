@@ -4,8 +4,9 @@
 // many settings change — and a warning only when one applies. ⚠ Counts and dates only: no amount is worded here.
 import type { RestoreCounts } from '../../lib/backup/restorePlan';
 
-/** The journal's "deleted" notes last this long (simulation/mergeRecords' TOMBSTONE_TTL_MS) — a backup older than
- *  this can bring back an entry deleted that long ago (BL74, call 2: said, not fixed). */
+/** Until Batch 7a a deletion was forgotten after this many days; since then the newest 400 of each kind are kept, however
+ *  old (simulation/mergeRecords' NOTES_KEPT). What was forgotten before stays so: a backup older than this can bring back
+ *  an entry deleted long ago (BL74, call 2: said, not fixed). */
 export const DELETED_NOTE_DAYS = 90;
 
 /** One line of the preview's list; `sub` is a quieter second line; `offer` — the line carries the one choice of the
@@ -142,7 +143,7 @@ export function previewWarnings(c: RestoreCounts, ageDays: number): string[] {
   if (c.startDate) out.push(`Your plan’s start date will change to ${fmtDay(c.startDate.to)}.`);
   if (c.cbLoanOff) out.push('The Coinbase loan will be switched off.');   // its tabs, its coins and its debt leave every screen
   if (back.days + back.months > 0 && ageDays > DELETED_NOTE_DAYS) {
-    out.push(`This backup is over ${DELETED_NOTE_DAYS} days old. It may bring back entries you deleted more than ${DELETED_NOTE_DAYS} days ago.`);
+    out.push(`This backup is over ${DELETED_NOTE_DAYS} days old. It may bring back entries you deleted a long time ago.`);
   }
   return out;
 }

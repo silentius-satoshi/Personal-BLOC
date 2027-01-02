@@ -315,8 +315,8 @@ cleanup. Additive UI + one transient store field; the gate plumbing / ceremony i
 | **3 — Hard gate** | `BackupGateInterstitial` (`components/Settings/`) replaces the Sharing + Network page bodies | gate unsatisfied | "Save your Recovery Key first" / "Sharing your plan and syncing to relays create copies only your key can open. Prove you've saved it, then this unlocks." + **Save my Recovery Key** + ghost **← Back** |
 
 - **The shared notice slot + mutual exclusivity.** `AppShell.tsx` (dashboard arm) passes
-  `notice={<><NoPlanNotice /><BackupNagCard /></>}` — the ONLY `notice` call site, owner-only (gates D/E/F
-  passed). The two are **mutually exclusive by construction**: `NoPlanNotice` gates `keyProvenance !== 'generated'`,
+  `notice={<><NoPlanNotice /><BackupNagCard /><MonthsNotIn /></>}` — the ONLY `notice` call site, owner-only (gates D/E/F
+  passed). (`MonthsNotIn` — a month of the journal not in yet, Batch 7a: `nostr.md` — is no part of the ladder.) The first two are **mutually exclusive by construction**: `NoPlanNotice` gates `keyProvenance !== 'generated'`,
   the nag gates `keyProvenance === 'generated'` — at most one ever renders. Both self-gate + are owner-only via
   `ViewerHomeView`'s `{ownerNav && notice}` (a viewer gets neither `ownerNav` nor `notice`).
 - **R2c-5 — the nag ALSO mounts on both journal surfaces** (`DailyModeView`, `SimpleModeView`), in the

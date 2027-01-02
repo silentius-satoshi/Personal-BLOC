@@ -10,6 +10,7 @@ import { ViewToggle } from '../Layout/ViewToggle';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { COMPUTER_MQ } from '../Layout/ownerPages';
 import { BackupNagCard } from '../Entry/BackupNagCard';
+import { MonthsNotIn } from '../Entry/MonthsNotIn';
 import { PlanMonthCard } from './PlanMonthCard';
 import { usePlanCardInputs } from './usePlanCardInputs';
 import { changedHere } from './balanceBoxes';
@@ -129,6 +130,7 @@ export function SimpleModeView({ header, onOpenPlanPaths, simpleView, setSimpleV
 
       {/* R2c-5 — see DailyModeView: the same self-gating, owner-only nag, with a session-shared dismiss. */}
       <BackupNagCard />
+      <MonthsNotIn />
 
       <ViewToggle simpleView={simpleView} setSimpleView={setSimpleView} />
 

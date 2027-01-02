@@ -18,7 +18,7 @@ import { toLocalISO } from '../../../utils/format';
 
 const H = 3_600_000, DAY = 86_400_000;
 const NOW = Date.now();
-const T = (daysAgo: number) => NOW - daysAgo * DAY;   // inside the 90 days a "deleted" note lasts, unless a test says otherwise
+const T = (daysAgo: number) => NOW - daysAgo * DAY;   // inside 90 days, unless a test says otherwise: a "deleted" note past them stays only among the newest 400
 const START = '2026-01-01';
 
 const draw = (id: string, date: string, ts: number, amount = 100): DayEvent => ({ id, date, ts, kind: 'draw', amount });
@@ -271,30 +271,35 @@ describe('⭐ Restore — R2: a deletion made on this device holds', () => {
     expect([edited.counts.days.broughtBack, edited.deletedHere.length], 'DELETED, LISTED a copy newer than the note comes back').toEqual([1, 0]);
   });
 
-  it('⭐ OLD NOTE HOLDS — a "deleted" note this device still holds past its 90 days holds the entry back, and is KEPT: the same file again answers the same', () => {
-    // Measured on v1.1: restore one left the entry deleted and dropped the note (the merge drops a note past 90 days
-    // from its result); restore two then brought the entry back — "twice is once" failed.
+  it('⭐ OLD NOTE HOLDS — a "deleted" note this device still holds past 90 days holds the entry back, and is KEPT, though four hundred newer ones stand before it: the same file again answers the same', () => {
+    // Measured on v1.1: restore one left the entry deleted and dropped the note (the merge dropped a note past 90 days
+    // from its result); restore two then brought the entry back — "twice is once" failed. Since Batch 7a the merge keeps
+    // the newest four hundred of a kind, however old, and drops an old one past them: there the rule is needed yet.
     const old = draw('x', '2025-06-03', T(200)), oldMonth = month(2, '2025-06-01', T(200));
-    const dev = device({ dayLog: [draw('k', '2026-02-05', T(19))], deletedDayEvents: { x: T(100) }, deletedMonths: { 2: T(100) } });
     const file = backup({ dayLog: [old], monthlyLog: [oldMonth] });
-    // PREMISE — the plain merge holds the entry back and drops the note.
-    const plain = mergeRecords({ entries: [], deletions: dev.deletedMonths, dayLog: dev.dayLog, dayLogDeletions: dev.deletedDayEvents },
-      { entries: [oldMonth], deletions: {}, dayLog: [old], dayLogDeletions: {} }, { preferLocalOnTie: true });
-    expect([ids(plain.dayLog), plain.dayLogDeletions, plain.deletions], 'OLD NOTE HOLDS premise: held back, both notes dropped').toEqual([['k'], {}, {}]);
-    const first = planRestore(dev, file);
-    expect(ids(first.records.dayLog), 'OLD NOTE HOLDS the entry stays deleted').toEqual(['k']);
-    expect(first.records.dayLogDeletions, 'OLD NOTE HOLDS the note is kept, at its own stamp').toEqual({ x: T(100) });
-    expect(first.records.deletions, 'OLD NOTE HOLDS the month\'s note too').toEqual({ 2: T(100) });
-    expect([first.counts.days.stayDeleted, first.counts.months.stayDeleted]).toEqual([1, 1]);
-    const second = planRestore(applied(dev, first), file);
-    expect(ids(second.records.dayLog), 'OLD NOTE HOLDS again: still deleted').toEqual(['k']);
-    expect(second.counts.days, 'OLD NOTE HOLDS again: the same answer').toEqual(first.counts.days);
-    expect(second.counts.months).toEqual(first.counts.months);
-    // CONTROL — an old note for an id the backup does NOT hold is dropped as ever (it holds nothing back).
-    expect(planRestore(device({ deletedDayEvents: { other: T(100) } }), file).records.dayLogDeletions, 'OLD NOTE HOLDS control').toEqual({});
+    const newer = (name: (i: number) => string) => Object.fromEntries(Array.from({ length: 400 }, (_, i) => [name(i), T(99) - i * 1000]));
+    for (const [how, days, months] of [['alone', {}, {}], ['the 401st', newer((i) => `n${i}`), newer((i) => String(1000 + i))]] as const) {
+      const dev = device({ dayLog: [draw('k', '2026-02-05', T(19))], deletedDayEvents: { x: T(100), ...days }, deletedMonths: { 2: T(100), ...months } });
+      // PREMISE — the plain merge holds the entry back; alone it keeps the notes, and past the four hundred it drops them.
+      const plain = mergeRecords({ entries: [], deletions: dev.deletedMonths, dayLog: dev.dayLog, dayLogDeletions: dev.deletedDayEvents },
+        { entries: [oldMonth], deletions: {}, dayLog: [old], dayLogDeletions: {} }, { preferLocalOnTie: true });
+      expect([ids(plain.dayLog), plain.dayLogDeletions, plain.deletions], `OLD NOTE HOLDS premise, ${how}`).toEqual([['k'], how === 'alone' ? { x: T(100) } : days, how === 'alone' ? { 2: T(100) } : months]);
+      const first = planRestore(dev, file);
+      expect(ids(first.records.dayLog), `OLD NOTE HOLDS the entry stays deleted, ${how}`).toEqual(['k']);
+      expect(first.records.dayLogDeletions, `OLD NOTE HOLDS the note is kept, at its own stamp, ${how}`).toEqual({ x: T(100), ...days });
+      expect(first.records.deletions, `OLD NOTE HOLDS the month's note too, ${how}`).toEqual({ 2: T(100), ...months });
+      expect([first.counts.days.stayDeleted, first.counts.months.stayDeleted]).toEqual([1, 1]);
+      const second = planRestore(applied(dev, first), file);
+      expect(ids(second.records.dayLog), `OLD NOTE HOLDS again: still deleted, ${how}`).toEqual(['k']);
+      expect(second.counts.days, `OLD NOTE HOLDS again: the same answer, ${how}`).toEqual(first.counts.days);
+      expect(second.counts.months).toEqual(first.counts.months);
+    }
+    // CONTROL — an old note for an id the backup does NOT hold goes the merge's way (it holds nothing back): kept alone, dropped as the 401st.
+    const other = (days: Record<string, number>) => planRestore(device({ deletedDayEvents: { other: T(100), ...days } }), file).records.dayLogDeletions;
+    const days = newer((i) => `n${i}`); expect([other({}), other(days)], 'OLD NOTE HOLDS control').toEqual([{ other: T(100) }, days]);
   });
 
-  it('OLD DELETION — past 90 days the note is gone, so the entry comes back (BL74, call 2: counted, not fixed)', () => {
+  it('OLD DELETION — where the note is gone (until Batch 7a, any past 90 days), the entry comes back (BL74, call 2: counted, not fixed)', () => {
     const p = planRestore(device(), backup({ dayLog: [draw('x', '2025-06-03', T(200))] }));
     expect(ids(p.records.dayLog)).toEqual(['x']);
     expect(p.counts.days.broughtBack).toBe(1);
@@ -843,11 +848,11 @@ describe('⭐ Restore — a file the journal cannot read, and a month deleted he
 // ── The sweep: devices and backups nobody wrote by hand ─────────────────────────────────────────────────────────────
 // A seeded generator (mulberry32) over a small pool of ids and months, so every pairing turns up: only here, only in
 // the backup, both (either copy newer), deleted here (the note newer or older than the backup's copy), noted in the
-// backup, a "deleted" note older than the 90 days a note lasts, the same id twice in a file, a device whose own journal
+// backup, a "deleted" note over 90 days old, the same id twice in a file, a device whose own journal
 // holds an entry under its own newer note (no consistent journal does: a pull drops it, and so does this), the same
 // month under two dates (the same calendar month, the month before, the month after, another year), start dates the
 // same, a month apart either way and a year apart, dated figures either side newer, prefs in the file — and, since
-// v1.2 (each a gap Claude Code's run of v1.1 found the sweep never reached): a file entry OLDER than a note past its 90
+// v1.2 (each a gap Claude Code's run of v1.1 found the sweep never reached): a file entry OLDER than a note past 90
 // days (so an old note holds an entry back), an id twice on the DEVICE, a device with months and no entries, a device
 // with notes and nothing else, an empty backup, a signed-in device that has not loaded its plan, a month with no date.
 // Batch 3: this device's log says what it shows, and every other backup carries its phone's words. (Seeds 1–600: the readings state Strike's balance alone.)

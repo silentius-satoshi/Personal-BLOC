@@ -1008,8 +1008,8 @@ goes red.)
   restored and md5-checked, the tree's digest unchanged):
   - `src/lib/nostr/__tests__/journalPages.test.ts` (17, pure) — LAYOUT · ⭐ DETERMINISTIC · ⭐ DETERMINISTIC TIES · ⭐ SPLIT ·
     ⭐ SPLIT tight · COMMAS (300 items of 327 B: 99 a page, never the 100th) · OVERSIZE · ⭐ CANONICAL · BUILD · SIZES · V1 ·
-    MANIFEST and PAGE · ⭐ UNION · ⭐ UNION ≡ FOLD · AGED (2,000 random sets of parts; a tombstone past the TTL keeps an older
-    copy deleted, as one merge did before 5b) · ⭐ FETCH · PUBLISH · ⭐ LISTING · ⭐ TARGET.
+    MANIFEST and PAGE · ⭐ UNION · ⭐ UNION ≡ FOLD · AGED (2,000 random sets of parts; an old tombstone, kept or the 401st,
+    keeps an older copy deleted) · ⭐ FETCH · PUBLISH · ⭐ LISTING · ⭐ TARGET.
   - `src/lib/nostr/__tests__/journalSync.test.ts` (17; one device, the real modules over mocked relays and store) — ⭐ LAZY ·
     ⭐ MIGRATE · ORDER · ⭐ FULL · PARTIAL · ⭐ MISSING-HELD · RETRY · REPUBLISH · ⭐ CARRY · ⭐ TORN · RESUME · ⭐ GUARD ·
     NO-RECONNECT · WARN · PRUNE · ⭐ STUB · FULL AGAIN · ⭐ PRE-PULL · PRE-PULL-DIRTY · PRE-PULL-TOO-LARGE ·
@@ -2883,7 +2883,7 @@ goes red.)
 - `src/lib/store/__tests__/storeMigration.test.ts` — Phase C migration (PIN path, localStorage shim, `decryptBlob` vi.mock for the fault path): plaintext→encrypted round-trips to the EXACT original + idempotent; **VERIFY-BEFORE-DELETE — a forced verify mismatch returns false AND the plaintext SURVIVES** (the critical encryption-arc test); no-key → false untouched; encrypted→plaintext restores exactly; decrypt failure → false, envelope intact
 - `src/store/__tests__/writerKeyStandalone.test.ts` — the wrap credential is standalone-backed: `setWriterKeyWrapped`/`setWriterKeyWrapMeta` write through to `personal-bloc-writer-key-wrapped`/`-meta` (NOT the persist blob); setting null clears them
 - `src/lib/store/__tests__/escapeHatch.test.ts` — escape hatch: `resetPlanToSeeds` (plan/records/strike → seeds; writer credential + nostr identity/relays PRESERVED; 5c: the case marks its signed-in store loaded first — a store without the plan refuses the setters, and the case then proved nothing about income, expenses, credit line and cold; MC64); `resetAndResync` is now RELOAD-BASED — clears all four (enc flag + pending-decrypt marker + on-disk `personal-bloc-store` blob + in-memory key via `clearStoreEncryptionState`) then `window.location.reload()` (node `window`/`localStorage` shims; `reloadMock`); idempotent (no flag/blob/key → still reloads, no throw); + **THE STRUCTURAL GUARANTEE — the module references NO publish symbol** (source-read assertion — a push is impossible by construction, relay data can never be erased; 4e widened the regex to `/\bpublish\w*\(|syncEngine|schedule\w*Publish/`, so the plan and prefs publishers are covered too — F8)
-- `mergeRecords.test.ts` — per-month entries merge table: union, newest-wins, loggedAt fallback, tie rule, tombstones, 90-day GC, ⭐ STAMP (`nextJournalStamp`, A3-6), string-key coercion. P3 dayLog block: union-by-id, higher-ts-wins (edit in place), exact-ts tie→local, tombstone-newer→suppressed, edit-after-delete→survives + stale tombstone dropped, >90d GC, idempotent
+- `mergeRecords.test.ts` — per-month entries merge table: union, newest-wins, loggedAt fallback, tie rule, tombstones (kept however old, since Batch 7a), ⭐ STAMP (`nextJournalStamp`, A3-6), string-key coercion. P3 dayLog block: union-by-id, higher-ts-wins (edit in place), exact-ts tie→local (a restore's; the sync's is ⭐ ONE ANSWER, Batch 7a's section), tombstone-newer→suppressed, edit-after-delete→survives + stale tombstone dropped, idempotent
 - `aprAnchors.test.ts` — pins APR unit conventions: runBlocYearOne=decimal (runCoinbaseLoan=percentage left with its projection in 5e, D5-A: 2 → 1)
 - `strikeCredit.test.ts` — strikeAvailableCredit = min(line, collateral×50%) − drawn; computeStrikeLtv (value + zero-collateral/price guards)
 - `src/hooks/__tests__/useBtcHistory.test.ts` — pure `parseCandles` (newest-first → asc, close index 4, s→ms, slice newest `count`, empty/malformed guards) + `RANGE_CFG` (1H/1D/1W granularity/count ≤300)
@@ -2976,8 +2976,8 @@ goes red.)
   - `src/lib/nostr/__tests__/`: `syncEngineHardening2.test.ts` (HY-03 the publish sends the compacted log it persists; HY-05
     the `records:v1` stub carries the `minCreatedAt` floor; HY-07 a plan size refusal clears `planDirty`, raises no
     Reconnect) · `publishHardening2.test.ts` (HY-04 the guard measures UTF-8 bytes) · `syncGuardHardening2.test.ts` (HY-06
-    exactly the step goes out, a byte past is refused) · `syncHardening2.test.ts` (HY-10 `recordsDirty` breaks a tie for the
-    local edit; HY-11 a prefs copy no newer than the watermark is never re-applied; HY-15 a manifest-only pull is
+    exactly the step goes out, a byte past is refused) · `syncHardening2.test.ts` (⭐ HY-10 `recordsDirty` settles no tie, since
+    Batch 7a; HY-11 a prefs copy no newer than the watermark is never re-applied; HY-15 a manifest-only pull is
     "absent") · `syncNowHardening2.test.ts` (HY-14 the foreground rebuild is NIP-46 only).
   - `src/store/__tests__/`: `dailyRoutingHardening2.test.ts` (HJ-02, HJ-03 a Coinbase draw re-rolls and lags no month;
     HJ-14 a journal-made month is dated at its anniversary; HJ-17 an emptied month goes only when the journal owns it;
@@ -3576,7 +3576,7 @@ goes red.)
     year apart) · ⭐ A MONTH APART (v1.1: two plans that start one month apart give the same answer when the file is
     restored again — the plan's month is by the start date AFTER the restore; the limit pinned as it is: this device's
     plan the earlier one reads as the old writers' early date, and the newer copy wins both times) · ⭐ TIE (the same stamp: this
-    device's copy) · NEWER COPY (and its date is among what comes back) · ⭐ DELETED HERE · OLD DELETION (past 90 days
+    device's copy) · NEWER COPY (and its date is among what comes back) · ⭐ DELETED HERE · OLD DELETION (its note gone,
     it comes back — BL74's call 2) · ⭐ SETTINGS (APPLY_FIELDS only) · ⭐ PREFS STAY (v1.1: a device in use keeps its
     layout, tabs, unit and colours, and none is in the Undo; a device with no plan takes the file's) · ⭐ NEWER DATE STAYS, ⭐ OLDER DATE GOES, EVERY DATED FIGURE
     (Batch 3's section) · ⭐ UNITS (only what
@@ -3668,9 +3668,9 @@ goes red.)
     - `restorePlan.test.ts` (30 → 40): ⭐ NO DATE (a month whose date cannot be read — `''` reads as a number — is not
       "another month") · ⭐ HELD TWICE (an id, or a month number, this device holds twice is read at its newest copy;
       its premise: the plain merge keeps the file's copy) · TWICE IN THE FILE · ⭐ DELETED, LISTED (`deletedHere`,
-      `deletedSpan`; a copy newer than the note comes back and is not listed) · ⭐ OLD NOTE HOLDS (a note past its 90
-      days holds the entry back and is KEPT, for an entry and a month; the same file again answers the same; its
-      premise: the plain merge drops the note) · ⭐ DATE WITHOUT A FIGURE · ⭐ A DATE TO COME (Batch 3's section) · ⭐ NO
+      `deletedSpan`; a copy newer than the note comes back and is not listed) · ⭐ OLD NOTE HOLDS (a note past 90
+      days holds the entry back and is KEPT, for an entry and a month; the same file again answers the same; since Batch 7a
+      also as the 401st — its premise there: the plain merge drops the note) · ⭐ DATE WITHOUT A FIGURE · ⭐ A DATE TO COME (Batch 3's section) · ⭐ NO
       OVERLAP re-pinned · ⭐ NOT THIS PLAN (another plan whose months
       line up is still warned — its premise: the month IS shared by number) · ⭐ LOGGED SINCE (a device whose every
       entry is newer than the backup is not warned; an old entry edited since still asks — `at`) · ⭐ A NOTE IS
@@ -3972,7 +3972,7 @@ goes red.)
 - **The sync fixes — Hardening 2's A3-3 and A3-6 (BL70's item 2a; 2026-12-12)** (spec `pbloc-spec-sync-fixes-v1` v1.2;
   Standard; no store change; +2 unit files, +21 unit tests; e2e unchanged; every ⭐ red with its line planted out, every
   control green). A3-5 — a deleted entry back after the tombstones' 90 days — is NOT in it: its first cut (a rebuild for
-  a device away past them) dropped entries a relay didn't return, and it became its own item:
+  a device away past them) dropped entries a relay didn't return, and it became its own item (Batch 7a):
   - `src/lib/nostr/__tests__/syncClocks.test.ts` (12, new; A3-6 — two devices through the REAL sync — publish, pull,
     merge — on one fake relay that keeps the newest event per d-tag, each wake a fresh module graph, the clock moved by
     fake Date): ⭐ DELETE · DELETE CONTROL · ⭐ EDIT · EDIT CONTROL (the laptop an hour slow) · ⭐ SIGN-OFF
@@ -4107,7 +4107,7 @@ goes red.)
       all have synced and a few entries later; 181 stayed with the journal; 28 became the newest one left, 25 times out of 27 an entry the restore had brought (D5). The Undo counts them so.
     - The small ones at size (46,000 histories, 16,000 lost phones, 40,000 restores with 8,584 undone), and 5,100 histories played through the app's real `syncNow` on a fake relay, 3,700 of them
       with clocks up to a day and a half apart, judged by what was read, typed and heard: 0 wrong (two right figures are dated a day behind). On `main`, 661 of 4,000. ⚠ Judge three devices once their
-      journals agree: an entry whose deletion note is over 90 days old comes back from a phone put away that long, and may need a third round of syncs to reach them all.
+      journals agree: until Batch 7a an entry whose deletion note was over 90 days old came back from a phone put away that long, and could need a third round of syncs to reach them all.
 - **Batch 3b — the hunt's mends (BL101, 2026-12-29)** (spec `pbloc-spec-batch-3b-v1`, v1.1; +3 files, +25 tests; e2e +1 spec, +2 tests. Every ⭐ red, by its own words, under the bugs
   planted for it: 51, each named beside its test; 3 more in the older sync files):
   - `src/lib/nostr/__tests__/journalReadFirst.test.ts` (11, new; one key, its devices opened in turn, each a fresh module graph on what it had stored; three relays, each with a store of its own; the
@@ -4164,6 +4164,33 @@ goes red.)
     the card and the crash day never two things, where `main`, over 200, had 508,927 seconds, 344 steps and 8,542 seconds of them. A fall of 15% in a minute, 60 of each: the crash day says it at most 1 s after the
     price crossed its line on the per-second socket, 5 s on its batch, 10 s on the REST price alone, two minutes on the app's own site alone; it was never missed. A day without Coinbase: the site asked once a minute,
     a socket tried every five, and "live" 10 s after it is back.
+- **Batch 7a — An entry reaches every device, and stays (BL105, 2027-01-02)** (spec `pbloc-spec-batch-7a-v1`, v1.1; +3 files, +35 tests; e2e +1 spec, +2 tests. Every ⭐ red, by its own words, under the
+  bugs planted for it: 101 here, 11 in the browser):
+  - `src/lib/nostr/__tests__/liveLine.test.ts` (8, new; nostr-tools' own pool on sockets in this process, to three relays that keep what they are sent and tell whoever listens. A line can be hung up on, or die without
+    a word; a relay be out of reach, slow, or say nothing; `behind`: the sender's clock): ⭐ THE LINE COMES BACK ×8 — HUNG UP (after 5, 15 and 30 s, then every 60; one relay of three is no such thing) · DEAD WITHOUT A WORD (within five
+    minutes) · RENEWED WITH NO NETWORK · OPENED WITH NO NETWORK (it asks for all there is, once) · A CLOCK THAT RUNS BEHIND (up to twenty minutes, at whatever moment it is sent) · ONE RELAY OF THREE (that line hasn't asked for it) · TWO FOR SECONDS AT MOST (an hour
+    on, no socket left behind) · IN FRONT ONLY.
+  - `src/hooks/__tests__/useNostrSyncLine.test.ts` (1, new; React's effects run by hand): ⭐ …PUT AWAY (the network comes back while the app is hidden: what is unsent goes, and no line is opened).
+  - `viewerCopy.test.ts` +1: ⭐ …A VIEWER'S (the owner's removal, on a line hung up on and on one dead without a word; closed, it asks no more).
+  - `src/simulation/__tests__/mergeRecords.test.ts` +5: ⭐ ONE ANSWER ×2 (an entry, a month; and 4,000 invented sets of three journals, in any order and either grouping, merged once more) · ⭐ STAYS DELETED ×3 (a hundred days; THE 401ST NOTE; ONE CLOCK WRONG).
+  - `journalReadFirst.test.ts` (27, +16; that file's world, and now what a line has heard, the signer's pace, a relay that says yes and shows nothing): ⭐ AN OLD NOTE IS NO REASON ×2 (beside an app from before; one let go of here as the 401st, two clocks five
+    minutes apart) · ⭐ THE BRIDGE IS NO REASON · ⭐ ON ONE RELAY ALONE ×8 (SENT AGAIN · THE WAITS · THE LIST BESIDE AN OLD NOTE · NO HURRY BESIDE A MONTH NOT IN · A WEAK LINE SAYS NOTHING OF IT · TWO SAY YES · SENT AGAIN BY ANOTHER, its clock ten minutes ahead ·
+    AN ENTRY GOES AHEAD OF IT: with a signer that takes ten seconds, it waits for that one answer and for no relay's) · ⭐ WHAT COMES AGAIN (a line opened afresh is sent the last events again: none is opened, asked for, or answered) · ⭐ A MONTH NOT IN IS SAID ×2 (not before the second try;
+    ONLY WHERE SOMETHING IS LACKING) · ⭐ A MONTH NOT IN YET, AN OLDER PAGE IN ITS PLACE · ⭐ ASKED FOR AGAIN, AFTER AN OUTAGE TOO.
+  - `journalSweep.test.ts` (2, +1): ⭐ THE JUDGE — 150 invented histories of two or three devices on a clock of the test's own: they log, correct (two at once, under one stamp), delete and undo, entries and months; their clocks are up to 20 minutes
+    out; they are put away for up to 100 days, opened on a dead network, left with a dead line or a weak one; one relay refuses, or two, or one for good. Then all is well, and four questions: SAME, STAYS, TWO, CALM (one last re-send is no fault; one that
+    doesn't end is). 19 states must have been reached. `JUDGE_FROM` / `JUDGE_SEEDS` (the first and the LAST seed) and `JUDGE_TOTALS` for longer runs: 10,000 more on the finished code, no fault. Without `JUDGE_TOTALS` it stops at
+    two faults of a kind: two devices that send for good took it six minutes and two gigabytes.
+  - `src/components/Entry/__tests__/monthsNotIn.test.tsx` (3, new; rendered): ⭐ A MONTH NOT IN IS SAID: THE WORDS · ONE QUIET LINE (no box, no button) · THE OWNER'S (each screen once; never a viewer's, nor the preview's).
+  - `e2e/journalArrives.spec.ts` (2, new; two devices on one relay of the test's, its clock the browser's own): ⭐ THE LINE COMES BACK (a window left in front: hung up on, then dead without a word) · ⭐ A MONTH NOT IN IS SAID (a new phone; the line names it, the app asks by itself, the line goes).
+  - Asked of the new rules, each where a person sees something else now: `mergeRecords` (two notes at 91 days stay) · `journalPages` ⭐ UNION ≡ FOLD, AGED · `restorePlan` ⭐ OLD NOTE HOLDS (alone, and as the 401st) · `syncHardening2` ⭐ HY-10 (an unsent edit settles no tie) ·
+    `journalReadFirst` ⭐ ASKED FOR AGAIN (every two minutes) · `restoreView` ⭐ WARNINGS (its sentence) · `e2e/sharing.spec.ts` ⭐ LEFT OPEN (its dropped line would come back: the relay is `mute`, it answers questions and brings nothing live). Tightened, not loosened: `restoreDevices`
+    ⭐ A PHONE LOST (the journals always meet now) · `balanceWorld.ts` merges as the sync does (`byContent`).
+  - ⚠ Scenes that passed with their bug planted until they were made to bite: a journal small enough for `records:v1` has all its months in by that (give it long notes); a month's page cut off where its entry is also new on the other page; the renewal and the two-minute question falling on
+    one moment; a line that had never reached a relay, asked `null * 1000` (nothing); a page whose "older" copy this device had held all along.
+  - **The benches** (outside the repo; `Claude outputs/batch-7a-v1/bench/`, over real sockets): ten stories and the reviewer's judge. On the app from before → on this one, the phone's entry on a window whose line was hung up on: never in 20 minutes → 7 s; an entry
+    that two of three relays refused for a while: on one relay 6 times of 6 → on all three; two corrections under one stamp: apart in 4 of 4 → 0; a month cut off: still not in a quarter of an hour after the line was good → 96 s. And 100 invented histories,
+    half of them with the app from before on one device: none apart, no deletion undone, no entry on one relay, nothing sent in the ten quiet minutes.
 
 When `BlocYearOneInputs` gains new required fields, add defaults (e.g. `btcGrowthRate: 0`) to any test fixtures.
 

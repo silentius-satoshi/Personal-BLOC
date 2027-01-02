@@ -12,7 +12,7 @@ Everything syncs as replaceable events (kind 30078) on relays you choose, addres
 |---|---|---|
 | `personal-bloc:plan-events:v1` | the append-only plan-event log, compacted | union by id, fold to state — order-independent, no watermark |
 | `personal-bloc:settings:v1` | the full synced-settings object (~35 fields) | whole-object last-write-wins; post-4c a write-through bridge from the fold |
-| `personal-bloc:records:v1` | monthly entries, deletions, the day journal, its tombstones | merge-based receive, tombstones beat older data, 90-day GC |
+| `personal-bloc:records:v1` | monthly entries, deletions, the day journal, its tombstones | merge-based receive, tombstones beat older data and stay (the newest 400 of a kind, however old) |
 | `personal-bloc:prefs:v1` | tab order, hidden tabs, simple mode, buying unit | tiny whole-object LWW — a stale clobber is cosmetic |
 | `personal-bloc:viewer:v2:<pubkeyHex>` | per-viewer snapshot, encrypted **to that viewer** | one channel per viewer; revocation is a tombstone (chapter 14) |
 | kind 10002 (NIP-65) | your relay list | **plaintext** — it must stay readable by other clients |

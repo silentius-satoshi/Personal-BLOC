@@ -103,11 +103,11 @@ cross-device `cbCollateralBtc` sync suspended in P2a, and fixing two viewer bugs
 discipline verbatim.
 
 - **INVARIANT — dayLog `ts` is the MERGE VERSION CLOCK; `date` is occurrence.** Same-id conflict resolves
-  higher-ts-wins, tie → local (self-pull idempotence — pulling your own just-published copy back must not
-  thrash). Therefore **`updateDayEvent` MUST bump `ts` on every edit** — `nextJournalStamp(before.ts, …)`: the clock, or one past the copy it replaces, whichever is later (A3-6) (`addDayEvent` uses
+  higher-ts-wins, tie → the copy that stands by what the two say, the same one on every device (Batch 7a, `standsOver`; until then → local. Pulling your own
+  just-published copy back changes nothing either way). Therefore **`updateDayEvent` MUST bump `ts` on every edit** — `nextJournalStamp(before.ts, …)`: the clock, or one past the copy it replaces, whichever is later (A3-6) (`addDayEvent` uses
   the event's creation ts; `deleteDayEvent` stamps its tombstone `nextJournalStamp(event.ts)` — past the event's own stamp, A3-6). A preserved-ts
-  edit would tie with the stale remote copy on every other device → tie→local → the edit loses everywhere
-  → permanent split-brain (the P3 edit-propagation bug — fixed). **Hotfix 1 reverses the old "acceptable
+  edit would tie with the stale remote copy on every other device, and the stale one may be what stands everywhere
+  (until Batch 7a, tie→local: permanent split-brain — the P3 edit-propagation bug, fixed). **Hotfix 1 reverses the old "acceptable
   consequences"** — an edited event moving to edit-time in same-day ts ordering, an edited `balanceReading` becoming
   the date-latest reading. An edit corrects what an event said; it is not a new statement. Every order rule read ts as
   occurrence, so an edited, restored or backfilled older event acted as the newest (audit A2-1, A2-3, A2-4: the CB
@@ -124,7 +124,7 @@ discipline verbatim.
   nobody read. An Undo puts back only what its delete took (`docs/claude/journal.md` § The coins at both lenders).
 - **State (`useStore.ts`):** `deletedDayEvents: Record<string, number>` (event id → deletedAt ms, default `{}`)
   + raw `setDeletedDayEvents` (plain `set`, non-emitting, mirrors `setDeletedMonths`). **Persisted-not-synced**
-  (NOT in `partializeState`'s omit → rides the rest; NOT in `SETTINGS_FIELDS`). 90-day GC happens in `mergeRecords`.
+  (NOT in `partializeState`'s omit → rides the rest; NOT in `SETTINGS_FIELDS`). `mergeRecords` keeps the newest 400, however old, and any under 90 days (`NOTES_KEPT`, Batch 7a).
 - **Raw `setDayLog(events)` FOLDS the Seam-2 derive:** `set((s) => ({ dayLog: events, cbCollateralBtc:
   deriveCbCollateral(events, s.cbCollateralBtc) }))` — NO rollup, NO per-event derive; derives `cbCollateralBtc`
   ONCE from the merged array. The Seam-2 invariant (`dayLog ⇒ cbCollateralBtc`) becomes **structural at the

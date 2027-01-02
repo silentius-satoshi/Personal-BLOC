@@ -134,11 +134,11 @@ replaced journal too (measured 2026-12-13; `restoreSync.test.ts`'s ONE DEVICE an
   file (`restoreView`'s `refusedLine`). `restoreGuard.test.ts` makes the merge lose an entry to show it.
 - **R2 A DELETION HERE HOLDS.** An entry deleted in this device's journal after its last write stays deleted (its
   note is newer than the backup's copy), counted `stayDeleted`. **The note is KEPT whatever its age**: the merge drops
-  a note past 90 days (`TOMBSTONE_TTL_MS`) from its result, and on v1.1 the same file restored again then brought the
+  an old note past the newest 400 of its kind (`NOTES_KEPT`; until Batch 7a, any past 90 days) from its result, and on v1.1 the same file restored again then brought the
   entry back ("twice is once" failed — `restorePlan.test.ts`'s OLD NOTE HOLDS). ⚠ LIMIT: only the merge drops old
-  notes, so a device with no key keeps them for good; on a signed-in device the next pull's merge drops one past its
-  90 days, as it always has — after that an old backup brings such an entry back (BL74's call 2: NOT fixed; the
-  preview counts it as brought back and says so for a backup older than 90 days). So does a recent backup from a
+  notes, so a device with no key keeps them for good; on a signed-in device what a pull's merge has dropped is gone — every note past
+  90 days, until Batch 7a — and an old backup brings such an entry back (BL74's call 2: NOT fixed; the
+  preview counts it as brought back and says so for a backup older than 90 days: "It may bring back entries you deleted a long time ago."). So does a recent backup from a
   device that has not synced since the deletion — with no 90-day line — as that device's own next sync would
   (measured by Claude Code's run of v1.2).
   **`deletedHere`** (BL75) — the backup's copies of the day entries that stay deleted, with `counts.deletedSpan` (their

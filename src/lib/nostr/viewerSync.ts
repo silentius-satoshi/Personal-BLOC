@@ -11,7 +11,7 @@
 // ViewerUnlockGate (unlock) and OnboardingModal (provision) populate it via setUnwrappedViewerKey. A v17
 // migrant that still has a plaintext store viewerSecretKey is back-filled lazily so it keeps working.
 
-import { SimplePool } from 'nostr-tools/pool';
+import { keepLine, type LiveLine } from './liveLine';
 import { hexToBytes } from 'nostr-tools/utils';
 import { getEventHash, getPublicKey } from 'nostr-tools/pure';
 import { nip19 } from 'nostr-tools';
@@ -324,8 +324,8 @@ const LONGER_MS = 12_000;      // BL96 — what a relay is given once one has: o
 export async function fetchViewerSnapshot(): Promise<ViewerAsk> {
   try {
     const end = await askForCopy();
-    // A live line opened while no relay could be reached is open to nobody, and stays so: a removal would never come by it. One answers now: opened anew.
-    if (quiet && sub && (end === 'shown' || end === 'none')) { closeViewerSync(); openViewerSync(); }
+    // A live line opened while no relay could be reached is open to nobody, and tries again only every so often (liveLine.ts). One answers now: opened anew at once.
+    if (quiet && line && (end === 'shown' || end === 'none')) { closeViewerSync(); openViewerSync(); }
     return end;
   } catch (e) { nostrLog('warn', 'viewer fetch failed', e); return null; }   // (the device's storage is full: what was set stands, and isn't kept)
 }
@@ -373,32 +373,24 @@ async function askForCopy(): Promise<ViewerAsk> {
   return end;
 }
 
-// Live sub — module singleton, mirrors openLiveSync (disposable; opened on visible, torn down on hidden).
-let sub: ReturnType<SimplePool['subscribeMany']> | null = null;
-let pool: SimplePool | null = null;
-let subRelays: string[] = [];
+// Live sub — module singleton, mirrors openLiveSync (disposable; opened on visible, torn down on hidden; kept up in between by liveLine.ts — Batch 7).
+let line: LiveLine | null = null;
 
 export function openViewerSync(): void {
-  if (sub) return;   // singleton, idempotent
+  if (line) { line.again(); return; }   // singleton, idempotent
   const { viewerMode, viewerWriterPubkey, viewerSecretKey, nostrRelays } = useStore.getState();
   backfillFromPlaintext(viewerSecretKey);
   if (!viewerMode || !viewerWriterPubkey || !unwrappedViewerKey || !nostrRelays.length) return;
   const myHex = getViewerPubkeyHex();   // holder is non-null past the guard above
   if (!myHex) return;
-  pool = new SimplePool(); pool.maxWaitForConnection = LONGER_MS;
-  subRelays = nostrRelays; quiet = false;
-  sub = pool.subscribeMany(
-    nostrRelays,
-    { ...filter(viewerWriterPubkey, myHex), since: Math.floor(Date.now() / 1000) - 60 },
-    { onevent: (event) => { void applyViewerEvent(event); } },
-  );
+  quiet = false;
+  line = keepLine(nostrRelays, filter(viewerWriterPubkey, myHex), (event) => { void applyViewerEvent(event); }, 'viewer', LONGER_MS);
   nostrLog('info', `viewer sub open (${nostrRelays.length} relays)`);
 }
 
 export function closeViewerSync(): void {
-  if (!sub) { pool?.close(subRelays); pool = null; subRelays = []; return; }
-  sub.close();
-  pool?.close(subRelays);
-  sub = null; pool = null; subRelays = [];
+  if (!line) return;
+  line.close();
+  line = null;
   nostrLog('info', 'viewer sub closed');
 }
